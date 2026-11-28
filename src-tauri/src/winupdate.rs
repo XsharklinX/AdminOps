@@ -22,10 +22,10 @@ const PAUSE_VALUES: &[&str] = &[
 pub fn explain(code: &str) -> Option<&'static str> {
     let c = code.to_ascii_uppercase();
     let table: &[(&str, &str)] = &[
-        ("0X80070002", "Faltan archivos de la descarga: ejecuta «Reparar Windows Update» y vuelve a intentarlo."),
-        ("0X80070003", "Faltan archivos de la descarga: ejecuta «Reparar Windows Update» y vuelve a intentarlo."),
+        ("0X80070002", "Faltan archivos de la descarga: ejecuta «Reiniciar Windows Update entero» y vuelve a intentarlo."),
+        ("0X80070003", "Faltan archivos de la descarga: ejecuta «Reiniciar Windows Update entero» y vuelve a intentarlo."),
         ("0X80070005", "Acceso denegado: suele ser un antivirus o permisos dañados. Repara Windows Update."),
-        ("0X8007000D", "Datos de actualización dañados: ejecuta «Reparar Windows Update»."),
+        ("0X8007000D", "Datos de actualización dañados: ejecuta «Reiniciar Windows Update entero»."),
         ("0X80070020", "Otro programa (a menudo el antivirus) tenía un archivo bloqueado. Reinicia y reintenta."),
         ("0X80070070", "No hay espacio suficiente en el disco del sistema."),
         ("0X80070422", "El servicio Windows Update está desactivado."),
@@ -40,7 +40,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         ("0X800F0922", "Espacio insuficiente en la partición reservada o VPN activa. Desconecta la VPN y reintenta."),
         ("0X800F0988", "Almacén de componentes dañado: ejecuta «Limpiar almacén de componentes» y DISM."),
         ("0X8024200B", "Error al instalar: reinicia y vuelve a buscar actualizaciones."),
-        ("0X80240034", "La descarga falló: ejecuta «Reparar Windows Update»."),
+        ("0X80240034", "La descarga falló: ejecuta «Reiniciar Windows Update entero»."),
         ("0X8024402C", "No se pudo conectar: revisa el proxy o el DNS."),
         ("0X8024401C", "Tiempo de espera con el servidor de actualizaciones (WSUS o red)."),
         ("0X80244022", "El servidor de actualizaciones no responde; reintenta más tarde."),

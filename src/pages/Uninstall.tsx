@@ -28,6 +28,7 @@ import { officeApi, programsApi, toolsApi, type InstalledProgram, type Leftover,
 import { useLiveEffect } from "../lib/useLiveEffect";
 import { readCached, remember } from "../lib/cachedRead";
 import { usePageMemory } from "../lib/pageMemory";
+import { queueOrder, summarizeBatch, summaryText, type RunResult, type RunState } from "../lib/uninstallQueue";
 
 type Filter = "all" | "updates" | "big" | "recent" | "user" | "wizard" | "orphans";
 
@@ -43,8 +44,6 @@ const FILTERS: { id: Filter; label: string; hint: string }[] = [
 
 const GB = 1024 ** 3;
 const daysAgo = (d: string | null) => (d ? (Date.now() - new Date(d).getTime()) / 86_400_000 : Infinity);
-
-type RunState = "pending" | "running" | "ok" | "error" | "skipped";
 
 export function Uninstall({ isAdmin }: { isAdmin: boolean }) {
   const [list, setList] = useState<InstalledProgram[] | null>(null);
@@ -225,6 +224,8 @@ export function Uninstall({ isAdmin }: { isAdmin: boolean }) {
   const chosenSize = chosen.reduce((a, p) => a + (p.size ?? 0), 0);
   const withUpdate = list.filter((p) => updateOf(p)).length;
   const canTouch = (p: InstalledProgram) => p.perUser || isAdmin;
+  /** Cuántos entran en la cola: sin las entradas huérfanas ni lo que pide administrador sin tenerlo. */
+  const queued = chosen.filter((p) => !p.orphan && canTouch(p)).length;
 
   const columns: Column<InstalledProgram>[] = [
     {
@@ -392,8 +393,8 @@ export function Uninstall({ isAdmin }: { isAdmin: boolean }) {
           <span className="text-sm text-ink">
             {selected.size} seleccionado(s){chosenSize > 0 && ` · ${bytes(chosenSize)}`}
           </span>
-          <Button kind="danger" onClick={() => setBatch(chosen.filter((p) => !p.orphan))} disabled={busy || !chosen.some((p) => !p.orphan && canTouch(p))}>
-            <Trash2 size={13} /> Desinstalar seleccionados
+          <Button kind="danger" onClick={() => setBatch(chosen.filter((p) => !p.orphan))} disabled={busy || queued === 0} title="Se quitan uno detrás de otro: primero los que no abren ventanas">
+            <Trash2 size={13} /> {queued === 1 ? "Desinstalar el seleccionado" : `Desinstalar los ${queued}`}
           </Button>
           <button onClick={() => setSelected(new Set())} className="ml-auto text-xs text-mute hover:text-ink">
             Deseleccionar
@@ -482,14 +483,15 @@ export function Uninstall({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
-/** Desinstalación en lote: primero los silenciosos, luego los que necesitan su asistente. */
+/** Desinstalación en lote: una cola, primero los silenciosos y luego los que abren su asistente (se espera a que cada uno termine). */
 function BatchDialog({ programs, onClose }: { programs: InstalledProgram[]; onClose: (leftovers: { program: InstalledProgram; items: Leftover[] }[]) => void }) {
   const [withWizard, setWithWizard] = useState(true);
-  const ordered = useMemo(() => [...programs].sort((a, b) => Number(b.silent) - Number(a.silent)), [programs]);
-  const [status, setStatus] = useState<Record<string, { st: RunState; msg: string }>>({});
+  const ordered = useMemo(() => queueOrder(programs), [programs]);
+  const [status, setStatus] = useState<Record<string, RunResult>>({});
   const [phase, setPhase] = useState<"ask" | "run" | "done">("ask");
   const [found, setFound] = useState<{ program: InstalledProgram; items: Leftover[] }[]>([]);
   const wizards = programs.filter((p) => !p.silent).length;
+  const summary = summarizeBatch(status, ordered.map((p) => p.id));
 
   const run = async () => {
     setPhase("run");
@@ -502,7 +504,7 @@ function BatchDialog({ programs, onClose }: { programs: InstalledProgram[]; onCl
       setStatus((s) => ({ ...s, [p.id]: { st: "running", msg: p.silent ? "En silencio…" : "Sigue el asistente del programa…" } }));
       try {
         const r = await programsApi.uninstall(p.id, p.silent);
-        setStatus((s) => ({ ...s, [p.id]: { st: r.removed ? "ok" : "error", msg: r.message } }));
+        setStatus((s) => ({ ...s, [p.id]: { st: r.removed ? "ok" : "error", msg: r.message, reboot: r.reboot } }));
         if (r.leftovers.length) all.push({ program: p, items: r.leftovers });
       } catch (e) {
         setStatus((s) => ({ ...s, [p.id]: { st: "error", msg: String(e) } }));
@@ -549,6 +551,11 @@ function BatchDialog({ programs, onClose }: { programs: InstalledProgram[]; onCl
         )
       }
     >
+      {phase === "done" && (
+        <Notice tone={summary.failed ? "warn" : "ok"} where="Desinstalar" className="mb-3">
+          {summaryText(summary)}
+        </Notice>
+      )}
       <ol className="space-y-2">
         {ordered.map((p) => (
           <li key={p.id} className="flex items-start gap-2.5">

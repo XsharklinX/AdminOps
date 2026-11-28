@@ -425,7 +425,8 @@ pub fn start_brain(app: tauri::AppHandle) {
         let mut morning_from = Instant::now();
         let mut tick = 0u64;
         loop {
-            std::thread::sleep(Duration::from_secs(2));
+            // Con batería, el triple; con la pantalla apagada o la sesión bloqueada, parado (ver energy.rs).
+            crate::energy::wait(Duration::from_secs(2), true);
             tick += 1;
             let settings = crate::workflow::settings(&app);
             if settings.rocket == "off" {
@@ -654,7 +655,7 @@ pub fn watch_full(app: tauri::AppHandle) {
         let mut seen_gone = !full_running();
         let started = Instant::now();
         loop {
-            std::thread::sleep(Duration::from_secs(2));
+            crate::energy::wait(Duration::from_secs(2), true);
             let running = full_running();
             // Pasados 15 s, una AdminOps entera que sigue ahí no se está cerrando: está abierta, y trae su cohete.
             if running && (seen_gone || started.elapsed() >= Duration::from_secs(15)) {
@@ -685,11 +686,14 @@ pub fn open_full(app: &tauri::AppHandle) -> Result<(), String> {
 pub fn leave_rocket_behind(app: &tauri::AppHandle) {
     // Una vez por cierre (se llama al destruirse la ventana y al salir); nunca desde «solo el cohete», al relanzar
     // (modo técnico/usuario), al salir sin dejar rastro ni en la prueba del .exe.
-    if rocket_only() || SKIP_BEHIND.load(Ordering::SeqCst) || std::env::var_os("ADMINOPS_NO_ROCKET_BEHIND").is_some() || LEFT_BEHIND.swap(true, Ordering::SeqCst) {
+    if rocket_only() || SKIP_BEHIND.load(Ordering::SeqCst) || std::env::var_os("ADMINOPS_NO_ROCKET_BEHIND").is_some() {
         return;
     }
     let s = crate::workflow::settings(app);
-    if s.rocket != "desktop" || crate::appcare::updating() {
+    // Actualizando (o con una actualización que se instala al salir): no se deja, el instalador lo mataría. Se mira
+    // antes de gastar el «una vez»: con la X, la ventana se destruye con la pendiente aún puesta y, si al salir el
+    // instalador no llega a abrirse (archivo cambiado), la llamada de la salida todavía deja el cohete.
+    if s.rocket != "desktop" || crate::rocketguard::hidden_now(app) || crate::appcare::updating() || LEFT_BEHIND.swap(true, Ordering::SeqCst) {
         return;
     }
     let Ok(exe) = std::env::current_exe() else { return };
@@ -706,6 +710,11 @@ pub fn leave_rocket_behind(app: &tauri::AppHandle) {
             log::warn!("No se pudo dejar el cohete: {e}");
         }
     });
+}
+
+/// ¿Esta salida es un relanzado (otro modo) o sin dejar rastro? Entonces no cuenta como un cierre de verdad.
+pub fn skipping_behind() -> bool {
+    SKIP_BEHIND.load(Ordering::SeqCst)
 }
 
 static SKIP_BEHIND: AtomicBool = AtomicBool::new(false);
@@ -835,6 +844,39 @@ pub fn fix_startup_path() -> Option<bool> {
     None
 }
 
+/// El .exe al que apunta el valor de la clave Run: la ruta entre comillas y luego `--rocket` (o sin comillas).
+fn startup_exe(value: &str) -> Option<std::path::PathBuf> {
+    let v = value.trim();
+    let path = match v.strip_prefix('"') {
+        Some(rest) => rest.split('"').next()?,
+        None => v.split(" --").next()?.trim(),
+    };
+    (!path.is_empty()).then(|| std::path::PathBuf::from(path))
+}
+
+/// «Solo el cohete» arrancó (al iniciar sesión, o lo dejó AdminOps): si el arranque de la clave Run de este usuario apunta
+/// a un .exe que ya no existe (AdminOps se desinstaló para otros usuarios, o una carpeta portable se movió), se borra el
+/// valor: ya no arranca nada y no queda un arranque roto. `true` si lo borró.
+pub fn drop_stale_startup() -> bool {
+    if cfg!(debug_assertions) {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        let Ok(key) = session_run_key(true) else { return false };
+        let Ok(now) = key.get_value::<String, _>(RUN_VALUE) else { return false };
+        let Some(exe) = startup_exe(&now) else { return false };
+        // Solo si de verdad no está (un disco o una carpeta de red que tarda no cuenta como «no está»: se pregunta a Windows).
+        if exe.try_exists().unwrap_or(true) {
+            return false;
+        }
+        log::info!("El arranque del cohete apuntaba a un AdminOps que ya no está: se quita");
+        key.delete_value(RUN_VALUE).is_ok()
+    }
+    #[cfg(not(windows))]
+    false
+}
+
 /// Queda la tarea de una versión anterior: la quita en modo técnico. `Some(true)` quitada, `Some(false)` queda.
 pub fn fix_legacy_task() -> Option<bool> {
     if !legacy_task_exists() {
@@ -941,6 +983,16 @@ fn mark_default_startup() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn el_exe_del_arranque_se_saca_con_o_sin_comillas() {
+        use std::path::PathBuf;
+        assert_eq!(startup_exe(r#""C:\Archivos de programa\AdminOps\AdminOps.exe" --rocket"#), Some(PathBuf::from(r"C:\Archivos de programa\AdminOps\AdminOps.exe")));
+        assert_eq!(startup_exe(r"C:\AdminOps\AdminOps.exe --rocket"), Some(PathBuf::from(r"C:\AdminOps\AdminOps.exe")));
+        assert_eq!(startup_exe(r"C:\AdminOps\AdminOps.exe"), Some(PathBuf::from(r"C:\AdminOps\AdminOps.exe")));
+        assert_eq!(startup_exe(""), None);
+        assert_eq!(startup_exe("\"\" --rocket"), None);
+    }
 
     #[test]
     fn empezar_el_dia_cuenta_desde_que_empieza_y_solo_por_la_manana() {

@@ -1,14 +1,15 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Activity, ArrowDownToLine, BookUser, ChevronLeft, ChevronRight, FolderOpen, Gauge, GripHorizontal, IdCard, Keyboard, LifeBuoy, Lock, MonitorUp, NotebookPen, Pencil, Printer, RotateCcw, ScanLine, SquareTerminal, Wifi, Wrench } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { api, appcareApi, diagApi, faultRecApi, FAULTREC_CAMERA_EVENT, FAULTREC_DONE_EVENT, FAULTREC_DRAW_EVENT, FAULTREC_MARKED_EVENT, FAULTREC_PAUSED_EVENT, FAULTREC_REGION_EVENT, FAULTREC_TICK_EVENT, lanApi, noteApi, notesApi, sheetApi, toolsApi, workApi, type FaultRecDone, type FaultRecWindow, type FaultRegionPicked, type Note, type SpeedResult } from "../lib/api";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { api, appcareApi, diagApi, faultRecApi, FAULTREC_CAMERA_EVENT, FAULTREC_DONE_EVENT, FAULTREC_DRAW_EVENT, FAULTREC_MARKED_EVENT, FAULTREC_PAUSED_EVENT, FAULTREC_REGION_EVENT, FAULTREC_TICK_EVENT, lanApi, noteApi, notesApi, sheetApi, toolsApi, workApi, type FaultRecDone, type FaultRecWindow, type FaultRegionPicked, type MachineSheet, type Note, type SpeedResult } from "../lib/api";
 import { logQuietly } from "../lib/api/core";
 import { rocketApi, ROCKET_DOCK_EVENT } from "../lib/api/rocket";
 import { barApi, BAR_EVENT, BAR_TOOL_EVENT, BAR_TOOLS, DEFAULT_TOOLS, TOOL_LABEL, USER_TOOLS, type BarTool } from "../lib/api/rocketbar";
 import { EXTRA_H, ExtraPanel, isExtra, type ExtraTool } from "./BarExtra";
 import { clock, pillText } from "../lib/faultrec";
-import { bytes } from "../lib/format";
+import { ago, bytes } from "../lib/format";
+import { speedProgress, speedStore } from "../lib/rocketSpeed";
 import { BUBBLE, PANEL_H, PANEL_W } from "../lib/rocket";
 import { OutlookIcon, RecDot, TeamsIcon } from "./BrandIcons";
 import { bubbleProps, RocketBubble, SidePanel, usePress, useRocket } from "./Rocket";
@@ -19,19 +20,58 @@ import logo from "../assets/logo.svg";
  * herramientas debajo, vertical, pegada al borde derecho (o al izquierdo si se lleva allí). Escondida asoma
  * medio cohete con una flecha; al tocarla sale la barra, y se vuelve a esconder sola a los 5 s sin el ratón.
  * Ctrl+Alt+T la saca o la esconde. Clic derecho en el cohete → «Personalizar la barra».
+ * Clic derecho, 500 ms pulsado o Mayús+F10 en una herramienta: su menú, pegado al botón. Con «Pegada al borde»
+ * (Ajustes), escondida es una tira fina de color: sale al acercar el ratón y se esconde al alejarlo.
  */
 
 const STEP = 40; // alto de cada herramienta (botón de 36 + hueco)
 /** El pie de la barra: el lápiz (32 + 4), la flecha de esconder (28 + 4) y el remate redondeado de abajo (18). */
 const FOOT_H = 86;
-const TOOL_PANEL_H = { update: 120, menu: 150, msg: 68, rec: 228, recctl: 140, fix: 0, custom: 420, speed: 290, card: 350, recdone: 262, glance: 150, notes: 300 } as const;
+const TOOL_PANEL_H = { update: 120, menu: 0, msg: 68, rec: 228, recctl: 140, fix: 0, custom: 420, speed: 316, card: 350, recdone: 262, glance: 150, notes: 300 } as const;
 const HIDE_AFTER_MS = 5000;
+/** «Pegada al borde»: la tira de color (px de ancho), lo que hay que acercar el ratón para que salga y lo que tarda en esconderse al salir. */
+const EDGE_W = 4;
+const EDGE_HOVER_MS = 150;
+const EDGE_HIDE_MS = 600;
+/** Con la barra escondida tanto rato, se descargan los paneles y WebView2 gasta menos memoria. */
+const SLEEP_AFTER_MS = 30_000;
+/** Mantener pulsada una herramienta este rato abre su menú. */
+const LONG_PRESS_MS = 500;
 /** Personalizar: cabecera + pie (Guardar) y cada fila (la pastilla del icono mide 22 px aunque se vea al 80 %). */
 const CUSTOM_HEAD = 108;
 const CUSTOM_ROW = 28;
 /** Lo que mide el panel de una herramienta. */
 function toolPanelH(t: Exclude<ToolPanel, null>): number {
+  // El menú de una herramienta: título + sus opciones + «Quitar de la barra» y «Personalizar la barra».
+  if (t.kind === "menu") return 40 + (OPTIONS[t.tool].length + 2) * 26;
   return t.kind === "fix" ? 60 + (t.fixes?.length ?? 2) * 30 : t.kind === "extra" ? EXTRA_H[t.tool] : t.kind === "custom" ? Math.min(CUSTOM_HEAD + t.list.length * CUSTOM_ROW, screenMaxH()) : TOOL_PANEL_H[t.kind];
+}
+
+/** Las filas de «Datos del equipo». Sin red ni medidas en vivo (lo guardado), esas filas quedan vacías y no se enseñan. */
+function cardRows(
+  s: MachineSheet,
+  net: string,
+  live: { disks: { mount: string; available: number; total: number }[]; uptime: number } | null,
+  publicIp: string | null,
+  extra: { printer: string; antivirus: string; lastUpdate: string },
+): [string, string][] {
+  const sys = live?.disks.find((d) => /^c:/i.test(d.mount)) ?? live?.disks[0];
+  const days = live ? Math.floor(live.uptime / 86400) : null;
+  return [
+    ["Equipo", s.host],
+    ["IP", s.ip],
+    ["IP pública", publicIp ?? ""],
+    ["Red", net],
+    ["Usuario", s.domain ? `${s.domain}\\${s.user}` : s.user],
+    ["Windows", [s.os, s.osVersion].filter(Boolean).join(" ")],
+    ["Encendido", days === null ? "" : days === 0 ? "hoy" : `${days} ${days === 1 ? "día" : "días"}`],
+    ["Impresora", extra.printer],
+    ["Antivirus", extra.antivirus],
+    ["Espacio en C:", sys ? `${bytes(sys.available)} libres de ${bytes(sys.total)}` : ""],
+    ["Última actualización", extra.lastUpdate],
+    ["Número de serie", s.serial],
+    ["Modelo", [s.manufacturer, s.model].filter(Boolean).join(" ")],
+  ];
 }
 
 /** De qué herramienta es un panel (para abrirlo a su altura). */
@@ -155,8 +195,9 @@ type ToolPanel =
   | { kind: "fix"; fixes: [string, string][] | null; msg?: string }
   | { kind: "custom"; list: { id: BarTool; on: boolean }[]; msg?: string }
   | { kind: "notes"; notes: Note[] | null; copied?: string; msg?: string }
-  | { kind: "speed"; running: boolean; result: SpeedResult | null; history: SpeedResult[]; msg?: string }
-  | { kind: "card"; rows: [string, string][] | null; copied?: string; msg?: string }
+  // La medición vive en `speedStore`; `history` solo viene con «Ver las mediciones anteriores».
+  | { kind: "speed"; history?: SpeedResult[] }
+  | { kind: "card"; rows: [string, string][] | null; copied?: string; msg?: string; /** Lo guardado se enseña al instante: segundos epoch de su lectura, hasta que llega lo nuevo. */ since?: number }
   | { kind: "recdone"; id: string; thumb: string | null; secs: number | null; msg?: string; ok?: boolean; busy?: "small" | "gif" }
   | { kind: "glance" }
   | { kind: "extra"; tool: ExtraTool }
@@ -172,6 +213,17 @@ export function RocketBar() {
   const [recSecs, setRecSecs] = useState<number | null>(null);
   const [fixDot, setFixDot] = useState(false);
   const [lastSpeed, setLastSpeed] = useState<number | null>(null);
+  // «Pegada al borde» (Ajustes): escondida, una tira fina de color en vez de la pestaña con la flecha.
+  const [edge, setEdge] = useState(false);
+  const edgeRef = useRef(false);
+  const edgeTimer = useRef(0);
+  // Escondida más de SLEEP_AFTER_MS: paneles descargados y WebView2 con poca memoria hasta que se vuelve a sacar.
+  const sleepTimer = useRef(0);
+  const sleeping = useRef(false);
+  // Mantener pulsada una herramienta abre su menú.
+  const pressTimer = useRef(0);
+  const pressStart = useRef({ x: 0, y: 0 });
+  const pressFired = useRef(false);
   // Versión nueva lista para instalar: la flecha verde arriba de la barra.
   const [update, setUpdate] = useState<{ latest: string; size: number } | null>(null);
   // Sin administrador (los PC de los usuarios): ni abrir AdminOps entera ni instalar la actualización (piden credenciales).
@@ -220,8 +272,26 @@ export function RocketBar() {
       if (isOpen && !openRef.current) openedAt.current = Date.now();
       openRef.current = isOpen;
       setOpen(isOpen);
-      const w = isOpen ? (k || t ? PANEL_W : BUBBLE) : TAB_W;
+      // Sale: WebView2 vuelve a su nivel normal antes de pintar la barra. Se esconde: a los 30 s se duerme.
+      window.clearTimeout(sleepTimer.current);
+      if (isOpen) {
+        if (sleeping.current) {
+          sleeping.current = false;
+          rocketApi.memoryLevel(false).catch(logQuietly("RocketBar.wake"));
+        }
+      } else {
+        sleepTimer.current = window.setTimeout(() => {
+          if (openRef.current || sleeping.current) return;
+          sleeping.current = true;
+          // Nada abierto: se sueltan los paneles que quedaron a medias y lo que guarda la medición de velocidad.
+          for (const key of Object.keys(liveRef.current) as BarTool[]) if (!busyRef.current.has(key)) delete liveRef.current[key];
+          speedStore.trim();
+          rocketApi.memoryLevel(true).catch(logQuietly("RocketBar.sleep"));
+        }, SLEEP_AFTER_MS);
+      }
+      const w = isOpen ? (k || t ? PANEL_W : BUBBLE) : edgeRef.current ? EDGE_W : TAB_W;
       const h = isOpen ? Math.max(barHRef.current, panelH) : TAB_H;
+      // (la tira del borde mide EDGE_W de ancho y lo mismo de alto que la pestaña: el resto de la pantalla queda libre)
       rocketApi
         .bar(isOpen, w * zoom, h * zoom)
         .then(setRight)
@@ -249,13 +319,17 @@ export function RocketBar() {
   );
 
   // Se esconde sola a los 5 s sin el ratón, salvo con algo a la vista o grabando.
-  const scheduleHide = useCallback(() => {
-    window.clearTimeout(hideTimer.current);
-    hideTimer.current = window.setTimeout(() => {
-      if (Date.now() - openedAt.current < GRACE_MS || inside.current || toolRef.current || panelRef.current || r.phase === "working" || recSecs !== null) return scheduleHide();
-      layout(false);
-    }, HIDE_AFTER_MS);
-  }, [layout, panelRef, r.phase, recSecs]);
+  // (Con «Pegada al borde», a los 600 ms de sacar el ratón de la barra.)
+  const scheduleHide = useCallback(
+    (ms: number = HIDE_AFTER_MS) => {
+      window.clearTimeout(hideTimer.current);
+      hideTimer.current = window.setTimeout(() => {
+        if (Date.now() - openedAt.current < GRACE_MS || inside.current || toolRef.current || panelRef.current || r.phase === "working" || recSecs !== null) return scheduleHide(ms);
+        layout(false);
+      }, ms);
+    },
+    [layout, panelRef, r.phase, recSecs],
+  );
 
   const toggle = useCallback(() => {
     if (openRef.current && !toolRef.current && !panelRef.current) layout(false);
@@ -281,6 +355,12 @@ export function RocketBar() {
     workApi
       .settings()
       .then(async (s) => {
+        // «Pegada al borde»: la tira fina en vez de la pestaña (la ventana se encoge a ella).
+        if (!!s.rocketEdge !== edgeRef.current) {
+          edgeRef.current = !!s.rocketEdge;
+          setEdge(edgeRef.current);
+          layout(openRef.current);
+        }
         // Lo que personalizó él con el lápiz (sus ajustes son suyos: cada usuario tiene los suyos).
         if (s.rocketTools) return setTools(known(s.rocketTools));
         // Sin elegir: un usuario que no es administrador lleva la barra que el técnico eligió para este equipo, o
@@ -356,12 +436,32 @@ export function RocketBar() {
     window.addEventListener("rocket:custom", custom);
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (toolRef.current) setTool(null);
-      else if (panelRef.current) setPanel(null);
+      const cur = toolRef.current;
+      // Midiendo la velocidad, Esc corta la descarga (el panel se queda con «Medir otra vez»); otro Esc lo cierra.
+      if (cur?.kind === "speed" && speedStore.get().running) return speedStore.stop();
+      if (cur) {
+        setTool(null);
+        // El menú de una herramienta devuelve el foco a su botón (se abrió con el teclado o con el ratón).
+        if (cur.kind === "menu") window.setTimeout(() => btnRefs.current[cur.tool]?.focus(), 0);
+      } else if (panelRef.current) setPanel(null);
       else layout(false);
     };
+    // El menú de una herramienta se cierra al pulsar fuera de él (o en otra herramienta, que abre el suyo).
+    const outside = (e: PointerEvent) => {
+      if (toolRef.current?.kind === "menu" && !(e.target as Element | null)?.closest?.(".rk-panel")) setTool(null);
+    };
+    const blur = () => {
+      if (toolRef.current?.kind === "menu") setTool(null);
+    };
     window.addEventListener("keydown", key);
+    window.addEventListener("pointerdown", outside, true);
+    window.addEventListener("blur", blur);
     return () => {
+      window.clearTimeout(edgeTimer.current);
+      window.clearTimeout(sleepTimer.current);
+      window.clearTimeout(pressTimer.current);
+      window.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("blur", blur);
       window.clearTimeout(firstCheck);
       window.clearInterval(everyCheck);
       offs.forEach((o) => void o.then((f) => f()));
@@ -402,8 +502,25 @@ export function RocketBar() {
   const option = async (t: BarTool, o: string) => {
     lastToolRef.current = t;
     try {
-      if (t === "rec" && o === "now") await faultRecApi.start(null, { input: false, mic: false, systemAudio: false });
-      else if (t === "speed" && o === "history") setTool({ kind: "speed", running: false, result: null, history: await toolsApi.speedHistory() });
+      if (o === "remove") {
+        // «Quitar de la barra»: lo mismo que desmarcarla en Personalizar, sin abrirlo.
+        const next = toolsRef.current.filter((x) => x !== t);
+        const cur = await workApi.settings();
+        await workApi.saveSettings({ ...cur, rocketTools: next });
+        setTools(next);
+      } else if (o === "custom") window.dispatchEvent(new Event("rocket:custom"));
+      else if (t === "rec" && o === "now") await faultRecApi.start(null, { input: false, mic: false, systemAudio: false });
+      else if (t === "rec" && o === "window") {
+        const windows = await faultRecApi.windows();
+        setTool({ kind: "rec", windows: windows.slice(0, 5), mic: false, system: false, camera: false });
+      } else if (t === "rec" && o === "region") {
+        // El panel de grabar espera la zona dibujada (ToolSide escucha FAULTREC_REGION_EVENT mientras está abierto).
+        setTool({ kind: "rec", windows: null, mic: false, system: false, camera: false });
+        await faultRecApi.pickRegion(null);
+      } else if (t === "rec" && o === "camera") {
+        await faultRecApi.start(null, { input: false, mic: false, systemAudio: false });
+        await faultRecApi.camera(true);
+      } else if (t === "speed" && o === "history") setTool({ kind: "speed", history: await toolsApi.speedHistory() });
       else if (t === "note" && o === "all") {
         // Sin administrador no se abre AdminOps entera (pide credenciales): las notas, aquí al lado.
         if (!adminRef.current) {
@@ -441,6 +558,27 @@ export function RocketBar() {
       setTool({ kind: "msg", text: String(e), ok: false });
     }
   };
+  /** Mide y apunta la cifra en la insignia del botón; la medición sigue aunque se cierre el panel. */
+  const measureSpeed = async () => {
+    const result = await speedStore.start();
+    if (result) setLastSpeed(Math.round(result.downloadMbps));
+  };
+  /** «Medir otra vez» desde el propio panel (no pasa por `run`, que con el panel abierto lo cerraría). */
+  const speedAgain = async () => {
+    if (busyRef.current.has("speed") || speedStore.get().running) return;
+    busyRef.current.add("speed");
+    liveRef.current.speed = { kind: "speed" };
+    try {
+      await measureSpeed();
+    } finally {
+      busyRef.current.delete("speed");
+      delete liveRef.current.speed;
+    }
+  };
+  const openMenu = (t: BarTool) => {
+    lastToolRef.current = t;
+    setTool({ kind: "menu", tool: t });
+  };
   const run = async (t: BarTool) => {
     lastToolRef.current = t;
     const cur = toolRef.current;
@@ -452,7 +590,7 @@ export function RocketBar() {
     // mientras tanto, vuelve a verse tal como va.
     if (busyRef.current.has(t)) {
       const back = liveRef.current[t];
-      if (!own && back) setTool(back);
+      if ((!own || (cur?.kind === "speed" && cur.history)) && back) setTool(back);
       return;
     }
     // Terminada y con su panel abierto: otro toque lo cierra.
@@ -491,19 +629,21 @@ export function RocketBar() {
         helpOwnRef.current = true;
       }
       else if (t === "speed") {
-        const history = await toolsApi.speedHistory().catch(() => [] as SpeedResult[]);
-        liveRef.current.speed = { kind: "speed", running: true, result: null, history };
+        liveRef.current.speed = { kind: "speed" };
         setTool(liveRef.current.speed);
-        try {
-          const result = await toolsApi.speedtest();
-          setLastSpeed(Math.round(result.downloadMbps));
-          if (toolRef.current?.kind === "speed") setTool({ kind: "speed", running: false, result, history });
-        } catch (e) {
-          if (toolRef.current?.kind === "speed") setTool({ kind: "speed", running: false, result: null, history, msg: String(e) });
-        }
+        // Terminó con el panel cerrado: se enseña lo que salió en vez de empezar otra. Si no, mide.
+        const sp = speedStore.get();
+        if (!sp.running && !sp.unseen) await measureSpeed();
+        else if (!sp.running) speedStore.seen();
       } else if (t === "card") {
         liveRef.current.card = { kind: "card", rows: null };
         setTool(liveRef.current.card);
+        // Lo último guardado, al instante; mientras, se vuelve a leer.
+        const saved = await sheetApi.cached().catch(() => null);
+        if (saved && toolRef.current?.kind === "card" && toolRef.current.rows === null) {
+          const quick = cardRows(saved.sheet, "", null, null, { printer: "", antivirus: "", lastUpdate: "" }).filter(([, v]) => v);
+          if (quick.length) setTool({ kind: "card", rows: quick, since: saved.at });
+        }
         const s = await sheetApi.get();
         // La IP pública se pregunta ahora (la de la última prueba de velocidad puede ser de otra red).
         const [net, live, pub, extra] = await Promise.all([
@@ -512,24 +652,7 @@ export function RocketBar() {
           lanApi.publicIp().catch(() => null),
           barApi.ticketExtras().catch(() => ({ printer: "", antivirus: "", lastUpdate: "" })),
         ]);
-        const sys = live?.disks.find((d) => /^c:/i.test(d.mount)) ?? live?.disks[0];
-        const lastIp = pub?.ip ?? null;
-        const days = live ? Math.floor(live.uptime / 86400) : null;
-        const rows: [string, string][] = [
-          ["Equipo", s.host],
-          ["IP", s.ip],
-          ["IP pública", lastIp ?? ""],
-          ["Red", net],
-          ["Usuario", s.domain ? `${s.domain}\\${s.user}` : s.user],
-          ["Windows", [s.os, s.osVersion].filter(Boolean).join(" ")],
-          ["Encendido", days === null ? "" : days === 0 ? "hoy" : `${days} ${days === 1 ? "día" : "días"}`],
-          ["Impresora", extra.printer],
-          ["Antivirus", extra.antivirus],
-          ["Espacio en C:", sys ? `${bytes(sys.available)} libres de ${bytes(sys.total)}` : ""],
-          ["Última actualización", extra.lastUpdate],
-          ["Número de serie", s.serial],
-          ["Modelo", [s.manufacturer, s.model].filter(Boolean).join(" ")],
-        ];
+        const rows = cardRows(s, net, live, pub?.ip ?? null, extra);
         if (toolRef.current?.kind === "card") setTool({ kind: "card", rows: rows.filter(([, v]) => v) });
       }
     } catch (e) {
@@ -566,10 +689,37 @@ export function RocketBar() {
       }}
       onPointerLeave={() => {
         inside.current = false;
-        if (openRef.current) scheduleHide();
+        if (openRef.current) scheduleHide(edgeRef.current ? EDGE_HIDE_MS : HIDE_AFTER_MS);
       }}
     >
-      {tucked && (
+      {tucked && edge && (
+        // «Pegada al borde»: una tira de 4 px del color de acento. Con el ratón encima 150 ms sale la barra; la ventana
+        // mide lo mismo que la tira, así que el resto del borde de la pantalla sigue siendo de los demás programas.
+        <button
+          type="button"
+          className="block shrink-0 cursor-pointer"
+          style={{ width: EDGE_W, height: TAB_H, background: "#5b8def", borderRadius: right ? "3px 0 0 3px" : "0 3px 3px 0" }}
+          aria-label="Sacar la barra de AdminOps"
+          title="Sacar la barra (Ctrl+Alt+T)"
+          onPointerDown={press}
+          onPointerEnter={() => {
+            window.clearTimeout(edgeTimer.current);
+            edgeTimer.current = window.setTimeout(() => {
+              if (openRef.current) return;
+              layout(true);
+              scheduleHide();
+            }, EDGE_HOVER_MS);
+          }}
+          onPointerLeave={() => window.clearTimeout(edgeTimer.current)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              toggle();
+            }
+          }}
+        />
+      )}
+      {tucked && !edge && (
         <button type="button" className={`rkb-tab ${right ? "rkb-tab-r" : "rkb-tab-l"}`} aria-label="Sacar la barra de AdminOps" title="Sacar la barra (Ctrl+Alt+T)" onPointerDown={press}>
           {right ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
         </button>
@@ -621,13 +771,45 @@ export function RocketBar() {
                 ref={(el) => {
                   btnRefs.current[t] = el;
                 }}
-                onClick={() => void run(t)}
+                // Mantener pulsada la herramienta (500 ms) abre su menú, y ese clic no la ejecuta.
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
+                  pressFired.current = false;
+                  pressStart.current = { x: e.clientX, y: e.clientY };
+                  window.clearTimeout(pressTimer.current);
+                  pressTimer.current = window.setTimeout(() => {
+                    pressFired.current = true;
+                    openMenu(t);
+                  }, LONG_PRESS_MS);
+                }}
+                onPointerMove={(e) => {
+                  if (Math.hypot(e.clientX - pressStart.current.x, e.clientY - pressStart.current.y) > 6) window.clearTimeout(pressTimer.current);
+                }}
+                onPointerUp={() => window.clearTimeout(pressTimer.current)}
+                onPointerLeave={() => window.clearTimeout(pressTimer.current)}
+                onPointerCancel={() => window.clearTimeout(pressTimer.current)}
+                onClick={() => {
+                  if (pressFired.current) {
+                    pressFired.current = false;
+                    return;
+                  }
+                  void run(t);
+                }}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  setTool({ kind: "menu", tool: t });
+                  window.clearTimeout(pressTimer.current);
+                  openMenu(t);
+                }}
+                // Con el teclado: la tecla Menú o Mayús+F10 sobre el botón con foco.
+                onKeyDown={(e) => {
+                  if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+                    e.preventDefault();
+                    openMenu(t);
+                  }
                 }}
               >
                 {icon(t, t === "rec" && recSecs !== null)}
+                {t === "speed" && <SpeedRing />}
                 {t === "rec" && recSecs !== null && <span className="rkb-badge rkb-rec">{pillText(recSecs).replace(/^.*?(\d+:\d+).*$/, "$1")}</span>}
                 {t === "fix" && fixDot && <span className="rkb-dot" />}
                 {t === "speed" && lastSpeed !== null && <span className="rkb-badge rkb-ok">{lastSpeed}</span>}
@@ -658,7 +840,7 @@ export function RocketBar() {
       {r.panel && <SidePanel panel={r.panel} side={side} inApp={false} setPanel={r.setPanel} act={r.act} ops={r.ops} />}
       {tool && (
         <div className="min-w-0 flex-1" style={{ marginTop: panelTop, maxWidth: 274 }}>
-          <ToolSide tool={tool} recSecs={recSecs} side={side} setTool={setTool} tools={tools} setTools={setTools} onOption={(t, o) => void option(t, o)} />
+          <ToolSide tool={tool} recSecs={recSecs} side={side} setTool={setTool} tools={tools} setTools={setTools} onOption={(t, o) => void option(t, o)} onSpeedAgain={() => void speedAgain()} />
         </div>
       )}
     </div>
@@ -669,10 +851,10 @@ const btn = "rounded-md px-2 py-[4px] text-left text-[11.5px] font-medium text-[
 
 /** Las opciones del clic derecho de cada herramienta: [id, texto]. «main» es lo mismo que un clic normal. */
 const OPTIONS: Record<BarTool, [string, string][]> = {
-  rec: [["now", "Grabar la pantalla entera ya"], ["main", "Elegir ventana, zona o voz…"]],
+  rec: [["now", "Toda la pantalla"], ["window", "Una ventana"], ["region", "Una zona"], ["camera", "Con la cámara en una esquina"], ["main", "Más opciones (voz, sonido)…"]],
   clip: [["main", "Recortar una zona"]],
   speed: [["main", "Medir ahora"], ["history", "Ver las mediciones anteriores"]],
-  note: [["main", "Nota nueva"], ["all", "Ver todas las notas"]],
+  note: [["main", "Nota nueva"], ["all", "Ver todas"]],
   mon: [["main", "Abrir el mini monitor"], ["glance", "Vistazo aquí al lado"]],
   fix: [["main", "Ver los arreglos rápidos"]],
   card: [["main", "Ver los datos"], ["copy", "Copiar todo"]],
@@ -691,7 +873,7 @@ const OPTIONS: Record<BarTool, [string, string][]> = {
   cmd: [["main", "Abrir CMD"], ["cmd-admin", "CMD como administrador"], ["powershell", "Abrir PowerShell"]],
 };
 
-function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption }: { tool: Exclude<ToolPanel, null>; recSecs: number | null; side: "left" | "right"; setTool: (t: ToolPanel) => void; tools: BarTool[]; setTools: (t: BarTool[]) => void; onOption: (t: BarTool, o: string) => void }) {
+function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onSpeedAgain }: { tool: Exclude<ToolPanel, null>; recSecs: number | null; side: "left" | "right"; setTool: (t: ToolPanel) => void; tools: BarTool[]; setTools: (t: BarTool[]) => void; onOption: (t: BarTool, o: string) => void; onSpeedAgain: () => void }) {
   const base = `rk-panel ${side === "left" ? "rk-panel-left" : "rk-panel-right"}`;
   const drag = useRef<number | null>(null);
   // Grabar una zona: la capa de dibujo responde con un aviso.
@@ -815,15 +997,27 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption }: {
         {tool.state === "ask" && tool.msg && <div className="mt-1 text-[11px] text-[#f2706b]">{tool.msg}</div>}
       </div>
     );
-  if (tool.kind === "menu")
+  if (tool.kind === "menu") {
+    // Grabando, las formas de empezar no valen: queda abrir los controles. Al final, siempre quitarla y personalizar.
+    const items: [string, string][] = [...(tool.tool === "rec" && recSecs !== null ? [["main", "Controles de la grabación"] as [string, string]] : OPTIONS[tool.tool]), ["remove", "Quitar de la barra"], ["custom", "Personalizar la barra"]];
+    // Flechas arriba y abajo recorren las opciones.
+    const move = (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      e.preventDefault();
+      const all = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+      const at = all.indexOf(document.activeElement as HTMLButtonElement);
+      all[(at + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus();
+    };
     return (
-      <div className={base} role="menu">
+      <div className={base} role="menu" aria-label={LABEL[tool.tool]} onKeyDown={move}>
         <div className="mb-1 text-[12px] font-semibold text-[#e8eef4]">{LABEL[tool.tool]}</div>
-        {OPTIONS[tool.tool].map(([id, label]) => (
+        {items.map(([id, label], i) => (
           <button
             key={id}
             type="button"
             role="menuitem"
+            // Foco en la primera opción: se llega con el teclado y Esc o Intro funcionan sin tocar el ratón.
+            autoFocus={i === 0}
             className={`${btn} block w-full`}
             onClick={() => {
               setTool(null);
@@ -835,6 +1029,7 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption }: {
         ))}
       </div>
     );
+  }
   if (tool.kind === "msg")
     return (
       <div className={base} role="status">
@@ -844,7 +1039,7 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption }: {
         </button>
       </div>
     );
-  if (tool.kind === "speed") return <SpeedPanel base={base} tool={tool} />;
+  if (tool.kind === "speed") return <SpeedPanel base={base} tool={tool} onAgain={onSpeedAgain} />;
   if (tool.kind === "card") {
     const copy = (label: string, text: string) =>
       navigator.clipboard.writeText(text).then(
@@ -868,6 +1063,7 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption }: {
                 </button>
               </div>
             ))}
+            {tool.since && <div className="mt-1 text-[10.5px] text-[#a8b4c0]">Actualizado {ago(tool.since)} · leyendo de nuevo…</div>}
             <button type="button" className="mt-1 rounded-md bg-[#5b8def] px-2.5 py-[3px] text-[11.5px] font-semibold text-[#0c1422]" onClick={() => void copy("todo", tool.rows!.map(([k, v]) => `${k}: ${v}`).join("\n"))}>
               {tool.copied === "todo" ? "✓ Copiado todo" : "Copiar todo"}
             </button>
@@ -1101,8 +1297,21 @@ function Glance({ base }: { base: string }) {
   );
 }
 
-type Live = { phase: string; mbps: number; progress: number; latencyMs: number | null };
 const PLAN_KEY = "adminops.speedPlan";
+
+/** El anillo de progreso alrededor del icono de la velocidad mientras mide (aunque el panel esté cerrado). */
+function SpeedRing() {
+  const st = useSyncExternalStore(speedStore.subscribe, speedStore.get);
+  if (!st.running) return null;
+  const C = 2 * Math.PI * 16;
+  const p = Math.max(0.05, speedProgress(st));
+  return (
+    <svg className="pointer-events-none absolute inset-0" width="38" height="36" viewBox="0 0 38 36" aria-hidden>
+      <circle cx="19" cy="18" r="16" fill="none" stroke="#232e3a" strokeWidth="2" />
+      <circle cx="19" cy="18" r="16" fill="none" stroke="#22d3ee" strokeWidth="2" strokeLinecap="round" strokeDasharray={`${(p * C).toFixed(1)} ${C.toFixed(1)}`} transform="rotate(-90 19 18)" style={{ transition: "stroke-dasharray .3s" }} />
+    </svg>
+  );
+}
 
 /** Velocímetro: arco con la aguja en `v` (de 0 a `max`). */
 function SpeedGauge({ v, max, color }: { v: number; max: number; color: string }) {
@@ -1123,16 +1332,20 @@ function SpeedGauge({ v, max, color }: { v: number; max: number; color: string }
  * Velocidad de internet: aguja en vivo con la cifra grande, tres fases (ping, bajada, subida) que se completan,
  * el porcentaje de lo contratado (se pone una vez) y las mediciones de antes.
  */
-function SpeedPanel({ base, tool }: { base: string; tool: Extract<ToolPanel, { kind: "speed" }> }) {
-  const [live, setLive] = useState<Live | null>(null);
+function SpeedPanel({ base, tool, onAgain }: { base: string; tool: Extract<ToolPanel, { kind: "speed" }>; onAgain: () => void }) {
+  const st = useSyncExternalStore(speedStore.subscribe, speedStore.get);
+  const { live } = st;
   const [plan, setPlan] = useState<number>(() => Number(localStorage.getItem(PLAN_KEY) ?? 0) || 0);
   const [editPlan, setEditPlan] = useState(false);
+  // Con el panel a la vista, lo que terminó mientras estaba cerrado ya se ha visto.
+  const only = tool.history !== undefined;
   useEffect(() => {
-    if (!tool.running) return;
-    const off = listen<Live>("speedtest-progress", (e) => setLive(e.payload));
-    return () => void off.then((f) => f());
-  }, [tool.running]);
-  const res = tool.result;
+    if (!only) speedStore.seen();
+  }, [only, st.result, st.msg]);
+  const running = st.running;
+  const res = only ? null : st.result;
+  const msg = only ? undefined : st.msg;
+  const history = tool.history ?? st.history;
   const order = ["latency", "download", "upload"];
   const cur = res ? 3 : live ? Math.max(0, order.indexOf(live.phase)) : 0;
   const mbps = res ? res.downloadMbps : live && live.phase !== "latency" ? live.mbps : 0;
@@ -1140,15 +1353,15 @@ function SpeedPanel({ base, tool }: { base: string; tool: Extract<ToolPanel, { k
   const pct = res && plan > 0 ? Math.round((res.downloadMbps / plan) * 100) : null;
   const color = pct === null ? "#5b8def" : pct >= 70 ? "#3ecf8e" : pct >= 40 ? "#f5b84b" : "#f2706b";
   // «Ver las mediciones anteriores»: solo la lista, sin la aguja a 0.
-  const historyOnly = !tool.running && !res && !tool.msg;
+  const historyOnly = only;
   const phaseLabel = res ? "Bajada" : live?.phase === "upload" ? "Subida · midiendo" : live?.phase === "download" ? "Bajada · midiendo" : "Midiendo el ping…";
   return (
     <div className={base} role="status">
       <div className="text-[12px] font-semibold text-[#e8eef4]">{historyOnly ? "Mediciones anteriores" : "Velocidad de internet"}</div>
       {historyOnly ? (
-        tool.history.length === 0 && <div className="mt-1 text-[11px] text-[#a8b4c0]">Aún no hay ninguna medición.</div>
-      ) : tool.msg ? (
-        <div className="mt-1 text-[11px] text-[#f2706b]">{tool.msg}</div>
+        history.length === 0 && <div className="mt-1 text-[11px] text-[#a8b4c0]">Aún no hay ninguna medición.</div>
+      ) : msg ? (
+        <div className={`mt-1 text-[11px] ${/cancelado/i.test(msg) ? "text-[#a8b4c0]" : "text-[#f2706b]"}`}>{msg}</div>
       ) : (
         <>
           <SpeedGauge v={mbps} max={max} color={color} />
@@ -1194,9 +1407,22 @@ function SpeedPanel({ base, tool }: { base: string; tool: Extract<ToolPanel, { k
           )}
         </>
       )}
-      {tool.history.length > 0 && !tool.running && (
+      {!only && (
+        <div className="mt-1.5 flex gap-1">
+          {running ? (
+            <button type="button" className={btn} onClick={() => speedStore.stop()} title="Esc también la para">
+              Parar
+            </button>
+          ) : (
+            <button type="button" className={btn} onClick={onAgain}>
+              Medir otra vez
+            </button>
+          )}
+        </div>
+      )}
+      {history.length > 0 && !running && (
         <div className="mt-1.5 border-t border-[#2e3b49] pt-1">
-          {tool.history
+          {history
             .slice(-3)
             .reverse()
             .map((h) => (

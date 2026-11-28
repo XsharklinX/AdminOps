@@ -168,6 +168,10 @@ concreto (y, desde la Fase 2, un `id` de tweak del catálogo embebido en el bina
   (arranque, RAM y CPU; desde la 1.5.2 AdminOps ya se abre sin administrador, no hace falta nada especial).
 - Las consultas a PowerShell usan procesos persistentes (`src-tauri/src/pspool.rs`); lo que modifica el
   sistema o se puede cancelar va en procesos aislados (`ps.rs`). `ADMINOPS_NO_PS_POOL=1` lo desactiva.
+  Excepción: los scripts del catálogo con tarea (aplicar, deshacer, ejecutar; `tweaks/engine.rs`) van al
+  «modo trabajo» de `pspool.rs`: procesos propios, un trabajo a la vez, mismo resultado que un proceso aislado;
+  «Cancelar» o el límite de tiempo terminan ese proceso, y se cierra solo tras 60 s sin uso.
+  `ADMINOPS_PS_PER_JOB=1` vuelve a un proceso por trabajo (y si el modo trabajo no arranca, también).
 
 
 ## Roadmap

@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::Emitter;
 
+pub mod fill;
 mod mft;
+mod recycle;
 
 const TOP_FILES: usize = 100;
 /// Carpetas más pequeñas se suman al padre pero no se guardan como nodo.
@@ -818,13 +820,34 @@ fn forget(scan: &mut Scan, path: &Path, fallback: (u64, u64)) {
     }
 }
 
+/// Lo que se fue a la papelera desde el análisis y lo que se dejó porque no cabía en ella.
+#[derive(Serialize, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecycleOutcome {
+    /// Bytes de lo que ya no está en el disco.
+    pub freed: u64,
+    /// Rutas de lo marcado que ya no está en el disco (para quitarlo de las listas).
+    pub gone: Vec<String>,
+    /// Nombres de lo que no se mandó porque no cabe en la papelera (se borraría para siempre).
+    pub too_big: Vec<String>,
+    /// El envío falló (a medias o del todo): por qué. Lo de `gone` sí se fue y lo de `too_big` no se mandó.
+    pub error: Option<String>,
+}
+
 /// Manda a la papelera lo que el técnico haya marcado en el análisis. A la
 /// papelera, no borrado directo: delante de un cliente hay que poder volver atrás.
+/// Lo que no cabe en la papelera de su unidad no se manda (se borraría para siempre)
+/// y se devuelve aparte; los enlaces no se mandan; con la cuenta de otro (modo
+/// técnico), se manda como el usuario de la sesión (`recycle::send_to_recycle_bin`).
 #[tauri::command(async)]
-pub fn space_recycle(paths: Vec<String>, state: tauri::State<'_, crate::tweaks::TweakState>) -> Result<u64, String> {
+pub fn space_recycle(paths: Vec<String>, state: tauri::State<'_, crate::tweaks::TweakState>) -> Result<RecycleOutcome, String> {
     if paths.is_empty() {
-        return Ok(0);
+        return Ok(RecycleOutcome::default());
     }
+    // La misma ruta dos veces se contaría (y se quitaría del análisis) dos veces.
+    let mut paths = paths;
+    let mut seen = std::collections::HashSet::new();
+    paths.retain(|p| seen.insert(p.to_lowercase()));
     if paths.len() > 500 {
         return Err("Como mucho 500 elementos a la vez.".into());
     }
@@ -844,26 +867,32 @@ pub fn space_recycle(paths: Vec<String>, state: tauri::State<'_, crate::tweaks::
             if path.is_dir() { folder_size(path) } else { (file_size(path), 1) }
         })
         .collect();
-    let script = format!(
-        "{}Add-Type -AssemblyName Microsoft.VisualBasic\nforeach ($p in @(ConvertFrom-Json $json)) {{\n  if (Test-Path -LiteralPath $p -PathType Container) {{ [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }}\n  elseif (Test-Path -LiteralPath $p) {{ [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }}\n}}\n'ok'",
-        crate::ps::text_var("json", &serde_json::to_string(&paths).unwrap_or_default())
-    );
-    let result = crate::pspool::query(&script, Some(Duration::from_secs(300)), "Espacio: a la papelera").map(|_| ());
-    let n = paths.len();
-    state.record(crate::tweaks::journal::Op::Run, &format!("Espacio: {n} elemento(s) a la papelera"), &result);
+    let items: Vec<recycle::ToRecycle> = paths
+        .iter()
+        .zip(&sizes)
+        .map(|(p, size)| recycle::ToRecycle {
+            path: p.clone(),
+            name: Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.clone()),
+            size: size.0,
+        })
+        .collect();
+    let sending = recycle::send_to_recycle_bin(&items, "Espacio: a la papelera", &|n| format!("Espacio: {n} elemento(s) a la papelera"), &state)?;
+    let too_big: Vec<String> = sending.too_big.iter().map(|i| i.name.clone()).collect();
     // Lo que de verdad se fue (Windows puede dejar algo en uso) sale del análisis.
     let mut freed = 0;
+    let mut gone = Vec::new();
     if let Some(scan) = LAST.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         for (p, size) in paths.iter().zip(&sizes) {
             let path = Path::new(p);
             if !path.exists() {
                 freed += size.0;
                 forget(scan, path, *size);
+                gone.push(p.clone());
             }
         }
     }
-    result?;
-    Ok(freed)
+    // Si el envío falla a medias, lo que ya se fue también cuenta: se devuelve junto con el error.
+    Ok(RecycleOutcome { freed, gone, too_big, error: sending.result.err() })
 }
 
 /// Muestra un archivo o carpeta del último análisis en el Explorador.

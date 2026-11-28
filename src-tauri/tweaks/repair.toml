@@ -97,26 +97,45 @@ ipconfig.exe /flushdns | Out-Null
 [[tweak]]
 id = "repair.windows-update"
 eta = "unos 2 min"
-name = "Reparar Windows Update"
-description = "Detiene los servicios de actualización y renombra SoftwareDistribution y catroot2 para que se regeneren."
+name = "Reiniciar Windows Update entero"
+description = "Para los servicios de actualización (Windows Update, BITS, criptografía e instalador), aparta la caché de descargas (SoftwareDistribution) y el registro de firmas (catroot2) como «.old» para que Windows las regenere, vuelve a arrancar los servicios y lanza una búsqueda de actualizaciones."
 category = "repair"
 risk = "medium"
 measure = "servicio:wuauserv"
 kind = "action"
 admin = true
-note = "Se pierde el historial de actualizaciones que muestra Configuración (no las actualizaciones instaladas)."
+note = "No borra nada que Windows no regenere solo. Se pierde el historial de actualizaciones que muestra Configuración (no las actualizaciones instaladas). Si tras unos minutos sigue atascado, reinicia el equipo: es opcional."
 
 [tweak.script]
 run = '''
 $svcs = 'wuauserv', 'bits', 'cryptsvc', 'msiserver'
 Stop-Service $svcs -Force -ErrorAction SilentlyContinue
-$stamp = Get-Date -Format 'yyyyMMddHHmmss'
+# Esperar a que paren de verdad: con un servicio vivo, Windows no deja renombrar sus carpetas.
+foreach ($i in 1..30) {
+  if (-not @(Get-Service $svcs -ErrorAction SilentlyContinue | Where-Object { $_.Status -ne 'Stopped' })) { break }
+  Start-Sleep -Milliseconds 500
+}
 $sd = Join-Path $env:SystemRoot 'SoftwareDistribution'
 $cr = Join-Path $env:SystemRoot 'System32\catroot2'
-if (Test-Path $sd) { Rename-Item $sd "SoftwareDistribution.old-$stamp" }
-if (Test-Path $cr) { Rename-Item $cr "catroot2.old-$stamp" }
-Start-Service 'cryptsvc', 'bits', 'wuauserv' -ErrorAction SilentlyContinue
-'Componentes de Windows Update restablecidos. Busca actualizaciones de nuevo.'
+$noPudo = @()
+foreach ($p in $sd, $cr) {
+  $old = "$p.old"
+  # El «.old» de una vez anterior sobra: es la copia de otra caché que Windows ya regeneró.
+  # enlaces: solo administradores y SYSTEM escriben en C:\Windows (SoftwareDistribution y catroot2); un usuario normal no puede dejar enlaces ahí.
+  if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }
+  if (Test-Path -LiteralPath $old) { $noPudo += (Split-Path $p -Leaf); continue }
+  if (Test-Path -LiteralPath $p) {
+    try { Rename-Item -LiteralPath $p -NewName (Split-Path $old -Leaf) -ErrorAction Stop } catch { $noPudo += (Split-Path $p -Leaf) }
+  }
+}
+Start-Service 'cryptsvc', 'bits', 'wuauserv', 'msiserver' -ErrorAction SilentlyContinue
+# Lanzar la búsqueda (el cliente de Windows Update la hace sin ventana).
+$uso = Join-Path $env:SystemRoot 'System32\UsoClient.exe'
+$busca = $false
+if (Test-Path -LiteralPath $uso) { try { Start-Process -FilePath $uso -ArgumentList 'StartScan' -WindowStyle Hidden; $busca = $true } catch {} }
+$fin = if ($busca) { 'Se ha lanzado una búsqueda de actualizaciones.' } else { 'Busca actualizaciones de nuevo.' }
+if ($noPudo.Count) { "Windows Update se reinició, pero no se pudo apartar: $($noPudo -join ', '). Reinicia el equipo y vuelve a intentarlo. $fin" }
+else { "Windows Update reiniciado: servicios parados y arrancados, caché apartada y regenerándose. $fin" }
 '''
 
 [[tweak]]
@@ -225,6 +244,21 @@ Start-Service Spooler
 '''
 
 [[tweak]]
+id = "repair.default-printer-fixed"
+name = "Que la impresora predeterminada no cambie sola"
+description = "Windows 10 y 11 ponen como predeterminada la última impresora que usaste. Esto apaga «Permitir que Windows administre mi impresora predeterminada»: la predeterminada es la que elijas y no cambia hasta que la cambies tú."
+category = "repair"
+risk = "low"
+note = "Afecta al usuario con la sesión abierta. Al deshacerlo, Windows vuelve a elegirla según la última usada."
+
+[[tweak.registry]]
+path = 'HKCU\Software\Microsoft\Windows NT\CurrentVersion\Windows'
+name = "LegacyDefaultPrinterMode"
+type = "dword"
+value = 1
+default = 0
+
+[[tweak]]
 id = "repair.explorer"
 eta = "unos 5 s"
 closes = "cierra las carpetas abiertas"
@@ -249,18 +283,26 @@ if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process e
 id = "repair.time-sync"
 eta = "unos 5 s"
 name = "Sincronizar hora"
-description = "Fuerza la sincronización del reloj con el servidor de hora. Una hora incorrecta rompe HTTPS, Office y las activaciones."
+description = "Arranca el servicio de hora y fuerza la sincronización del reloj con el servidor de hora. Si falla, configura time.windows.com como servidor (en un equipo de dominio no: ahí la hora la da el controlador de dominio). Una hora incorrecta rompe HTTPS, Office y las activaciones."
 category = "repair"
 risk = "low"
 kind = "action"
 admin = true
+note = "Si el servidor de hora actual no responde, deja time.windows.com como servidor en equipos que no son de dominio."
 
 [tweak.script]
 run = '''
 Set-Service w32time -StartupType Manual
 Start-Service w32time -ErrorAction SilentlyContinue
 w32tm.exe /resync /force | Out-Null
-if ($LASTEXITCODE) { w32tm.exe /config /update | Out-Null; w32tm.exe /resync /force | Out-Null }
+if ($LASTEXITCODE) {
+  # En un dominio la hora la da el controlador de dominio: no se ponen servidores de Internet a mano.
+  if ((Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).PartOfDomain) {
+    throw 'No se pudo sincronizar con el controlador de dominio. En un equipo de dominio la hora la da él: comprueba que el equipo lo alcanza (no se pone ningún servidor de Internet).'
+  }
+  w32tm.exe /config /manualpeerlist:time.windows.com /syncfromflags:manual /reliable:yes /update | Out-Null
+  w32tm.exe /resync /force | Out-Null
+}
 if ($LASTEXITCODE) { throw 'No se pudo sincronizar (¿sin conexión o puerto 123 bloqueado?).' }
 "Hora sincronizada: $(Get-Date -Format 'HH:mm:ss')"
 '''
@@ -280,9 +322,10 @@ note = "Reinicia el Explorador; las ventanas de carpetas abiertas se cerrarán."
 run = '''
 Stop-Process -Name explorer -Force
 Start-Sleep -Milliseconds 300
-Get-ChildItem (Join-Path $UserLocalAppData 'Microsoft\Windows\Explorer') -Filter 'iconcache*' -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+# Solo archivos (-File): una carpeta o enlace con ese nombre no se toca.
+Get-ChildItem (Join-Path $UserLocalAppData 'Microsoft\Windows\Explorer') -File -Filter 'iconcache*' -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 Remove-Item (Join-Path $UserLocalAppData 'IconCache.db') -Force -ErrorAction SilentlyContinue
-Get-ChildItem (Join-Path $UserLocalAppData 'Microsoft\Windows\Explorer') -Filter 'thumbcache_*' -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+Get-ChildItem (Join-Path $UserLocalAppData 'Microsoft\Windows\Explorer') -File -Filter 'thumbcache_*' -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 # Ver 'Reiniciar Explorador': dejamos que winlogon lo relance sin privilegios.
 foreach ($i in 1..10) { Start-Sleep -Milliseconds 500; if (Get-Process explorer -ErrorAction SilentlyContinue) { break } }
 if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }

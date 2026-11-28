@@ -12,7 +12,9 @@ import { OutlookIcon, TeamsIcon } from "./BrandIcons";
 import { logQuietly, contactsApi, errorsApi, lanApi, libraryApi, officeApi, toolboxApi, tweaksApi, type Contact, type ErrorInfo, type Solution, type TextTemplate, type ToolboxView } from "../lib/api";
 import { openCase } from "../lib/currentCase";
 import { completePhrase, recognize, type Recognized } from "../lib/recognize";
-import { BUILTIN_SOLUTIONS } from "../lib/solutionsCatalog";
+import { BUILTIN_SOLUTIONS, SOLUTION_SAY } from "../lib/solutionsCatalog";
+import { solutionMatches } from "../lib/solutionSearch";
+import { boostFor, lastUsed, loadPaletteUse, recordUse, savePaletteUse, topUsed, type PaletteUse } from "../lib/paletteUse";
 import { useLiveEffect } from "../lib/useLiveEffect";
 import { EmptyLine } from "./ui";
 import { GUIDE } from "../lib/guide";
@@ -47,6 +49,8 @@ interface Entry {
   run: () => void | Promise<unknown>;
   /** Acción de Ctrl+K que hace algo: se ejecuta dentro de la caja, con su confirmación. */
   quick?: QuickEntry;
+  /** Otra forma de encontrarla con lo escrito (ya sin tildes ni mayúsculas): frases de usuario, sinónimos, una falta. */
+  alt?: (q: string) => boolean;
 }
 
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -79,10 +83,11 @@ const STOP = new Set(["el", "la", "los", "las", "de", "del", "se", "me", "mi", "
  * La búsqueda de siempre (todas las palabras; el título que empieza igual,
  * antes) y, si encuentra poco, otra que perdona erratas y palabras de relleno.
  */
-export function searchEntries(entries: Entry[], q: string): Entry[] {
+export function searchEntries(entries: Entry[], q: string, boost?: (key: string) => number): Entry[] {
   const words = q.split(/\s+/).filter(Boolean);
   const meaningful = words.filter((w) => !STOP.has(w));
   const strict = (e: Entry) => words.every((w) => e.search.includes(w));
+  const viaAlt = (e: Entry) => !!e.alt?.(q);
   const loose = (e: Entry) => {
     if (!meaningful.length) return false;
     let toks: string[] | null = null;
@@ -93,11 +98,15 @@ export function searchEntries(entries: Entry[], q: string): Entry[] {
       .map((e) => {
         if (!match(e)) return null;
         const title = norm(e.title);
-        const score = bonus + (title.startsWith(q) ? 4 : title.includes(q) ? 2 : 0) + (e.kind === "page" || e.kind === "section" ? 1 : 0);
+        // Lo más usado sube menos de un punto: ordena entre iguales, nunca pasa por encima de una coincidencia mejor.
+        const score = bonus + (title.startsWith(q) ? 4 : title.includes(q) ? 2 : 0) + (e.kind === "page" || e.kind === "section" ? 1 : 0) + (boost?.(e.key) ?? 0);
         return { e, score };
       })
       .filter((x): x is { e: Entry; score: number } => x !== null);
   let found = scored(strict, 10);
+  // Las soluciones que se encuentran por cómo lo diría quien tiene el problema («no me sale el internet»).
+  const direct = new Set(found.map((x) => x.e.key));
+  found = [...found, ...scored(viaAlt, 6).filter((x) => !direct.has(x.e.key))];
   if (found.length < 5) {
     const seen = new Set(found.map((x) => x.e.key));
     found = [...found, ...scored(loose, 0).filter((x) => !seen.has(x.e.key))];
@@ -174,6 +183,9 @@ export function CommandPalette({
   const [solutions, setSolutions] = useState<Solution[]>([]);
   const [templates, setTemplates] = useState<TextTemplate[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
+  // Lo que se ha elegido en Ctrl+K (cuántas veces y cuándo): «Lo que más usas», «Lo último» y el orden con texto.
+  const [uses, setUses] = useState<PaletteUse>({});
+  const usesRef = useRef<PaletteUse | null>(null);
   // Acciones que se hacen desde la caja: la que espera la segunda Intro, la que corre y su resultado.
   const [armed, setArmed] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
@@ -209,6 +221,10 @@ export function CommandPalette({
       libraryApi.list("templates").then((t) => vigente() && setTemplates(t)).catch(logQuietly("CommandPalette"));
       // Las notas, con su texto: «tóner» encuentra la nota donde se apuntó.
       notesApi.index().then((l) => vigente() && setNotes(l)).catch(logQuietly("CommandPalette"));
+      void loadPaletteUse().then((u) => {
+        usesRef.current = u;
+        if (vigente()) setUses(u);
+      });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- el texto inicial solo cuenta al abrir
     [open],
@@ -279,7 +295,15 @@ export function CommandPalette({
       });
     }
     for (const s of solutions)
-      out.push({ key: `solution:${s.id}`, kind: "solution", title: s.title, subtitle: s.problem, search: norm(`${s.title} ${s.problem} ${s.solution} ${s.tags.join(" ")}`), run: () => onNavigate("knowledge", `solution:${s.id}`) });
+      out.push({
+        key: `solution:${s.id}`,
+        kind: "solution",
+        title: s.title,
+        subtitle: s.problem,
+        search: norm(`${s.title} ${s.problem} ${s.solution} ${s.tags.join(" ")}`),
+        alt: (q) => solutionMatches(s, q, SOLUTION_SAY[s.id]),
+        run: () => onNavigate("knowledge", `solution:${s.id}`),
+      });
     for (const t of templates)
       out.push({ key: `template:${t.id}`, kind: "template", title: t.name, subtitle: t.category || "Plantilla de texto", search: norm(`${t.name} ${t.category} ${t.body}`), run: () => onNavigate("knowledge", `template:${t.id}`) });
     // «msvcp140», «d3dx9_43.dll»…: la DLL que falta lleva a su paquete oficial (nunca a una web de descargas).
@@ -355,7 +379,8 @@ export function CommandPalette({
     const q = norm(query.trim());
     // Sin texto se ve el mapa, no una lista.
     if (!q) return [];
-    let found = searchEntries(entries, q);
+    const now = Date.now();
+    let found = searchEntries(entries, q, (k) => boostFor(uses, k, now));
     // Un código conocido por su número va primero, aunque se haya escrito distinto (decimal, sin 0x).
     if (codeHit.length) {
       const top = codeHit.map((er) => entries.find((e) => e.key === `error:${er.code}`) ?? { key: `error:${er.code}`, kind: "error" as const, title: `${er.code} · ${er.name}`, subtitle: `${er.what} Qué hacer: ${er.todo}`, search: "", run: () => undefined });
@@ -365,7 +390,7 @@ export function CommandPalette({
     const doing: Entry[] = quick.map((x) => ({ key: x.key, kind: "action", title: x.title, subtitle: x.subtitle, search: "", run: () => undefined, quick: x }));
     if (!smart) return [...doing, ...found];
     return [...doing, ...(smart.sure ? [...smart.entries, ...found] : [...found, ...smart.entries])].slice(0, 40);
-  }, [entries, query, smart, codeHit, quick]);
+  }, [entries, query, smart, codeHit, quick, uses]);
 
   // «Lo de siempre»: las acciones más usadas en esta franja del día, solo las que Ctrl+K ofrece ahora.
   const habits = useMemo(() => {
@@ -376,6 +401,21 @@ export function CommandPalette({
     return topFor(loadUses(), slotOf(new Date()), Date.now(), (k) => byKey.has(k) && habitAllowed(k, prefs.mode, pageAllowed, expertPage)).map((h) => ({ entry: byKey.get(h.key)!, count: h.count }));
   }, [open, entries, prefs.mode]);
   const habitsTitle = slotTitle(slotOf(new Date()));
+
+  // «Lo que más usas» (5) y «Lo último» (3): sin repetir lo que ya sale en «Lo de siempre» ni entre sí.
+  const usage = useMemo(() => {
+    const none = { top: [] as Entry[], last: [] as Entry[] };
+    if (!open) return none;
+    const byKey = new Map(entries.map((e) => [e.key, e]));
+    const expertPage = (id: string) => EXPERT_ENTRIES.find((x) => x.id === id)?.page;
+    const pageAllowed = (p: string) => isPageId(p) && allowedInMode(p, prefs.mode);
+    const allowed = (k: string) => byKey.has(k) && habitAllowed(k, prefs.mode, pageAllowed, expertPage);
+    const taken = new Set(habits.map((h) => h.entry.key));
+    const top = topUsed(uses, Date.now(), (k) => allowed(k) && !taken.has(k));
+    for (const k of top) taken.add(k);
+    const last = lastUsed(uses, allowed, undefined, taken);
+    return { top: top.map((k) => byKey.get(k)!), last: last.map((k) => byKey.get(k)!) };
+  }, [open, entries, prefs.mode, uses, habits]);
 
   // Palabras que conoce Ctrl+K, para «¿Quisiste decir…?» cuando no encuentra nada.
   const vocabulary = useMemo(() => {
@@ -454,6 +494,19 @@ export function CommandPalette({
     }
   };
 
+  // Cuenta una entrada elegida en las preferencias de la interfaz. Si aún no se habían leído, se leen antes de escribir
+  // (para no pisar lo guardado con un mapa vacío).
+  const countUse = (key: string) => {
+    void (async () => {
+      const base = usesRef.current ?? (await loadPaletteUse());
+      const next = recordUse(base, key, Date.now());
+      usesRef.current = next;
+      if (next === base) return;
+      setUses(next);
+      await savePaletteUse(next);
+    })().catch(logQuietly("CommandPalette.uses"));
+  };
+
   const pick = (e: Entry | undefined) => {
     if (multi) {
       void runMulti();
@@ -465,6 +518,7 @@ export function CommandPalette({
       return;
     }
     noteUse(e.key);
+    countUse(e.key);
     onClose();
     const r = e.run();
     if (r instanceof Promise) r.then((m) => typeof m === "string" && m && toast("ok", m)).catch((err) => toast("error", `${e.title}: ${err}`));
@@ -736,6 +790,30 @@ export function CommandPalette({
                   ))}
                 </div>
               </>
+            )}
+            {(
+              [
+                ["Lo que más usas", usage.top],
+                ["Lo último", usage.last],
+              ] as [string, Entry[]][]
+            ).map(
+              ([title, list]) =>
+                list.length > 0 && (
+                  <div key={title}>
+                    <div className="mb-2 font-mono text-[10.5px] tracking-[0.08em] text-mute uppercase">{title}</div>
+                    <div className="mb-5">
+                      {list.map((e) => (
+                        <button key={e.key} onClick={() => pick(e)} className="flex w-full items-center gap-3 rounded-lg border border-transparent px-3 py-2 text-left hover:border-neon/60 hover:bg-neon/10">
+                          <span className="grid size-7 shrink-0 place-items-center rounded-md bg-panel-2">{icon(e.kind)}</span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium text-ink">{e.title}</span>
+                            {e.subtitle && <span className="block truncate text-[11.5px] text-mute">{e.subtitle}</span>}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ),
             )}
             {recent.length > 0 && (
               <>

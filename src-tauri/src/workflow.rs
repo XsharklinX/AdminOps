@@ -92,8 +92,13 @@ pub struct Settings {
     pub rocket_auto: bool,
     /// Empezar el día ligero: una vez al día, al poco de encender, el cohete optimiza solo.
     pub rocket_morning: bool,
+    /// La barra del cohete pegada al borde: escondida deja una tira fina de color y sale al acercar el ratón.
+    pub rocket_edge: bool,
     /// Herramientas de la barra del cohete y su orden. Sin configurar (None): todas, en su orden de fábrica.
     pub rocket_tools: Option<Vec<String>>,
+    /// Atajos propios de la barra: «bar» (sacarla) y «1»…«9» (la herramienta de ese puesto), como «Ctrl+Mayús+K».
+    /// Lo que no está, es de fábrica (ver `rocketbar::check_keys`).
+    pub rocket_keys: std::collections::BTreeMap<String, String>,
 }
 
 /// ¿Es un color #rrggbb?
@@ -254,7 +259,9 @@ impl Default for Settings {
             rocket_size: "m".into(),
             rocket_auto: false,
             rocket_morning: false,
+            rocket_edge: false,
             rocket_tools: None,
+            rocket_keys: Default::default(),
         }
     }
 }
@@ -311,6 +318,7 @@ pub fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), St
     if settings.rocket_tools.as_deref().is_some_and(|t| !crate::rocketbar::valid_tools(t)) {
         return Err("Herramientas de la barra no válidas.".into());
     }
+    crate::rocketbar::check_keys(&settings.rocket_keys)?;
     if !["s", "m", "l"].contains(&settings.rocket_size.as_str()) {
         return Err("Tamaño del cohete no válido.".into());
     }
@@ -325,8 +333,18 @@ pub fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), St
     crate::window_state::set_close_minimizes(settings.close_minimizes);
     crate::tray::set_visible(&app, settings.tray_icon);
     crate::tray::refresh(&app);
-    let rocket_changed = settings_on_disk(&app).is_none_or(|old| old.rocket != settings.rocket || old.rocket_size != settings.rocket_size);
+    let rocket_changed = settings_on_disk(&app).is_none_or(|old| old.rocket != settings.rocket || old.rocket_size != settings.rocket_size || old.rocket_edge != settings.rocket_edge);
+    let keys_changed = settings_on_disk(&app).is_none_or(|old| old.rocket_keys != settings.rocket_keys);
+    let old_mode = settings_on_disk(&app).map(|old| old.rocket);
     crate::paths::write_json(&settings_path(&app), &settings)?;
+    // Otro modo desde Ajustes: queda apuntado y se quita la ocultación temporal del cohete.
+    if old_mode.as_deref().is_some_and(|m| m != settings.rocket) {
+        crate::rocketguard::mode_changed(&app, old_mode.as_deref(), &settings.rocket, Some("ajustes"));
+    }
+    if keys_changed {
+        // Los atajos de la barra se registran de nuevo con los guardados.
+        crate::rocketbar::reload_hotkeys();
+    }
     if rocket_changed {
         // Otro tamaño: la ventanita se vuelve a abrir con él.
         crate::rocket::reopen(&app, &settings.rocket);

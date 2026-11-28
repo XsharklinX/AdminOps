@@ -14,6 +14,9 @@ const RULES: Rule[] = [
   [/0x80073712/i, "Faltan o están dañados archivos de Windows Update en este equipo."],
   [/0x80070643/i, "La instalación falló dentro de su instalador (a menudo .NET Framework o la actualización de Defender)."],
   [/0x80240017/i, "Esa actualización no es para este equipo: ya está instalada o es de otra versión de Windows."],
+  // La hora del equipo mal (certificados, dominio).
+  [/0x800b0101|cert_e_expired|certificate (?:has )?expired|certificado (?:ha )?caducado|err_cert_date_invalid/i, "Un certificado no vale o ha caducado: lo más habitual es que la fecha y la hora de este equipo estén mal."],
+  [/os error 1398\b|0xc0000133|time difference between the client and server|diferencia de hora entre el cliente y el servidor|clock skew/i, "La hora de este equipo difiere demasiado de la del servidor o del dominio: hay que sincronizarla."],
   // Cuentas y contraseñas (red, dominio, carpetas compartidas).
   [/os error 1326\b|unknown user name or bad password|nombre de usuario o contrase[ñn]a incorrectos/i, "Usuario o contraseña incorrectos."],
   [/os error 86\b|network password is not correct|contrase[ñn]a de red especificada no es correcta/i, "La contraseña de red no es correcta."],
@@ -38,9 +41,24 @@ const RULES: Rule[] = [
   [/rpc server is unavailable|servidor rpc no está disponible|0x800706ba/i, "El equipo remoto no responde (apagado, sin red o con el firewall cerrado)."],
   [/error sending request|dns error|failed to lookup address|connection refused|connection reset|os error 1006[01]\b/i, "No se pudo conectar: revisa la conexión a Internet o que el servidor esté disponible."],
   [/the operation timed out|operation timed out|os error 10060\b/i, "La conexión tardó demasiado y se canceló."],
-  [/the network path was not found|os error 53\b|no se ha encontrado la ruta de acceso de la red/i, "No se encuentra ese equipo o carpeta en la red."],
+  [/the network path was not found|os error 53\b|0x80070035|no se ha encontrado la ruta de acceso de la red/i, "No se encuentra ese equipo o carpeta en la red."],
+  [/network name cannot be found|os error 67\b|0x80070043|no se encuentra el nombre de red/i, "Ese equipo contesta, pero no tiene ninguna carpeta compartida con ese nombre."],
+  [/0x80004005|unspecified error|error no especificado/i, "Windows dio un «error no especificado». Si era al abrir una carpeta compartida, suele ser una clave guardada que ya no vale, un cortafuegos o un servidor muy antiguo (SMB1)."],
   [/the device is not ready|os error 21\b/i, "La unidad no está lista (¿USB desconectado?)."],
 ];
+
+/** Lo que Windows dice al abrir una carpeta compartida, en claro y por su código. */
+const SHARE_CODES: Record<number, string> = {
+  5: "El servidor contesta, pero no te deja entrar en esa carpeta: ese usuario no tiene permiso o Windows manda una clave guardada que ya no vale.",
+  58: "Windows no logra hablar con ese servidor: suele ser un servidor muy antiguo (solo SMB1) o con el protocolo mal configurado.",
+  64: "La conexión con el servidor se cortó a mitad: red inestable o servidor muy antiguo.",
+  121: "El servidor tardó demasiado en contestar: red lenta o servidor sobrecargado.",
+};
+
+export function shareOpenError(code: number | null, raw: string): string {
+  const own = code === null ? undefined : SHARE_CODES[code];
+  return own ? `${own} (error ${code})` : humanError("share_check", raw);
+}
 
 /** ¿Es un fallo interno de AdminOps (datos mal enviados entre la interfaz y el sistema)? */
 const INTERNAL = /invalid args|missing required key|invalid type:|unknown variant|command .+ not found/i;
@@ -100,7 +118,7 @@ export interface Explained {
   why: string;
   tries: string[];
   /** Algo que AdminOps puede hacer por ti: reiniciar como administrador, reintentar… */
-  fix?: "admin" | "retry" | "network" | "space" | "update" | "printer" | "winget";
+  fix?: "admin" | "retry" | "network" | "space" | "update" | "printer" | "winget" | "share" | "time";
 }
 
 type Explain = [RegExp, Omit<Explained, "what">];
@@ -108,7 +126,8 @@ type Explain = [RegExp, Omit<Explained, "what">];
 const EXPLAIN: Explain[] = [
   [/modo técnico \(administrador\) para esto/i, { why: "Esto cambia una parte del sistema que Windows solo deja tocar a un administrador.", tries: ["Pasa a modo técnico (arriba, «Modo usuario») y vuelve a intentarlo."], fix: "admin" }],
   [/cancelado en el aviso de windows/i, { why: "Se pulsó «No» o se cerró el aviso de permisos de Windows.", tries: ["Vuelve a intentarlo y acepta el aviso."] }],
-  [/windows update|componentes est[aá]n da[ñn]ados|terminar la actualizaci[oó]n|esa actualizaci[oó]n no es para este equipo|fall[oó] dentro de su instalador/i, { why: "Windows Update o sus componentes tienen un problema en este equipo.", tries: ["Abre Windows Update en AdminOps: explica el error y tiene «Reparar Windows Update».", "Si dice que falta espacio, libera espacio y vuelve a probar."], fix: "update" }],
+  [/windows update|componentes est[aá]n da[ñn]ados|terminar la actualizaci[oó]n|esa actualizaci[oó]n no es para este equipo|fall[oó] dentro de su instalador/i, { why: "Windows Update o sus componentes tienen un problema en este equipo.", tries: ["Abre Windows Update en AdminOps: explica el error y tiene «Reiniciar Windows Update entero», que para los servicios, aparta la caché y lanza una búsqueda.", "Si dice que falta espacio, libera espacio y vuelve a probar.", "Si habla de Internet o de un servidor, comprueba también la hora del equipo (Red → Velocidad y diagnóstico → Hora del equipo)."], fix: "update" }],
+  [/certificado no vale o ha caducado|difiere demasiado de la del servidor/i, { why: "Con la fecha o la hora mal, los certificados parecen caducados o aún no válidos y el dominio rechaza el inicio de sesión.", tries: ["Abre Red → Velocidad y diagnóstico → Hora del equipo: compara el reloj con un servidor y lo sincroniza.", "Revisa también la zona horaria."], fix: "time" }],
   [/usuario o contrase[ñn]a incorrectos|contrase[ñn]a de red|cambiar la contrase[ñn]a|cuenta est[aá] bloqueada|iniciar sesi[oó]n as[ií]/i, { why: "El otro equipo o el dominio no aceptan esas credenciales.", tries: ["Comprueba el usuario (con el dominio delante: OFICINA\\usuario) y la contraseña.", "Si se bloquea sola, algo en este equipo sigue usando la contraseña vieja (unidades de red, credenciales guardadas)."] }],
   [/otro usuario: windows no deja dos/i, { why: "Windows solo admite una cuenta por servidor a la vez.", tries: ["Desconecta las unidades de red de ese servidor y vuelve a conectar con el usuario bueno.", "O usa el servidor por su IP en vez del nombre."], fix: "retry" }],
   [/impresora/i, { why: "La impresora, su controlador o la cola de impresión de Windows tienen un problema.", tries: ["Abre Impresoras en AdminOps: vaciar la cola, reinstalar el controlador o cambiar la predeterminada."], fix: "printer" }],
@@ -120,7 +139,8 @@ const EXPLAIN: Explain[] = [
   [/conectar|internet|error sending request|dns error/i, { why: "No hay conexión con el servidor: sin Internet, un proxy o un cortafuegos que lo bloquea.", tries: ["Comprueba que hay Internet.", "Prueba Red → Reparar la red.", "Si estás tras un proxy de empresa, pregunta si deja salir a ese servidor."], fix: "network" }],
   [/tardó demasiado|timed out/i, { why: "El otro lado no contestó a tiempo: equipo ocupado, red lenta o servicio colgado.", tries: ["Vuelve a intentarlo en un momento.", "Si se repite, reinicia el equipo o el servicio."], fix: "retry" }],
   [/equipo remoto no responde|rpc server/i, { why: "El equipo de destino no contesta: está apagado, sin red o con el cortafuegos cerrado.", tries: ["Comprueba que está encendido y en la red (ping en Red → Herramientas).", "Revisa que el cortafuegos permite la administración remota."] }],
-  [/ruta de acceso de la red|network path was not found|no se encuentra ese equipo/i, { why: "No se encuentra ese equipo o esa carpeta compartida en la red.", tries: ["Revisa el nombre o prueba con la IP.", "Comprueba que la carpeta sigue compartida."] }],
+  [/ruta de acceso de la red|network path was not found|no se encuentra ese equipo/i, { why: "No se encuentra ese equipo o esa carpeta compartida en la red.", tries: ["Revisa el nombre o prueba con la IP.", "Comprueba que la carpeta sigue compartida.", "Red → Velocidad y diagnóstico → Carpeta compartida comprueba el nombre, el puerto y las claves guardadas."], fix: "share" }],
+  [/ninguna carpeta compartida con ese nombre|error no especificado/i, { why: "El equipo contesta, pero no deja abrir esa carpeta: el nombre del recurso está mal, ya no se comparte o Windows manda una clave guardada que no vale.", tries: ["Comprueba el nombre exacto del recurso compartido.", "Red → Velocidad y diagnóstico → Carpeta compartida lo comprueba paso a paso y puede olvidar la clave guardada."], fix: "share" }],
   [/no está lista|device is not ready/i, { why: "La unidad no responde: un USB desconectado o un lector sin disco.", tries: ["Vuelve a conectar la unidad.", "Prueba otro puerto USB."], fix: "retry" }],
   [/error interno de adminops/i, { why: "Algo falló dentro de AdminOps, no en tu equipo. Ya está anotado en el registro técnico.", tries: ["Vuelve a intentarlo.", "Si se repite, crea un paquete de soporte (Ctrl+K → «paquete de soporte»)."], fix: "retry" }],
 ];
@@ -136,9 +156,13 @@ export function explainError(message: string): Explained {
  * Texto técnico para pegar en un ticket o un correo: sin rutas personales,
  * correos ni nombres de equipo de la red (\\\\SERVIDOR).
  */
-export function supportDetails(message: string, where = ""): string {
-  const clean = withoutUserPaths(message)
+export function scrubForSupport(message: string): string {
+  return withoutUserPaths(message)
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[correo]")
     .replace(/\\\\[^\\\s]+/g, "\\\\[equipo]");
+}
+
+export function supportDetails(message: string, where = ""): string {
+  const clean = scrubForSupport(message);
   return [`AdminOps · ${new Date().toLocaleString("es-ES")}`, where && `Dónde: ${where}`, `Error: ${clean}`].filter(Boolean).join("\n");
 }

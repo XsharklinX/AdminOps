@@ -2,7 +2,7 @@
 // Diagnóstico y el arranque de la app («diagnosticar al abrir»). Vive aparte
 // para no cargar la página entera solo por lanzarlo.
 import { listen } from "@tauri-apps/api/event";
-import { diagApi, type Diagnostics } from "./api";
+import { diagApi, tweaksApi, type Diagnostics } from "./api";
 
 let cached: Diagnostics | null = null;
 
@@ -24,7 +24,11 @@ export const lastDiagnostics = () => cached;
 export function analyze(force = false): Promise<Diagnostics> {
   inflight ??= diagApi
     .run(force)
-    .then((d) => (cached = d))
+    .then((d) => {
+      // De paso, se mira en segundo plano si Windows deshizo algún ajuste aplicado (el Historial lo enseña).
+      void tweaksApi.recheckApplied().catch(() => {});
+      return (cached = d);
+    })
     .finally(() => (inflight = null));
   return inflight;
 }

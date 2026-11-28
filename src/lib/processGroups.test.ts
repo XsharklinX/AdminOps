@@ -39,6 +39,15 @@ describe("groupProcesses", () => {
     expect(killable(g).map((p) => p.pid)).toEqual([1]);
   });
 
+  it("cerrar el programa nunca alcanza procesos que ejecuta Windows", () => {
+    const [g] = groupProcesses([
+      proc({ pid: 1, name: "tool.exe", user: "EQUIPO\\ana" }),
+      proc({ pid: 2, name: "tool.exe", user: "NT AUTHORITY\\SYSTEM" }),
+      proc({ pid: 3, name: "tool.exe", user: "EQUIPO\\ana", protection: "self" }),
+    ]);
+    expect(killable(g).map((p) => p.pid)).toEqual([1]);
+  });
+
   it("distingue lo de Windows de lo de las personas", () => {
     expect(isSystemProcess({ user: "NT AUTHORITY\\SYSTEM" })).toBe(true);
     expect(isSystemProcess({ user: "LOCAL SERVICE" })).toBe(true);

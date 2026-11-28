@@ -10,6 +10,7 @@ import { useRowWindow } from "../lib/rowWindow";
 import { useFrozenOrder, usePointerHold, useReorderFlip } from "../lib/liveOrder";
 import { groupProcesses, isSystemProcess, killable, type ProcessGroup } from "../lib/processGroups";
 import { usePageMemory } from "../lib/pageMemory";
+import { ProgramIcon } from "../components/ProgramIcon";
 
 type SortKey = "name" | "pid" | "cpu" | "memory" | "disk";
 type Scope = "all" | "people" | "system";
@@ -123,7 +124,8 @@ export function Processes({ isAdmin }: { isAdmin: boolean }) {
   const list = useFrozenOrder(listNow, (p) => String(p.pid), held);
   const groups = useFrozenOrder(groupsNow, (g) => g.key, held);
   const count = grouped ? groups.length : list.length;
-  const win = useRowWindow(body, count, count > 80 && (!grouped || open.size === 0));
+  const windowed = count > 80 && (!grouped || open.size === 0);
+  const win = useRowWindow(body, count, windowed);
 
   /** Lo que más pesa ahora mismo, de todo el equipo (no solo de lo filtrado). */
   const heaviest = useMemo(() => {
@@ -173,14 +175,24 @@ export function Processes({ isAdmin }: { isAdmin: boolean }) {
   /** Cierra el programa entero: todos sus procesos, uno a uno. */
   const killGroup = async (g: ProcessGroup) => {
     const targets = killable(g);
+    if (!targets.length) return;
+    // Los avisos que daría cerrar cada proceso por separado (Explorador, impresión…), sin repetirlos.
+    const notes = [...new Set(targets.map((p) => p.note).filter((n): n is string => !!n))];
     const ok = await confirm({
-      title: `¿Finalizar ${g.name}?`,
+      title: `¿Cerrar ${g.name}?`,
       danger: true,
       confirmLabel: targets.length === 1 ? "Finalizar" : `Finalizar los ${targets.length}`,
       body: (
-        <p>
-          Se cerrarán {targets.length === 1 ? "su proceso" : `sus ${targets.length} procesos`} ({bytes(g.memory)} de memoria). Se perderá lo que no esté guardado en ese programa.
-        </p>
+        <>
+          <p className="mb-2">
+            Se cerrarán {targets.length === 1 ? "su proceso" : `sus ${targets.length} procesos`} ({bytes(targets.reduce((a, p) => a + p.memory, 0))} de memoria). Se perderá lo que no esté guardado en ese programa.
+          </p>
+          {notes.map((n) => (
+            <Notice key={n} tone="warn" className="mb-1">
+              {n}
+            </Notice>
+          ))}
+        </>
       ),
     });
     if (!ok) return;
@@ -201,7 +213,7 @@ export function Processes({ isAdmin }: { isAdmin: boolean }) {
     }
     setBusy(false);
     if (failures) toast("error", `${g.name}: ${failures} de ${targets.length} no se pudieron finalizar. ${lastError}`);
-    else toast("ok", `${g.name} finalizado.`);
+    else toast("ok", `${g.name} cerrado.`);
     setSelected(null);
     void load();
   };
@@ -225,9 +237,10 @@ export function Processes({ isAdmin }: { isAdmin: boolean }) {
     </th>
   );
 
-  const procRow = (p: ProcessView, nested = false) => (
+  const procRow = (p: ProcessView, nested = false, at?: number) => (
     <tr
       key={p.pid}
+      aria-rowindex={at}
       data-flip={nested ? undefined : String(p.pid)}
       onClick={() => setSelected({ kind: "proc", pid: p.pid })}
       tabIndex={0}
@@ -309,7 +322,7 @@ export function Processes({ isAdmin }: { isAdmin: boolean }) {
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {(
           [
-            ["all", "Todos"],
+            ["all", "De todos"],
             ["people", "De quien usa el equipo"],
             ["system", "De Windows"],
           ] as const
@@ -318,9 +331,14 @@ export function Processes({ isAdmin }: { isAdmin: boolean }) {
             {label}
           </button>
         ))}
-        <button onClick={() => setGrouped(!grouped)} className={`${chip(grouped)} flex items-center gap-1.5`} title="Un programa con muchos procesos cuenta como uno, con la suma de todos">
-          <Layers size={11} /> Agrupar por programa
-        </button>
+        <span role="group" aria-label="Cómo se listan" className="ml-2 flex items-center gap-1 border-l border-line pl-3" title="Por programa: un programa con muchos procesos cuenta como uno, con la suma de todos. Se recuerda.">
+          <button onClick={() => setGrouped(true)} aria-pressed={grouped} className={`${chip(grouped)} flex items-center gap-1.5`}>
+            <Layers size={11} /> Por programa
+          </button>
+          <button onClick={() => setGrouped(false)} aria-pressed={!grouped} className={chip(!grouped)}>
+            Todos
+          </button>
+        </span>
         {!isAdmin && (
           <span className="ml-auto flex items-center gap-1 text-xs text-warn">
             <ShieldAlert size={12} /> Sin administrador solo puedes finalizar tus propios procesos.
@@ -335,9 +353,10 @@ export function Processes({ isAdmin }: { isAdmin: boolean }) {
       )}
 
       <div className="min-h-0 flex-1 overflow-auto rounded-2xl border border-line/70 bg-panel shadow-elev-1">
-        <table className="w-full text-sm">
+        {/* Con la lista ventaneada, el lector de pantalla sabe cuántas filas hay y cuál es cada una (la cabecera es la 1). */}
+        <table className="w-full text-sm" aria-rowcount={windowed ? count + 1 : undefined}>
           <thead className="sticky top-0 z-10 bg-panel-2 text-left text-[11px] text-mute">
-            <tr>
+            <tr aria-rowindex={windowed ? 1 : undefined}>
               {header("name", grouped ? "Programa" : "Proceso")}
               {header("pid", grouped ? "Procesos" : "PID", true)}
               <th className="px-3 py-2 font-medium">Usuario</th>
@@ -349,12 +368,13 @@ export function Processes({ isAdmin }: { isAdmin: boolean }) {
           <tbody ref={body} className="font-mono text-xs tabular">
             {win.top > 0 && <tr data-spacer="1" aria-hidden style={{ height: win.top }} />}
             {grouped
-              ? groups.slice(win.start, win.end).flatMap((g) => {
+              ? groups.slice(win.start, win.end).flatMap((g, k) => {
                   const single = g.procs.length === 1;
                   const expanded = open.has(g.key);
                   const row = (
                     <tr
                       key={g.key}
+                      aria-rowindex={windowed ? win.start + k + 2 : undefined}
                       data-flip={g.key}
                       onClick={() => setSelected(single ? { kind: "proc", pid: g.procs[0].pid } : { kind: "group", key: g.key })}
                       tabIndex={0}
@@ -389,6 +409,7 @@ export function Processes({ isAdmin }: { isAdmin: boolean }) {
                               <ChevronRight size={12} className={`transition-transform ${expanded ? "rotate-90" : ""}`} />
                             </button>
                           )}
+                          <ProgramIcon path={g.procs[0].exe} name={g.name} size={14} blank />
                           <Shield protection={g.protection} />
                           {g.name}
                         </span>
@@ -404,7 +425,7 @@ export function Processes({ isAdmin }: { isAdmin: boolean }) {
                   );
                   return expanded && !single ? [row, ...g.procs.map((p) => procRow(p, true))] : [row];
                 })
-              : list.slice(win.start, win.end).map((p) => procRow(p))}
+              : list.slice(win.start, win.end).map((p, k) => procRow(p, false, windowed ? win.start + k + 2 : undefined))}
             {win.bottom > 0 && <tr data-spacer="1" aria-hidden style={{ height: win.bottom }} />}
           </tbody>
         </table>
@@ -436,7 +457,7 @@ export function Processes({ isAdmin }: { isAdmin: boolean }) {
               className="flex items-center gap-1.5 rounded-md border border-bad/60 bg-bad/10 px-3 py-1.5 text-xs font-medium text-bad hover:bg-bad/20 disabled:opacity-40"
               title="Cierra el programa entero: todos sus procesos"
             >
-              <XCircle size={13} /> Finalizar el programa
+              <XCircle size={13} /> Cerrar el programa
             </button>
           )}
         </div>

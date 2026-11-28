@@ -46,3 +46,4 @@ export * from "./defapps";
 export * from "./usb";
 export * from "./lostwin";
 export * from "./webnotif";
+export * from "./officeproblems";

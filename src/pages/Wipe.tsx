@@ -17,7 +17,7 @@ const SELL: Step[] = [
   { title: "Desactivar «Buscar mi dispositivo»", detail: "Si no, el equipo sigue asociado a la cuenta Microsoft del dueño.", action: { label: "Abrir", settings: "ms-settings:findmydevice" } },
   { title: "Quitar la cuenta Microsoft del equipo", detail: "Y retirarlo de account.microsoft.com → Dispositivos.", action: { label: "Abrir", settings: "ms-settings:emailandaccounts" } },
   {
-    title: "Restablecer este PC → Quitar todo → Limpiar la unidad",
+    title: "«Restablecer este PC» → Quitar todo → Limpiar la unidad",
     detail: "Reinstala Windows y sobrescribe el disco. Es la opción segura también para SSD. Tarda varias horas.",
     action: { label: "Abrir", settings: "ms-settings:recovery" },
   },

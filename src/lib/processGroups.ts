@@ -47,5 +47,5 @@ export function groupProcesses(procs: ProcessView[]): ProcessGroup[] {
   return [...map.values()];
 }
 
-/** Los procesos de un grupo que se pueden finalizar (ni críticos ni el propio AdminOps). */
-export const killable = (g: ProcessGroup) => g.procs.filter((p) => p.protection !== "critical" && p.protection !== "self");
+/** Los procesos de un grupo que se pueden finalizar: ni críticos, ni el propio AdminOps, ni los que ejecuta Windows. */
+export const killable = (g: ProcessGroup) => g.procs.filter((p) => p.protection !== "critical" && p.protection !== "self" && !isSystemProcess(p));

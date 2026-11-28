@@ -137,14 +137,14 @@ export function BitLockerChip({ v, isAdmin }: { v: DiskVolume; isAdmin: boolean 
         {(v.bitlocker === "encrypting" || v.bitlocker === "decrypting") && v.bitlockerPercent >= 0 && ` ${v.bitlockerPercent} %`}
       </span>
       {isAdmin && (
-        <button onClick={() => void show()} disabled={busy} className="flex items-center gap-1 text-[10px] text-mute hover:text-neon" title="Clave de recuperación (queda anotado en el diario)">
+        <button onClick={() => void show()} disabled={busy} className="flex items-center gap-1 text-[10px] text-mute hover:text-neon" title="Clave de recuperación (queda anotado en el Historial)">
           {busy ? <Loader2 size={10} className="animate-spin" /> : <KeyRound size={10} />} clave
         </button>
       )}
       {keys && (
         <Modal title={`Clave de recuperación de ${v.letter}:`} onClose={() => setKeys(null)} footer={<Button onClick={() => setKeys(null)}>Cerrar</Button>}>
           <p className="mb-3 text-xs text-dim">
-            La pide Windows si cambia el hardware, la BIOS o se mueve el disco a otro equipo. Guárdala fuera de este equipo. Queda anotado en el diario que se
+            La pide Windows si cambia el hardware, la BIOS o se mueve el disco a otro equipo. Guárdala fuera de este equipo. Queda anotado en el Historial que se
             consultó.
           </p>
           <ul className="space-y-2">
@@ -308,7 +308,7 @@ function FormatDialog({ v, size, onClose, onDone }: { v: DiskVolume; size: numbe
         <input value={typed} onChange={(e) => setTyped(e.target.value)} className={`${inputClass} mt-1 font-mono`} autoFocus />
       </label>
       <p className="mt-2 flex items-center gap-1 text-[11px] text-mute">
-        <Eye size={11} /> Queda anotado en el diario.
+        <Eye size={11} /> Queda anotado en el Historial.
       </p>
     </Modal>
   );

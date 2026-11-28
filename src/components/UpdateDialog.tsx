@@ -1,14 +1,14 @@
 // La ventana de «Versión nueva»: enseña las novedades y, si el técnico acepta, descarga la
 // versión, comprueba su huella y la instala sin salir de AdminOps. El instalador trabaja solo
 // (sin preguntar nada) y AdminOps vuelve a abrirse al terminar.
-import { CheckCircle2, Download, Loader2, RotateCw } from "lucide-react";
+import { CheckCircle2, Download, Loader2, LogOut, RotateCw } from "lucide-react";
 import { useState } from "react";
 import { appApi, appcareApi, type UpdateInfo } from "../lib/api";
 import { bytes } from "../lib/format";
 import { useTaskMessage } from "../hooks/useTask";
 import { Button, Modal, Notice } from "./ui";
 
-type Phase = "ask" | "working" | "restarting" | "manual" | "error";
+type Phase = "ask" | "working" | "restarting" | "later" | "manual" | "error";
 
 /** Las notas de la versión (Markdown de GitHub) en líneas legibles: títulos, puntos y párrafos. */
 export function noteLines(md: string): { kind: "h" | "li" | "p"; text: string }[] {
@@ -23,6 +23,39 @@ export function noteLines(md: string): { kind: "h" | "li" | "p"; text: string }[
       return { kind: "p" as const, text: clean(l) };
     })
     .filter((l) => l.text);
+}
+
+/**
+ * Las novedades en dos líneas cortas (sin títulos): lo primero que cuentan las notas de la versión. Vacío si no hay
+ * ninguna; entonces se enseña un enlace a las novedades en la web.
+ */
+export function shortNotes(md: string, max = 2): string[] {
+  return noteLines(md)
+    .filter((l) => l.kind !== "h")
+    .slice(0, max)
+    .map((l) => (l.text.length > 140 ? `${l.text.slice(0, 137).trimEnd()}…` : l.text));
+}
+
+/** Las novedades de la versión en dos líneas, o «Novedades en la web» si las notas no las traen. */
+export function UpdateNotes({ info }: { info: UpdateInfo }) {
+  const lines = shortNotes(info.notes);
+  if (lines.length === 0) {
+    return info.url ? (
+      <button type="button" onClick={() => void appcareApi.openRelease(info.url).catch(() => {})} className="text-xs text-neon hover:underline">
+        Novedades en la web
+      </button>
+    ) : null;
+  }
+  return (
+    <div className="space-y-0.5 text-xs text-dim" aria-label="Novedades">
+      {lines.map((l, i) => (
+        <p key={i} className="flex gap-2">
+          <span className="mt-[6px] size-1 shrink-0 rounded-full bg-neon" />
+          <span className="min-w-0 break-words">{l}</span>
+        </p>
+      ))}
+    </div>
+  );
 }
 
 /** El porcentaje de «Descargando la versión X… 42 %», o null mientras no lo hay. */
@@ -44,14 +77,15 @@ export function UpdateDialog({ info, open, onClose }: { info: UpdateInfo; open: 
   const pct = percentOf(message);
   const lines = noteLines(info.notes).slice(0, 40);
 
-  const start = async () => {
+  /** `onClose`: descarga y comprueba ya, y la instala cuando se cierre AdminOps. */
+  const start = async (onClose = false) => {
     setPhase("working");
     setCancelling(false);
     setError("");
     try {
-      const r = await appcareApi.installUpdate();
-      setPortable(r.how !== "installer");
-      setPhase(r.how === "portable-manual" ? "manual" : "restarting");
+      const r = await appcareApi.installUpdate(onClose);
+      setPortable(r.how !== "installer" && r.how !== "later");
+      setPhase(r.how === "later" ? "later" : r.how === "portable-manual" ? "manual" : "restarting");
     } catch (e) {
       const text = String(e);
       // Cancelada por el técnico: vuelve a la pregunta, sin error.
@@ -77,9 +111,27 @@ export function UpdateDialog({ info, open, onClose }: { info: UpdateInfo; open: 
         <Button kind="ghost" onClick={onClose}>
           Más tarde
         </Button>
+        {!info.portable && (
+          <Button kind="secondary" onClick={() => void start(true)} title="Se descarga y se comprueba ya; el instalador se abre cuando cierres AdminOps">
+            <LogOut size={14} /> Al cerrar AdminOps
+          </Button>
+        )}
         <Button onClick={() => void start()}>
           <Download size={14} /> Actualizar ahora
         </Button>
+      </>
+    ) : phase === "later" ? (
+      <>
+        <Button
+          kind="ghost"
+          onClick={() => {
+            void appcareApi.updatePendingCancel().catch(() => {});
+            setPhase("ask");
+          }}
+        >
+          No instalarla
+        </Button>
+        <Button onClick={onClose}>Entendido</Button>
       </>
     ) : phase === "working" ? (
       <>
@@ -118,6 +170,7 @@ export function UpdateDialog({ info, open, onClose }: { info: UpdateInfo; open: 
             Tienes la {info.current}. Se descarga ({bytes(info.size)}), se comprueba su huella y se instala aquí mismo: AdminOps se cierra un momento y vuelve a abrirse
             sola. Tus datos, casos y ajustes se conservan.
           </p>
+          {lines.length === 0 && <UpdateNotes info={info} />}
           {lines.length > 0 && (
             <div className="max-h-[42vh] overflow-y-auto rounded-lg border border-line bg-panel-2/50 px-4 py-3">
               <p className="mb-1.5 text-xs uppercase tracking-wide text-mute">Novedades</p>
@@ -166,6 +219,19 @@ export function UpdateDialog({ info, open, onClose }: { info: UpdateInfo; open: 
               {portable
                 ? `AdminOps se cierra para cambiar a la ${info.latest} y vuelve a abrirse sola en unos segundos.`
                 : `Instalando la ${info.latest}. AdminOps se cierra en un momento y vuelve a abrirse sola al terminar.`}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {phase === "later" && (
+        <div className="flex items-start gap-3 py-2">
+          <CheckCircle2 size={20} className="mt-0.5 shrink-0 text-ok" />
+          <div className="space-y-1">
+            <p className="text-sm text-ink">Descargada y comprobada.</p>
+            <p className="text-sm text-dim">
+              La {info.latest} se instala cuando cierres AdminOps: se abrirá el instalador (Windows pide permiso de administrador) y AdminOps vuelve a abrirse sola al terminar. Si
+              cierras con la X y AdminOps está configurada para minimizarse, no cuenta como cerrar: usa «Salir».
             </p>
           </div>
         </div>

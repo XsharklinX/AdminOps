@@ -31,15 +31,18 @@ import {
   Loading,
   Modal,
 } from "../components/ui";
-import { logQuietly, libraryApi, toolboxApi, tweaksApi, type PlaceNote, type Solution, type TextTemplate } from "../lib/api";
+import { logQuietly, libraryApi, toolboxApi, troubleshootApi, tweaksApi, type PlaceNote, type Solution, type TextTemplate } from "../lib/api";
 import type { PageId } from "../components/Sidebar";
 import {
   BUILTIN_SOLUTIONS,
   duplicateForEditing,
   isBuiltin,
+  isDoing,
   SOLUTION_ACTIONS,
+  SOLUTION_SAY,
   type SolutionAction,
 } from "../lib/solutionsCatalog";
+import { solutionMatches } from "../lib/solutionSearch";
 import { ChipRow } from "../components/ChipRow";
 import { norm } from "../lib/contacts";
 import { AUTO_VARS, autoValues, fill, questions } from "../lib/templates";
@@ -328,7 +331,7 @@ function Steps({
                     onClick={() => onRun(a)}
                     disabled={running !== null}
                     title={
-                      a.kind === "fix"
+                      isDoing(a)
                         ? "AdminOps lo hace por ti"
                         : a.kind === "tool"
                           ? "Abre la herramienta de Windows"
@@ -338,14 +341,14 @@ function Steps({
                   >
                     {running === `${a.kind}-${a.id}` ? (
                       <Loader2 size={10} className="animate-spin" />
-                    ) : a.kind === "fix" ? (
+                    ) : isDoing(a) ? (
                       <Zap size={10} />
                     ) : a.kind === "tool" ? (
                       <ExternalLink size={10} />
                     ) : (
                       <ArrowRight size={10} />
                     )}
-                    {a.kind === "fix" ? `${a.label} ahora` : a.label}
+                    {isDoing(a) ? `${a.label} ahora` : a.label}
                   </button>
                 ))}
               </div>
@@ -400,20 +403,13 @@ function Solutions({
     [all],
   );
   const shown = useMemo(() => {
-    const words = norm(query).split(/\s+/).filter(Boolean);
     return all
       .filter(
         (s) =>
           (source === "all" || (source === "builtin") === isBuiltin(s.id)) &&
           (!tag || s.tags.includes(tag)),
       )
-      .filter((s) =>
-        words.every((w) =>
-          norm(
-            `${s.title} ${s.problem} ${s.solution} ${s.tags.join(" ")}`,
-          ).includes(w),
-        ),
-      )
+      .filter((s) => solutionMatches(s, query, SOLUTION_SAY[s.id]))
       .sort(
         (a, b) =>
           Number(isBuiltin(a.id)) - Number(isBuiltin(b.id)) ||
@@ -428,11 +424,16 @@ function Solutions({
   const [guided, setGuided] = useState<Solution | null>(null);
   const run = async (a: SolutionAction) => {
     if (a.kind === "page") return onNavigate?.(a.id as PageId, a.focus ?? null);
+    if (a.kind === "trouble" && a.confirm && !(await confirm({ title: a.label, body: a.confirm, confirmLabel: "Continuar" }))) return;
     const key = `${a.kind}-${a.id}`;
     setRunning(key);
     try {
       if (a.kind === "tool") {
         await toolboxApi.launch(a.id);
+      } else if (a.kind === "trouble") {
+        toast("info", `${a.label}…`);
+        const msg = await troubleshootApi.fix(a.id);
+        if (msg) toast("ok", msg);
       } else {
         toast("info", `${a.label}…`);
         toast("ok", await tweaksApi.fixFinding(a.id));

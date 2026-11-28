@@ -12,6 +12,10 @@ pub const MAX_PATH: usize = 400;
 /// No se recorre más que esto (una carpeta de OneDrive puede tener millones de archivos).
 const MAX_FILES: usize = 200_000;
 const MAX_TIME: Duration = Duration::from_secs(25);
+/// OneDrive no sube archivos de más de 250 GB.
+pub const MAX_FILE_BYTES: u64 = 250 * 1024 * 1024 * 1024;
+/// Cuántos elementos renombra «Renombrarlos todos» como mucho de una vez.
+const MAX_RENAMES: usize = 500;
 
 /// Por qué OneDrive no subirá un archivo con ese nombre, si no lo hará.
 pub fn bad_name(name: &str) -> Option<&'static str> {
@@ -68,10 +72,22 @@ pub fn conflict_copy(name: &str, computer: &str) -> bool {
     stem.to_ascii_lowercase().ends_with(&format!("-{}", computer.to_ascii_lowercase()))
 }
 
+/// Qué impide subir un elemento.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Cause {
+    /// El nombre no vale (carácter no permitido, nombre reservado…): se renombra.
+    Name,
+    /// La ruta completa es demasiado larga: hay que acortarla a mano.
+    LongPath,
+    /// Pesa más de lo que admite OneDrive.
+    TooBig,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Problem {
     pub path: String,
     pub why: String,
+    pub cause: Cause,
     /// Se puede renombrar solo (si no, hay que acortar a mano).
     pub renamable: bool,
 }
@@ -131,9 +147,12 @@ pub fn scan(roots: &[PathBuf], computer: &str) -> Scan {
                 continue;
             }
             if let Some(why) = bad_name(&name) {
-                s.problems.push(Problem { path: full.clone(), why: why.into(), renamable: true });
+                s.problems.push(Problem { path: full.clone(), why: why.into(), cause: Cause::Name, renamable: true });
             } else if full.chars().count() > MAX_PATH {
-                s.problems.push(Problem { path: full.clone(), why: format!("ruta de {} caracteres (máximo {MAX_PATH})", full.chars().count()), renamable: false });
+                s.problems.push(Problem { path: full.clone(), why: format!("ruta de {} caracteres (máximo {MAX_PATH})", full.chars().count()), cause: Cause::LongPath, renamable: false });
+            } else if !is_dir && e.metadata().is_ok_and(|m| m.len() > MAX_FILE_BYTES) {
+                let size = e.metadata().map(|m| m.len()).unwrap_or(0);
+                s.problems.push(Problem { path: full.clone(), why: format!("pesa {} (OneDrive no sube archivos de más de 250 GB)", super::gb(size)), cause: Cause::TooBig, renamable: false });
             }
             if !is_dir && conflict_copy(&name, computer) {
                 s.conflicts.push(full);
@@ -141,6 +160,13 @@ pub fn scan(roots: &[PathBuf], computer: &str) -> Scan {
         }
     }
     s
+}
+
+/// «Renombrar «a*b.txt»» con la confirmación que dice a qué nombre pasa.
+fn rename_fix(p: &Problem) -> crate::troubleshoot::Fix {
+    let name = Path::new(&p.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let new = safe_name(&name);
+    fix_confirm(format!("od.rename:{}", p.path), &format!("Renombrar «{name}»"), false, &format!("«{name}» ({}) pasará a llamarse «{new}». Queda en el Historial y se puede deshacer.", p.why))
 }
 
 fn short(path: &str, roots: &[String]) -> String {
@@ -170,9 +196,19 @@ pub fn findings(s: &Scan, running: bool, kfm_mixed: Option<String>, teams: &Team
             if s.problems.len() > 6 {
                 detail.push_str(&format!("\n· y {} más", s.problems.len() - 6));
             }
-            let mut fixes: Vec<_> = s.problems.iter().filter(|p| p.renamable).take(3).map(|p| fix(format!("od.rename:{}", p.path), &format!("Renombrar «{}»", Path::new(&p.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()), false)).collect();
-            if let Some(p) = s.problems.iter().find(|p| !p.renamable) {
-                fixes.push(fix(format!("reveal:{}", p.path), "Abrir la carpeta de la ruta larga", false));
+            if s.problems.iter().any(|p| p.cause == Cause::LongPath) {
+                detail.push_str(&format!("\nLas rutas de más de {MAX_PATH} caracteres no se renombran solas: hay que acortarlas. Dale un nombre más corto a alguna de las carpetas que la forman o sube el archivo a una carpeta de menos nivel."));
+            }
+            let renamable: Vec<&Problem> = s.problems.iter().filter(|p| p.renamable).collect();
+            let mut fixes: Vec<_> = renamable.iter().take(3).map(|p| rename_fix(p)).collect();
+            if renamable.len() > 3 {
+                fixes.push(fix_confirm("od.rename.all", &format!("Renombrar los {}", renamable.len().min(MAX_RENAMES)), false, "Se renombrará cada elemento con el nombre corregido que se propone (los caracteres no permitidos pasan a «_»). Cada cambio queda en el Historial y se puede deshacer."));
+            }
+            if let Some(p) = s.problems.iter().find(|p| p.cause == Cause::LongPath) {
+                fixes.push(fix(format!("reveal:{}", p.path), "Acortar la ruta: abrir su carpeta", false));
+            }
+            if let Some(p) = s.problems.iter().find(|p| p.cause == Cause::TooBig) {
+                fixes.push(fix(format!("reveal:{}", p.path), "Abrir la carpeta del archivo grande", false));
             }
             out.push(finding("bad", format!("{} elemento(s) no se sincronizan", s.problems.len()), detail).fixes(fixes));
         }
@@ -190,15 +226,20 @@ pub fn findings(s: &Scan, running: bool, kfm_mixed: Option<String>, teams: &Team
         if s.truncated {
             out.push(finding("info", "Revisión parcial", format!("Hay muchísimos archivos: se revisaron {} y se paró para no tardar. Lo encontrado es lo que hay en esos.", s.files)));
         }
-        out.push(finding("info", "Si sigue sin sincronizar", "Restablecer OneDrive no borra archivos: vuelve a comprobar todo desde cero (tarda un rato con muchas carpetas).").fixes(vec![fix_confirm("od.reset", "Restablecer OneDrive", false, "OneDrive se cerrará, se restablecerá y volverá a abrirse. Los archivos no se borran; la primera sincronización tardará más.")]));
+        out.push(
+            finding("info", "Si sigue sin sincronizar", "Primero, reiniciar OneDrive: se cierra y se abre de nuevo. Si no basta, restablecerlo no borra archivos, pero vuelve a comprobar todo desde cero (tarda un rato con muchas carpetas).").fixes(vec![
+                fix("od.restart", "Reiniciar OneDrive", false),
+                fix_confirm("od.reset", "Restablecer OneDrive", false, "OneDrive se cerrará, se restablecerá y volverá a abrirse. Los archivos no se borran, pero vuelve a sincronizar todo desde cero: tardará más y usará la red mientras compara cada carpeta."),
+            ]),
+        );
     }
     if teams.classic && teams.new_app {
         out.push(finding("warn", "Conviven Teams clásico y el nuevo", "El clásico ya no tiene soporte y a veces abre el que no toca o duplica avisos. Desinstala «Microsoft Teams (clásico)» desde Programas.").page("uninstall"));
     }
     if teams.classic || teams.new_app {
         out.push(
-            finding("info", "Teams: caché", format!("Caché de Teams: {}. Si Teams no carga, se queda en blanco o no muestra mensajes nuevos, vaciarla lo arregla (se cierra Teams; no se pierden chats).", super::gb(teams.cache_bytes)))
-                .fixes(vec![fix_confirm("teams.cache", "Vaciar la caché de Teams", false, "Teams se cerrará y tardará un poco más la próxima vez que se abra. No se pierden chats ni archivos.")]),
+            finding("info", "Teams: caché", format!("Caché de Teams: {}. Si Teams no carga, se queda en blanco o no muestra mensajes nuevos, vaciarla lo arregla (se cierra Teams y se vuelve a abrir; no se pierden chats).", super::gb(teams.cache_bytes)))
+                .fixes(vec![fix_confirm("teams.cache", "Reiniciar Teams vaciando su caché", false, "Teams se cerrará, se vaciará su caché y se volverá a abrir. Tardará un poco más en cargar esta vez y puede pedir iniciar sesión. No se pierden chats ni archivos.")]),
         );
     }
     if !out.iter().any(|f| f.level == "bad" || f.level == "warn") {
@@ -288,31 +329,116 @@ fn onedrive_exe() -> Option<PathBuf> {
     [d.local_app_data.join(r"Microsoft\OneDrive\OneDrive.exe"), PathBuf::from(r"C:\Program Files\Microsoft OneDrive\OneDrive.exe"), PathBuf::from(r"C:\Program Files (x86)\Microsoft OneDrive\OneDrive.exe")].into_iter().find(|p| p.is_file())
 }
 
-fn rename(path: &str) -> Result<String, String> {
+/// Renombra un elemento de OneDrive al nombre corregido. Solo si está dentro de una carpeta de OneDrive y su
+/// nombre sigue sin valer: no se renombra nada que no sea lo que se mostró.
+fn rename_in(roots: &[PathBuf], path: &str) -> Result<String, String> {
     let p = Path::new(path);
-    let inside = roots().iter().any(|r| p.starts_with(r));
+    let inside = roots.iter().any(|r| p.starts_with(r) && p != r.as_path()) && !p.components().any(|c| matches!(c, std::path::Component::ParentDir));
     if !inside || !p.exists() {
         return Err("Solo se renombra lo que está dentro de OneDrive.".into());
     }
     let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).ok_or("Ruta sin nombre.")?;
+    if bad_name(&name).is_none() {
+        return Err(format!("«{name}» ya no tiene problema con el nombre."));
+    }
     let new = safe_name(&name);
     let target = p.with_file_name(&new);
     if target.exists() {
         return Err(format!("Ya existe «{new}» en esa carpeta: renómbralo a mano."));
     }
-    std::fs::rename(p, &target).map_err(|e| format!("No se pudo renombrar: {e}"))?;
+    super::rename_noted(p, &target)?;
     Ok(format!("«{name}» ahora se llama «{new}»."))
 }
 
-fn kill(names: &[&str]) {
-    for n in names {
-        let _ = crate::ps::exec("taskkill.exe", &["/IM", n, "/F"]);
+fn rename(path: &str) -> Result<String, String> {
+    rename_in(&roots(), path)
+}
+
+/// Renombra de una vez todo lo que se puede (lo más hondo primero: al renombrar una carpeta cambian las
+/// rutas de lo que lleva dentro). Si algo falla, el resto sigue.
+fn rename_all() -> Result<String, String> {
+    let roots = roots();
+    let s = scan(&roots, "");
+    let mut todo: Vec<String> = s.problems.iter().filter(|p| p.renamable).map(|p| p.path.clone()).collect();
+    todo.sort_by_key(|p| std::cmp::Reverse(Path::new(p).components().count()));
+    let more = todo.len().saturating_sub(MAX_RENAMES);
+    todo.truncate(MAX_RENAMES);
+    if todo.is_empty() {
+        return Err("No hay nada que renombrar: ya no se encuentra ningún nombre con problema.".into());
     }
+    let (mut done, mut failed) = (0, Vec::new());
+    for p in &todo {
+        match rename_in(&roots, p) {
+            Ok(_) => done += 1,
+            Err(e) => failed.push(e),
+        }
+    }
+    if done == 0 {
+        return Err(failed.into_iter().next().unwrap_or_default());
+    }
+    let mut msg = format!("{done} elemento(s) renombrados. Se pueden deshacer desde el Historial.");
+    if !failed.is_empty() {
+        msg.push_str(&format!(" {} no se pudieron renombrar (primero: {}).", failed.len(), failed[0]));
+    }
+    if more > 0 {
+        msg.push_str(&format!(" Quedan {more} más: vuelve a pulsar para seguir."));
+    }
+    if s.truncated {
+        msg.push_str(" La revisión quedó a medias por el tamaño de la carpeta: puede haber más.");
+    }
+    Ok(msg)
+}
+
+/// Qué Teams hay que volver a abrir.
+#[derive(Debug, PartialEq)]
+enum TeamsApp {
+    New,
+    Classic,
+}
+
+/// El nuevo si está instalado (y su acceso directo existe); si no, el clásico.
+fn teams_to_open(new_installed: bool, new_alias: bool, classic_exe: bool) -> Option<TeamsApp> {
+    if new_installed && new_alias {
+        Some(TeamsApp::New)
+    } else if classic_exe {
+        Some(TeamsApp::Classic)
+    } else {
+        None
+    }
+}
+
+/// Vuelve a abrir Teams como el usuario con la sesión abierta (no como administrador: así ni arranca).
+fn reopen_teams() -> bool {
+    let Some(d) = crate::target_user::user_dirs() else { return false };
+    let alias = d.local_app_data.join(r"Microsoft\WindowsApps\ms-teams.exe");
+    let classic = d.local_app_data.join(r"Microsoft\Teams\Update.exe");
+    let pick = teams_to_open(d.local_app_data.join(r"Packages\MSTeams_8wekyb3d8bbwe").is_dir(), alias.is_file(), classic.is_file());
+    match pick {
+        Some(TeamsApp::New) => crate::shellopen::run_as_user_visible(&alias.display().to_string(), "").is_ok(),
+        Some(TeamsApp::Classic) => crate::shellopen::run_as_user_visible(&classic.display().to_string(), "--processStart Teams.exe").is_ok(),
+        None => false,
+    }
+}
+
+/// Cierra OneDrive y lo vuelve a abrir (sin restablecer nada).
+fn restart_onedrive() -> Result<String, String> {
+    let exe = onedrive_exe().ok_or("No se encuentra OneDrive.")?.display().to_string();
+    crate::shellopen::run_as_user(&exe, "/shutdown")?;
+    for _ in 0..30 {
+        std::thread::sleep(Duration::from_millis(500));
+        if !onedrive_running() {
+            break;
+        }
+    }
+    crate::shellopen::run_as_user(&exe, "/background")?;
+    Ok("OneDrive reiniciado: en unos segundos vuelve a comprobar lo pendiente.".into())
 }
 
 pub fn run(kind: &str, arg: &str) -> Option<Result<String, String>> {
     Some(match kind {
         "od.rename" => rename(arg),
+        "od.rename.all" => rename_all(),
+        "od.restart" => restart_onedrive(),
         "od.start" => onedrive_exe().ok_or_else(|| "No se encuentra OneDrive.".to_string()).and_then(|exe| crate::shellopen::run_as_user(&exe.display().to_string(), "/background")).map(|()| "OneDrive abierto.".into()),
         "od.reset" => (|| {
             let exe = onedrive_exe().ok_or("No se encuentra OneDrive.")?.display().to_string();
@@ -322,15 +448,18 @@ pub fn run(kind: &str, arg: &str) -> Option<Result<String, String>> {
             Ok("OneDrive restablecido: vuelve a comprobar los archivos (puede tardar).".into())
         })(),
         "teams.cache" => {
-            kill(&["ms-teams.exe", "Teams.exe"]);
-            std::thread::sleep(Duration::from_millis(1500));
+            super::kill_and_wait(&["ms-teams.exe", "Teams.exe"]);
             let mut freed = 0u64;
             for d in teams_cache_dirs() {
                 let mut budget = 200_000;
                 freed += dir_size(&d, &mut budget);
                 let _ = std::fs::remove_dir_all(&d);
             }
-            Ok(format!("Caché de Teams vaciada ({}). Ábrelo de nuevo.", super::gb(freed)))
+            if reopen_teams() {
+                Ok(format!("Caché de Teams vaciada ({}) y Teams vuelto a abrir: la primera carga tarda un poco.", super::gb(freed)))
+            } else {
+                Ok(format!("Caché de Teams vaciada ({}). No se pudo abrir Teams solo: ábrelo desde el menú Inicio.", super::gb(freed)))
+            }
         }
         _ => return None,
     })
@@ -339,8 +468,10 @@ pub fn run(kind: &str, arg: &str) -> Option<Result<String, String>> {
 pub fn title(kind: &str) -> Option<&'static str> {
     Some(match kind {
         "od.rename" => "OneDrive: renombrar un archivo que no se subía",
+        "od.rename.all" => "OneDrive: renombrar los archivos que no se subían",
+        "od.restart" => "Reiniciar OneDrive",
         "od.reset" => "Restablecer OneDrive",
-        "teams.cache" => "Vaciar la caché de Teams",
+        "teams.cache" => "Reiniciar Teams vaciando su caché",
         _ => return None,
     })
 }
@@ -398,6 +529,59 @@ mod tests {
         assert_eq!(s.conflicts.len(), 1);
         let f = findings(&s, true, None, &TeamsState::default());
         assert!(f.iter().any(|x| x.level == "bad" && x.fixes.iter().any(|y| y.id.starts_with("od.rename:"))));
+        // Renombrar propone el nombre nuevo y pide confirmación.
+        let rn = f.iter().flat_map(|x| &x.fixes).find(|y| y.id.starts_with("od.rename:")).unwrap();
+        assert!(rn.confirm.as_deref().unwrap().contains("_vti-notas.txt"), "{:?}", rn.confirm);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn renombrar_se_puede_deshacer_y_no_sale_de_onedrive() {
+        let dir = std::env::temp_dir().join(format!("adminops-od-rn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("_vti_carpeta")).unwrap();
+        std::fs::write(dir.join("_vti_carpeta").join("_vti_a.txt"), "x").unwrap();
+        std::fs::write(dir.join("fuera.txt"), "x").unwrap();
+        let roots = vec![dir.clone()];
+        let _ = crate::fixes::take_backups();
+        // Lo más hondo primero.
+        let file = dir.join("_vti_carpeta").join("_vti_a.txt");
+        rename_in(&roots, &file.display().to_string()).unwrap();
+        rename_in(&roots, &dir.join("_vti_carpeta").display().to_string()).unwrap();
+        assert!(dir.join("_vti-carpeta").join("_vti-a.txt").is_file());
+        // Lo que no tiene problema, la propia carpeta de OneDrive y lo de fuera no se tocan.
+        assert!(rename_in(&roots, &dir.join("fuera.txt").display().to_string()).is_err());
+        assert!(rename_in(&roots, &dir.display().to_string()).is_err());
+        assert!(rename_in(&[dir.join("otra")], &dir.join("fuera.txt").display().to_string()).is_err());
+        assert!(rename_in(&roots, &format!(r"{}\_vti-carpeta\..\fuera.txt", dir.display())).is_err());
+        // Deshacer en orden inverso devuelve los nombres.
+        let backups = crate::fixes::take_backups();
+        assert_eq!(backups.len(), 2);
+        for b in backups.iter().rev() {
+            if let crate::tweaks::journal::Backup::FileRename { from, to } = b {
+                crate::fixes::undo_rename(from, to).unwrap();
+            }
+        }
+        assert!(file.is_file());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn muchos_nombres_ofrecen_renombrarlos_todos() {
+        let problems = (0..5).map(|i| Problem { path: format!(r"C:\OneDrive\_vti_{i}.txt"), why: "x".into(), cause: Cause::Name, renamable: true }).collect();
+        let s = Scan { roots: vec![r"C:\OneDrive".into()], problems, ..Default::default() };
+        let f = findings(&s, true, None, &TeamsState::default());
+        let ids: Vec<&str> = f.iter().flat_map(|x| &x.fixes).map(|y| y.id.as_str()).collect();
+        assert!(ids.contains(&"od.rename.all") && ids.contains(&"od.restart") && ids.contains(&"od.reset"), "{ids:?}");
+        let reset = f.iter().flat_map(|x| &x.fixes).find(|y| y.id == "od.reset").unwrap();
+        assert!(reset.confirm.as_deref().unwrap().contains("sincronizar todo"));
+    }
+
+    #[test]
+    fn que_teams_se_vuelve_a_abrir() {
+        assert_eq!(teams_to_open(true, true, true), Some(TeamsApp::New));
+        assert_eq!(teams_to_open(true, false, true), Some(TeamsApp::Classic));
+        assert_eq!(teams_to_open(false, true, false), None);
+        assert_eq!(teams_to_open(false, false, true), Some(TeamsApp::Classic));
     }
 }

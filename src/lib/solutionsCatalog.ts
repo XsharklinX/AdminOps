@@ -18,12 +18,18 @@ export const isBuiltin = (id: string) => id.startsWith(BUILTIN_PREFIX);
  *  - `fix`: ejecuta un ajuste o reparación del catálogo (el mismo motor que los hallazgos).
  *  - `tool`: abre una herramienta de Windows.
  *  - `page`: lleva a la página de AdminOps donde se hace.
+ *  - `trouble`: ejecuta una reparación de «Solucionar problemas» (Outlook, OneDrive, Teams, Office…). Si lleva
+ *    `confirm`, pregunta antes con ese texto.
  */
 export type SolutionAction = { step: number; label: string } & (
   | { kind: "fix"; id: string }
   | { kind: "tool"; id: string }
   | { kind: "page"; id: string; focus?: string }
+  | { kind: "trouble"; id: string; confirm?: string }
 );
+
+/** ¿Es un botón que hace algo en el equipo (y no solo abre una herramienta o una página)? */
+export const isDoing = (a: SolutionAction) => a.kind === "fix" || a.kind === "trouble";
 
 type Builtin = {
   id: string;
@@ -31,12 +37,27 @@ type Builtin = {
   problem: string;
   solution: string;
   tags: string[];
+  /** Cómo lo diría quien tiene el problema («no me sale el internet»): solo para encontrar la solución al buscar. */
+  say?: string[];
   actions?: SolutionAction[];
 };
+
+// Lo que se pregunta antes de los arreglos que cierran programas o cambian archivos (mismo texto que en «Solucionar problemas»).
+const OUTLOOK_SAFE_CONFIRM = "Si Outlook está abierto o colgado, se cerrará a la fuerza antes de abrirlo sin complementos. Guarda antes lo que tengas a medias.";
+const OUTLOOK_OST_CONFIRM =
+  "Outlook se cerrará y su archivo .ost pasará a llamarse «.ost.viejo»: no se borra nada. Al abrir Outlook, vuelve a bajar todo el correo del servidor y puede tardar desde minutos hasta horas si el buzón es grande. Lo que solo estaba en el .ost y no en el servidor (por ejemplo, correos sin enviar) hay que recuperarlo del archivo «.ost.viejo» antes.";
+const TEAMS_CACHE_CONFIRM = "Teams se cerrará, se vaciará su caché y se volverá a abrir. Tardará un poco más en cargar esta vez y puede pedir iniciar sesión. No se pierden chats ni archivos.";
+const ONEDRIVE_RESET_CONFIRM =
+  "OneDrive se cerrará, se restablecerá y volverá a abrirse. Los archivos no se borran, pero vuelve a sincronizar todo desde cero: tardará más y usará la red mientras compara cada carpeta.";
+const OFFICE_QUICK_CONFIRM =
+  "Office pedirá cerrar Word, Excel, PowerPoint y Outlook (y Teams, si usa su complemento de Outlook): guarda antes lo que tengas abierto. La reparación rápida tarda unos minutos y no necesita Internet.";
+const OFFICE_ONLINE_CONFIRM =
+  "Office pedirá cerrar Word, Excel, PowerPoint y Outlook (y Teams, si usa su complemento de Outlook): guarda antes lo que tengas abierto. La reparación en línea reinstala Office entero, necesita Internet y tarda unos 20 minutos. Úsala si la rápida no bastó.";
 
 const CATALOG: Builtin[] = [
   {
     id: "sin-internet",
+    say: ["no me sale el internet", "no tengo internet", "internet no funciona", "el wifi está conectado pero no abre nada", "no carga ninguna página"],
     title: "Conectado al Wi-Fi pero sin Internet",
     problem:
       "El icono de red muestra conexión (o el cable está puesto) pero ninguna web carga. Suele pasar tras un corte de luz, al cambiar de router o cuando el equipo se trae de otra oficina.",
@@ -50,8 +71,9 @@ const CATALOG: Builtin[] = [
 3. Reinicia el equipo (los dos últimos comandos solo surten efecto tras reiniciar).
 4. Si sigue igual, mira si tiene IP correcta: ipconfig. Una IP 169.254.x.x significa que no llegó respuesta del router (DHCP): reinicia el router o revisa el cable.
 5. Prueba a poner DNS fijos (AdminOps → Red → Herramientas de red → DNS): 1.1.1.1 y 8.8.8.8. Si con eso funciona, el DNS del router es el que falla.
-6. Si hay antivirus de empresa o VPN, desactívalo un momento: los filtros de red son causa habitual.`,
-    tags: ["red", "internet", "wifi", "dns"],
+6. Si hay antivirus de empresa o VPN, desactívalo un momento: los filtros de red son causa habitual.
+7. Comprueba la fecha y la hora (AdminOps → Red → Velocidad y diagnóstico → Hora del equipo): con la hora mal fallan las páginas con candado y el inicio de sesión aunque haya Internet.`,
+    tags: ["red", "internet", "wifi", "dns", "hora"],
     actions: [
       {
         step: 2,
@@ -66,10 +88,12 @@ const CATALOG: Builtin[] = [
         label: "Limpiar la caché DNS",
       },
       { step: 5, kind: "page", id: "network", label: "Cambiar los DNS" },
+      { step: 7, kind: "page", id: "network", focus: "speed", label: "Comprobar la hora del equipo" },
     ],
   },
   {
     id: "impresora-no-imprime",
+    say: ["no imprime", "la impresora no responde", "sale error al imprimir", "el documento se queda atascado en la cola", "el papel no sale de la impresora"],
     title: "La impresora no imprime y los trabajos se quedan en la cola",
     problem:
       "Se manda a imprimir, el documento entra en la cola y ahí se queda. A veces pone «Error» o «Eliminando» y no se puede quitar.",
@@ -100,21 +124,42 @@ const CATALOG: Builtin[] = [
     ],
   },
   {
+    id: "impresora-predeterminada-cambia",
+    say: ["la impresora predeterminada cambia sola", "imprime en otra impresora", "se cambia la impresora que uso", "sale en otra impresora cada vez", "no me deja dejar fija la impresora"],
+    title: "La impresora predeterminada cambia sola",
+    problem:
+      "Se fija una impresora como predeterminada y al rato otra programa el trabajo: Windows 10 y 11 ponen como predeterminada la última que se usó, y los documentos salen en la impresora de otra planta.",
+    solution: `1. Pon como predeterminada la impresora buena (AdminOps → Impresoras y carpetas → Impresoras → la estrella). Si Windows la tiene en modo automático, AdminOps lo apaga con ella.
+2. Apaga el cambio automático con el ajuste «Que la impresora predeterminada no cambie sola» (AdminOps → Impresoras y carpetas → Impresoras: sale el botón «Que no cambie sola» si sigue activo). Cambia solo este valor del usuario con la sesión abierta:
+   HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows → LegacyDefaultPrinterMode = 1
+3. Por Windows: Configuración → Bluetooth y dispositivos → Impresoras y escáneres → desactiva «Permitir que Windows administre mi impresora predeterminada».
+4. Si lo vuelve a cambiar, mira si hay una directiva o un programa que lo fije en cada inicio de sesión (el Historial dice cuándo se aplicó el ajuste y si Windows lo deshizo).
+5. Para volver a como estaba, deshaz el ajuste desde el Historial.`,
+    tags: ["impresora", "predeterminada", "cambia sola"],
+    actions: [
+      { step: 1, kind: "page", id: "printers", label: "Ver impresoras" },
+      { step: 2, kind: "fix", id: "repair.default-printer-fixed", label: "Que no cambie sola" },
+      { step: 3, kind: "tool", id: "set-printers", label: "Impresoras de Windows" },
+    ],
+  },
+  {
     id: "windows-update-falla",
+    say: ["no se actualiza windows", "falla la actualización", "se queda actualizando y no termina", "las actualizaciones dan error", "no me deja actualizar el equipo", "windows update está atascado"],
     title: "Windows Update da error y no instala nada",
     problem:
       "Las actualizaciones fallan una y otra vez con un código de error, se quedan al 0 % o vuelven a aparecer tras instalarse.",
     solution: `1. Reinicia el equipo y prueba otra vez: muchas veces solo falta terminar una instalación pendiente.
-2. AdminOps → Solucionar problemas → Reparar Windows Update. Hace lo siguiente como administrador:
-   net stop wuauserv & net stop bits & net stop cryptsvc
-   ren %systemroot%\\SoftwareDistribution SoftwareDistribution.old
+2. AdminOps → Solucionar problemas → Reiniciar Windows Update entero (tarda unos 2 minutos). Hace lo siguiente como administrador y no borra nada que Windows no regenere:
+   net stop wuauserv & net stop bits & net stop cryptsvc & net stop msiserver
+   ren %systemroot%\\SoftwareDistribution SoftwareDistribution.old (borra antes un .old anterior)
    ren %systemroot%\\System32\\catroot2 catroot2.old
-   net start wuauserv & net start bits & net start cryptsvc
-3. Reinicia y vuelve a buscar actualizaciones.
+   net start cryptsvc & net start bits & net start wuauserv & net start msiserver
+   UsoClient StartScan
+3. Espera unos minutos a que termine la búsqueda. Si sigue atascado, reinicia el equipo (es opcional) y vuelve a buscar actualizaciones.
 4. Si sigue fallando, repara los archivos del sistema (AdminOps → Solucionar problemas → Reparaciones):
    DISM /Online /Cleanup-Image /RestoreHealth
    sfc /scannow
-5. Comprueba que quede espacio libre en C: (hacen falta varios GB) y que la fecha y hora sean correctas.
+5. Comprueba que quede espacio libre en C: (hacen falta varios GB) y que la fecha y hora sean correctas (AdminOps → Red → Velocidad y diagnóstico → Hora del equipo).
 6. Si es una actualización concreta la que falla siempre, descárgala del Catálogo de Microsoft Update por su número KB e instálala a mano.`,
     tags: ["windows update", "actualizaciones", "error"],
     actions: [
@@ -122,7 +167,7 @@ const CATALOG: Builtin[] = [
         step: 2,
         kind: "fix",
         id: "repair.windows-update",
-        label: "Reparar Windows Update",
+        label: "Reiniciar Windows Update entero",
       },
       {
         step: 4,
@@ -137,10 +182,12 @@ const CATALOG: Builtin[] = [
         label: "Comprobar archivos (SFC)",
       },
       { step: 5, kind: "page", id: "space", label: "Ver el espacio libre" },
+      { step: 5, kind: "page", id: "network", focus: "speed", label: "Comprobar la hora del equipo" },
     ],
   },
   {
     id: "equipo-lento",
+    say: ["va lentísimo", "el equipo está muy lento", "tarda mucho en abrir los programas", "se queda pensando", "va muy despacio"],
     title: "El equipo va muy lento desde hace días",
     problem:
       "Tarda en arrancar, las ventanas se abren despacio y todo se queda «pensando». No hay un error concreto.",
@@ -180,6 +227,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "pantallazo-azul",
+    say: ["sale la pantalla azul", "se reinicia solo con un error", "pantalla azul con una carita triste", "windows se cierra con un error azul"],
     title: "Pantallazos azules que se repiten",
     problem:
       "El equipo se reinicia solo con una pantalla azul, a veces con un código (VIDEO_TDR_FAILURE, MEMORY_MANAGEMENT, IRQL_NOT_LESS_OR_EQUAL…).",
@@ -221,6 +269,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "perfil-temporal",
+    say: ["mis archivos han desaparecido", "el escritorio está vacío", "dice perfil temporal", "al entrar está todo como nuevo", "no aparece mi escritorio de siempre"],
     title: "«Iniciaste sesión con un perfil temporal»",
     problem:
       "Al entrar, el escritorio aparece vacío, sin los documentos ni los programas del usuario, y Windows avisa de que la sesión es temporal. Al reiniciar vuelve a pasar.",
@@ -261,6 +310,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "outlook-pide-contrasena",
+    say: ["outlook me pide la clave", "el correo pide la contraseña todo el rato", "no para de pedir la contraseña del correo", "outlook no deja de pedir la clave"],
     title: "Outlook pide la contraseña una y otra vez",
     problem:
       "Outlook abre la ventana de la contraseña sin parar aunque se escriba bien, o dice que no puede conectar con el servidor.",
@@ -287,7 +337,80 @@ const CATALOG: Builtin[] = [
     ],
   },
   {
+    id: "outlook-no-abre",
+    say: ["outlook no abre", "outlook se queda en procesando", "el correo no abre", "outlook se queda cargando", "outlook no responde", "outlook se cierra al abrirlo"],
+    title: "Outlook no abre o se queda en «Procesando»",
+    problem:
+      "Outlook no llega a abrirse, se queda con el mensaje «Procesando» o «Cargando perfil», o se cuelga a los pocos segundos. Suele ser un complemento que falla o un archivo de datos (.ost) dañado.",
+    solution: `1. Abre Outlook sin complementos (es lo mismo que ejecutar outlook.exe /safe). Si abre bien, el problema es un complemento: ve al paso 2. Si tampoco abre así, ve al paso 3.
+2. Desactiva los complementos de uno en uno: AdminOps → Solucionar problemas, elige «Outlook y Office» y pulsa «Desactivar» en el complemento. Tras cada uno, abre Outlook. No se desinstala nada y se puede volver a activar desde el mismo sitio. Empieza por los que no son de Microsoft (firmas, CRM, antivirus).
+3. Rehaz el archivo .ost. Outlook se cierra y su archivo .ost pasa a llamarse .ost.viejo (no se borra). Al abrirlo, vuelve a bajar todo el correo del servidor: puede tardar desde minutos hasta horas con un buzón grande. Los archivos .pst no se tocan.
+4. Crea un perfil nuevo sin borrar el antiguo. En «Perfiles de correo» pulsa «Agregar», añade la cuenta y marca «Solicitar un perfil que se usará». Si no mejora, el perfil antiguo sigue ahí para volver a él.`,
+    tags: ["outlook", "correo", "procesando", "complementos", "ost", "perfil"],
+    actions: [
+      { step: 1, kind: "trouble", id: "ol.safe:outlook", label: "Abrir Outlook sin complementos", confirm: OUTLOOK_SAFE_CONFIRM },
+      { step: 2, kind: "page", id: "troubleshoot", focus: "outlook", label: "Ver los complementos y desactivarlos" },
+      { step: 3, kind: "trouble", id: "ol.ost", label: "Rehacer el archivo .ost", confirm: OUTLOOK_OST_CONFIRM },
+      { step: 4, kind: "trouble", id: "ol.profiles", label: "Abrir los perfiles de correo" },
+    ],
+  },
+  {
+    id: "teams-en-blanco",
+    say: ["teams se queda en blanco", "teams no abre", "teams se queda cargando", "la ventana de teams sale en blanco", "teams no carga"],
+    title: "Teams se queda en blanco o no abre",
+    problem:
+      "Teams abre una ventana vacía o blanca, se queda cargando sin fin, no muestra los mensajes nuevos o se cierra al abrirlo. Casi siempre es su caché dañada.",
+    solution: `1. Reinicia Teams vaciando su caché. AdminOps cierra Teams (el nuevo o el clásico), borra solo su caché (no toca chats ni archivos: están en la nube) y lo vuelve a abrir. La primera carga tarda un poco y puede pedir iniciar sesión.
+2. Si sigue igual, comprueba que haya Internet y que la hora del equipo sea correcta: con la hora mal, el inicio de sesión de Teams falla sin avisar.
+3. Repara la aplicación desde Windows: Configuración → Aplicaciones → Aplicaciones instaladas → Microsoft Teams → Opciones avanzadas → «Reparar». Si no basta, «Restablecer».
+4. Como último recurso, desinstala Teams (AdminOps → Programas) y vuelve a instalarlo desde Microsoft Store.`,
+    tags: ["teams", "en blanco", "caché", "no abre"],
+    actions: [
+      { step: 1, kind: "trouble", id: "teams.cache", label: "Reiniciar Teams vaciando su caché", confirm: TEAMS_CACHE_CONFIRM },
+      { step: 4, kind: "page", id: "uninstall", label: "Ir a Programas" },
+    ],
+  },
+  {
+    id: "onedrive-no-sincroniza",
+    say: ["onedrive no sincroniza", "onedrive no sube los archivos", "los archivos no suben a la nube", "onedrive se queda sincronizando", "onedrive dice que hay errores"],
+    title: "OneDrive no sincroniza",
+    problem:
+      "El icono de OneDrive muestra una cruz roja, «Procesando cambios» sin fin o «Sincronización pausada», o hay archivos que no llegan a la nube. Lo habitual: nombres con caracteres no permitidos, rutas demasiado largas o archivos demasiado grandes.",
+    solution: `1. Mira qué archivos no puede subir OneDrive: AdminOps → Solucionar problemas, elige «OneDrive o Teams no sincronizan». Revisa la carpeta de OneDrive (sin seguir enlaces y con un tope de tiempo) y lista lo que se ve a simple vista: caracteres no permitidos, nombres reservados, rutas de más de 400 caracteres y archivos de más de 250 GB, cada uno con su motivo. Los archivos abiertos en Office se suben al cerrarlos.
+2. Renombra los que tengan el nombre mal. AdminOps propone el nombre corregido, pide confirmación y lo anota en el Historial para poder deshacerlo.
+3. Las rutas demasiado largas se acortan a mano: pon un nombre más corto a alguna de las carpetas que la forman o sube el archivo a una carpeta de menos nivel. Un archivo de más de 250 GB no se puede subir: hay que dividirlo o guardarlo fuera de OneDrive.
+4. Reinicia OneDrive: se cierra y se abre de nuevo. Espera un minuto y mira el icono de la nube junto al reloj.
+5. Si sigue sin sincronizar, restablece OneDrive. No borra archivos, pero vuelve a sincronizar todo desde cero: tarda más y usa la red.`,
+    tags: ["onedrive", "sincronizar", "nube", "ruta larga", "nombres"],
+    actions: [
+      { step: 1, kind: "page", id: "troubleshoot", focus: "onedrive", label: "Ver qué archivos no se suben" },
+      { step: 2, kind: "page", id: "troubleshoot", focus: "onedrive", label: "Renombrar los archivos con problema" },
+      { step: 4, kind: "trouble", id: "od.restart", label: "Reiniciar OneDrive" },
+      { step: 5, kind: "trouble", id: "od.reset", label: "Restablecer OneDrive", confirm: ONEDRIVE_RESET_CONFIRM },
+    ],
+  },
+  {
+    id: "word-excel-se-cierra",
+    say: ["word se cierra solo", "excel se cierra solo", "word deja de funcionar", "excel se cierra al abrir un archivo", "office se cierra solo", "word no responde y se cierra"],
+    title: "Word o Excel se cierra solo",
+    problem:
+      "Word o Excel se cierran sin avisar, dicen «ha dejado de funcionar» o no llegan a abrir. Suele ser un complemento que falla o una instalación de Microsoft 365 dañada.",
+    solution: `1. Abre el programa en modo seguro (sin complementos ni personalizaciones). Si ya no se cierra, el culpable es un complemento: desactívalos de uno en uno desde Archivo → Opciones → Complementos → «Ir…».
+2. Reparación rápida de Office: tarda unos minutos y no necesita Internet. Office pedirá cerrar Word, Excel, PowerPoint y Outlook (y Teams, si usa su complemento de Outlook). Guarda antes lo que tengas abierto.
+3. Reparación en línea: reinstala Office entero, necesita Internet y tarda unos 20 minutos. Cierra lo mismo que la rápida. Úsala solo si la rápida no bastó.
+4. Si Office se instaló con Windows Installer (MSI) y no con «Hacer clic y ejecutar», no tiene estas reparaciones: ve a Programas, elige Microsoft Office y pulsa «Reparar».`,
+    tags: ["word", "excel", "office", "microsoft 365", "se cierra solo"],
+    actions: [
+      { step: 1, kind: "trouble", id: "ol.safe:word", label: "Abrir Word en modo seguro" },
+      { step: 1, kind: "trouble", id: "ol.safe:excel", label: "Abrir Excel en modo seguro" },
+      { step: 2, kind: "trouble", id: "ol.repair:quick", label: "Reparación rápida de Office", confirm: OFFICE_QUICK_CONFIRM },
+      { step: 3, kind: "trouble", id: "ol.repair:online", label: "Reparación en línea de Office", confirm: OFFICE_ONLINE_CONFIRM },
+      { step: 4, kind: "page", id: "uninstall", label: "Ir a Programas" },
+    ],
+  },
+  {
     id: "disco-100",
+    say: ["el equipo se congela", "el disco está al cien por cien", "se queda colgado", "todo se queda trabado", "el administrador de tareas marca disco 100"],
     title: "El disco está al 100 % y el equipo se congela",
     problem:
       "En el Administrador de tareas el disco marca 100 % constantemente, aunque no se esté haciendo nada, y el equipo responde a trompicones.",
@@ -325,6 +448,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "sin-sonido",
+    say: ["no se oye nada", "no tengo sonido", "no suena el equipo", "los altavoces no suenan", "no me oyen en la reunión", "el volumen está bien pero no se escucha"],
     title: "No hay sonido",
     problem:
       "No se oye nada por los altavoces ni por los auriculares, o el icono de volumen tiene una cruz roja.",
@@ -350,6 +474,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "pantalla-negra-sesion",
+    say: ["la pantalla se ve negra", "solo veo el fondo negro", "pantalla negra con el puntero del ratón", "al entrar solo sale negro", "no aparece el escritorio"],
     title: "Pantalla negra después de iniciar sesión",
     problem:
       "Se escribe la contraseña, y en vez del escritorio aparece una pantalla negra con o sin cursor del ratón.",
@@ -386,6 +511,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "relacion-confianza-dominio",
+    say: ["no puedo entrar con mi usuario", "dice que no hay relación de confianza", "no me deja iniciar sesión en el dominio", "no reconoce mi contraseña de la empresa"],
     title:
       "«Error de relación de confianza entre esta estación de trabajo y el dominio»",
     problem:
@@ -411,6 +537,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "disco-c-lleno",
+    say: ["no queda espacio", "el disco está lleno", "dice que no hay espacio en C", "no me deja guardar por falta de espacio", "se acabó el espacio en el equipo"],
     title: "El disco C: se llenó y Windows avisa",
     problem:
       "La barra de C: está en rojo, Windows avisa de poco espacio y ya no deja actualizar ni guardar archivos.",
@@ -455,6 +582,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "usb-no-reconocido",
+    say: ["no reconoce el pendrive", "conecto el USB y no pasa nada", "el disco externo no aparece", "no sale mi memoria USB"],
     title: "Windows no reconoce el USB (o el disco externo)",
     problem:
       "Se conecta un pendrive o disco externo y no aparece en el Explorador, o sale «Dispositivo USB no reconocido».",
@@ -483,6 +611,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "activacion-windows",
+    say: ["windows no está activado", "sale la marca de agua de activar windows", "me pide activar windows", "pone activar windows en la esquina"],
     title: "Windows no está activado",
     problem:
       "Aparece la marca de agua «Activar Windows» y algunas opciones de personalización están bloqueadas.",
@@ -521,21 +650,25 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "hora-incorrecta",
+    say: ["la hora está mal", "el reloj se atrasa", "la fecha no es la correcta", "las páginas dan error de certificado por la hora", "la hora del equipo está mal", "la hora cambia sola"],
     title: "La fecha y la hora se descuadran y fallan las webs",
     problem:
       "El reloj se va solo, y los navegadores dan errores de certificado («la conexión no es privada») en webs que funcionan bien en otros equipos.",
-    solution: `1. Pon la zona horaria correcta y activa la hora automática (Configuración → Hora e idioma).
-2. Fuerza la sincronización como administrador:
+    solution: `1. Mira qué le pasa al reloj (AdminOps → Red → Velocidad y diagnóstico → Hora del equipo): lo compara con un servidor de hora, dice la zona horaria y si el servicio de hora funciona.
+2. Pon la zona horaria correcta y activa la hora automática (Configuración → Hora e idioma).
+3. Fuerza la sincronización como administrador (es lo que hace el botón «Sincronizar la hora»):
    w32tm /resync /force
-   Si da error, arranca el servicio: net start w32time
-3. Si se descuadra cada vez que se apaga el equipo, la pila de la placa (CR2032) está gastada: cámbiala. Es la causa más habitual en equipos de más de 5 años.
-4. En un equipo de dominio, la hora la debe dar el controlador de dominio: no pongas servidores de Internet a mano.
-5. Tras corregir la hora, los errores de certificado desaparecen solos.`,
-    tags: ["hora", "fecha", "certificado", "pila"],
+   Si da error, arranca el servicio: net start w32time. Si sigue sin sincronizar y el equipo no es de un dominio, apunta al servidor de Windows:
+   w32tm /config /manualpeerlist:time.windows.com /syncfromflags:manual /reliable:yes /update
+4. Si se descuadra cada vez que se apaga el equipo, la pila de la placa (CR2032) está gastada: cámbiala. Es la causa más habitual en equipos de más de 5 años.
+5. En un equipo de dominio, la hora la debe dar el controlador de dominio: no pongas servidores de Internet a mano.
+6. Tras corregir la hora, los errores de certificado y de inicio de sesión desaparecen solos.`,
+    tags: ["hora", "fecha", "certificado", "pila", "w32time"],
     actions: [
-      { step: 1, kind: "tool", id: "timedate", label: "Fecha y hora" },
+      { step: 1, kind: "page", id: "network", focus: "speed", label: "Comprobar la hora del equipo" },
+      { step: 2, kind: "tool", id: "timedate", label: "Fecha y hora" },
       {
-        step: 2,
+        step: 3,
         kind: "fix",
         id: "repair.time-sync",
         label: "Sincronizar la hora",
@@ -544,15 +677,16 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "navegador-secuestrado",
+    say: ["el navegador abre páginas raras", "me salen anuncios por todas partes", "cambió mi página de inicio", "se abren ventanas de publicidad", "tengo un virus en el navegador"],
     title: "El navegador abre webs raras y tiene barras que no se quitan",
     problem:
       "Se cambió la página de inicio y el buscador, salen anuncios en sitios donde no los había y aparecen extensiones que nadie instaló.",
-    solution: `1. Revisa las extensiones del navegador y quita todo lo que no reconozcas (AdminOps → Estado del equipo → Seguridad → Extensiones del navegador las lista todas de una vez).
+    solution: `1. Revisa las extensiones, el buscador y la página de inicio (AdminOps → Estado del equipo → Seguridad → Navegador secuestrado): lista las de Chrome, Edge y Brave con su origen y sus permisos, marca las sospechosas y deja quitarlas. Las que impone una directiva de empresa no se tocan.
 2. Comprueba los accesos directos del navegador: clic derecho → Propiedades → Destino. Si después de chrome.exe o msedge.exe hay una dirección web, bórrala.
 3. Mira lo que arranca solo (AdminOps → Estado del equipo → Seguridad → Elementos que arrancan solos) y las tareas programadas sospechosas.
 4. Desinstala programas raros instalados por esas fechas (AdminOps → Aplicaciones → Desinstalar, ordenado por fecha).
 5. Pasa un análisis completo con Microsoft Defender y, además, Malwarebytes en su versión gratuita: detecta adware que el antivirus normal ignora.
-6. Restablece el navegador (Configuración → Restablecer) y comprueba que no haya un proxy puesto: Configuración de Windows → Red → Proxy.
+6. Restablece el navegador (Configuración → Restablecer; el botón «Restablecer buscador e inicio» de esa tarjeta abre esa misma página en Chrome o Edge) y comprueba que no haya un proxy puesto: Configuración de Windows → Red → Proxy.
 7. Si es un equipo de empresa, avisa: si entró por un correo, probablemente llegó a más usuarios.`,
     tags: ["adware", "navegador", "malware", "extensiones"],
     actions: [
@@ -561,7 +695,7 @@ const CATALOG: Builtin[] = [
         kind: "page",
         id: "machine",
         focus: "security",
-        label: "Ver extensiones y arranque",
+        label: "Ver navegador, extensiones y arranque",
       },
       {
         step: 4,
@@ -581,6 +715,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "escritorio-remoto-no-conecta",
+    say: ["no puedo conectarme al escritorio remoto", "el escritorio remoto no entra", "no conecta por RDP", "no puedo entrar al equipo desde casa"],
     title: "El Escritorio remoto no conecta",
     problem:
       "Al conectar por Escritorio remoto da error de que no se puede contactar con el equipo, o pide credenciales y las rechaza.",
@@ -610,7 +745,30 @@ const CATALOG: Builtin[] = [
     ],
   },
   {
+    id: "carpeta-compartida-no-abre",
+    say: ["no puedo entrar a la carpeta compartida", "no abre la carpeta del servidor", "no me deja entrar a la carpeta de red", "sale el error 0x80070035", "no se encuentra la ruta de red", "la carpeta compartida pide usuario y contraseña y no entra"],
+    title: "No se puede entrar a la carpeta compartida del servidor",
+    problem:
+      "Al abrir \\\\servidor\\carpeta sale «No se encuentra la ruta de acceso de la red» (0x80070035), «Error no especificado» (0x80004005) o «Acceso denegado», o pide usuario y contraseña una y otra vez.",
+    solution: `1. Escribe la ruta en AdminOps → Red → Velocidad y diagnóstico → Carpeta compartida. Comprueba en orden: que el nombre resuelve, que el equipo responde, que el puerto 445 está abierto, el tipo de red, las claves guardadas, las conexiones abiertas y si la carpeta se abre.
+2. Si el nombre no resuelve o el puerto 445 está cerrado: prueba con la IP en vez del nombre, comprueba que el servidor está encendido y que su cortafuegos deja pasar el puerto 445.
+3. Si la red está marcada como pública, márcala como privada: Windows no deja compartir archivos en redes públicas.
+4. Si pide la contraseña una y otra vez o da «Acceso denegado» (error 5), suele haber una clave guardada vieja. Olvídala y entra de nuevo con la buena:
+   cmdkey /list
+   cmdkey /delete:servidor
+5. Error 1219 («varias conexiones al mismo servidor»): Windows no admite dos usuarios a la vez contra el mismo servidor. Cierra las conexiones y vuelve a entrar:
+   net use \\\\servidor /delete
+6. Errores 53 y 67: el nombre del equipo o el del recurso están mal escritos, o ese equipo no comparte esa carpeta.
+7. Si el servidor es muy antiguo y solo habla SMB1, lo recomendable es actualizarlo. No actives SMB1 en este equipo salvo que no haya otra forma: es un protocolo inseguro.`,
+    tags: ["carpeta compartida", "servidor", "smb", "credenciales", "0x80070035"],
+    actions: [
+      { step: 1, kind: "page", id: "network", focus: "speed", label: "Comprobar la carpeta compartida" },
+      { step: 4, kind: "tool", id: "credentials", label: "Administrador de credenciales" },
+    ],
+  },
+  {
     id: "unidad-red-no-conecta",
+    say: ["no aparece la carpeta de red", "la unidad compartida no conecta", "no veo la unidad de red al encender", "la carpeta del servidor no abre"],
     title: "La unidad de red no se conecta al arrancar",
     problem:
       "La unidad mapeada (Z:, S:…) aparece con una cruz roja y hay que abrirla a mano cada mañana para que funcione.",
@@ -634,6 +792,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "teclado-caracteres-raros",
+    say: ["el teclado escribe otras letras", "la arroba no sale", "salen símbolos raros al escribir", "las teclas escriben cosas distintas"],
     title: "El teclado escribe caracteres equivocados",
     problem:
       "Al escribir salen símbolos que no corresponden: las comillas, la arroba o la eñe no están donde deberían.",
@@ -648,6 +807,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "bluetooth-no-encuentra",
+    say: ["no encuentra los auriculares bluetooth", "no conecta el bluetooth", "no aparece mi dispositivo bluetooth", "el bluetooth no funciona"],
     title: "Bluetooth no encuentra dispositivos",
     problem:
       "El equipo tiene Bluetooth activado pero no aparece el ratón, los auriculares o el móvil al buscarlos.",
@@ -657,7 +817,7 @@ const CATALOG: Builtin[] = [
 4. Reinicia el servicio como administrador:
    net stop bthserv & net start bthserv
 5. En portátiles, comprueba que el modo avión esté desactivado y que la tecla de función del Wi-Fi no haya apagado también el Bluetooth.
-6. Los auriculares emparejados con el móvil no aparecen en el PC: desconéctalos del móvil primero.`,
+6. Los auriculares emparejados con el móvil no aparecen en el equipo: desconéctalos del móvil primero.`,
     tags: ["bluetooth", "dispositivos", "driver"],
     actions: [
       {
@@ -676,6 +836,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "bateria-dura-poco",
+    say: ["la batería dura muy poco", "el portátil se apaga enseguida sin el cargador", "no aguanta la carga", "se descarga muy rápido"],
     title: "La batería del portátil dura muy poco",
     problem:
       "El portátil aguanta mucho menos que antes o se apaga de golpe aunque marque carga.",
@@ -707,6 +868,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "acceso-denegado-instalar",
+    say: ["dice acceso denegado", "no me deja instalar", "no tengo permisos para abrir la carpeta", "me pide permiso de administrador"],
     title: "«Acceso denegado» al instalar o al abrir una carpeta",
     problem:
       "Al instalar un programa o abrir una carpeta aparece acceso denegado (a veces con el código 0x80070005) aunque la cuenta sea administradora.",
@@ -725,6 +887,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "no-arranca-windows",
+    say: ["el equipo no arranca", "no enciende windows", "se queda en la pantalla de inicio", "queda en reparación de inicio", "no carga windows"],
     title: "Windows no arranca (reparación de inicio)",
     problem:
       "El equipo no llega al escritorio: se queda en el logotipo, da vueltas, reinicia en bucle o muestra un error de arranque.",
@@ -752,6 +915,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "archivos-abren-programa-equivocado",
+    say: ["los PDF se abren con otro programa", "se abre con el programa que no es", "no abre mis archivos con el programa de siempre"],
     title: "Los archivos se abren con el programa equivocado",
     problem:
       "Los PDF se abren con el navegador, los documentos con la aplicación que no es, o al hacer doble clic no pasa nada.",
@@ -772,6 +936,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "menu-inicio",
+    say: ["no funciona el botón de inicio", "la barra de tareas se queda congelada", "el menú inicio no abre", "no responde la barra de abajo"],
     title: "El menú Inicio o la barra de tareas no responden",
     problem: "Clic en Inicio y no se abre, la búsqueda no escribe o la barra de tareas no reacciona. Lo demás funciona.",
     solution: `1. Reinicia el menú Inicio y la barra de tareas desde AdminOps (unos 15 s; se cierran las carpetas abiertas, no los programas).
@@ -794,6 +959,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "copiar-pegar",
+    say: ["no puedo copiar y pegar", "Ctrl+C no funciona", "pegar no hace nada"],
     title: "Copiar y pegar dejó de funcionar",
     problem: "Ctrl+C y Ctrl+V no pegan nada o pegan lo de antes, sobre todo entre este equipo y un Escritorio remoto.",
     solution: `1. Reinicia el portapapeles desde AdminOps (unos 5 s).
@@ -813,6 +979,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "raton-inalambrico",
+    say: ["el ratón se corta", "el teclado inalámbrico va a saltos", "el ratón no responde a veces"],
     title: "El ratón o el teclado inalámbrico se cortan",
     problem: "El ratón se queda congelado un segundo cada poco, o el teclado inalámbrico pierde letras, aunque las pilas están bien.",
     solution: `1. Que Windows no apague para ahorrar energía el ratón, el teclado y su receptor USB.
@@ -833,6 +1000,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "dll-falta",
+    say: ["falta una dll", "no abre el programa por una dll", "sale un error de msvcp140"],
     title: "«Falta MSVCP140.dll» (u otra DLL) y el programa no abre",
     problem: "Al abrir un programa sale «No se puede iniciar el programa porque falta xxx.dll en el equipo» o «no se encontró VCRUNTIME140.dll».",
     solution: `1. No descargues la DLL de una web de «descargar DLL»: son de las fuentes de malware más habituales y una DLL suelta casi nunca arregla nada.
@@ -847,6 +1015,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "sin-internet-falso",
+    say: ["dice sin internet pero sí tengo", "el icono dice sin conexión y las páginas cargan"],
     title: "Windows dice «Sin Internet» pero las webs cargan",
     problem: "El icono de red sale con el aviso amarillo o «Sin Internet» aunque se navega bien. Outlook y Teams se ponen «sin conexión».",
     solution: `1. Comprueba que de verdad hay Internet: abre una web cualquiera.
@@ -857,6 +1026,7 @@ const CATALOG: Builtin[] = [
   },
   {
     id: "rdp-corta",
+    say: ["el escritorio remoto se corta", "se queda en negro el escritorio remoto", "se desconecta la conexión remota"],
     title: "El Escritorio remoto se corta o se queda en negro",
     problem: "La conexión a un servidor o a otro equipo se corta cada poco, se congela o se queda la pantalla en negro.",
     solution: `1. Quita el UDP de las conexiones de Escritorio remoto de este equipo (necesita modo técnico).
@@ -878,6 +1048,11 @@ export const SOLUTION_ACTIONS: Record<string, SolutionAction[]> =
       s.actions!,
     ]),
   );
+
+/** Frases de usuario de cada solución de AdminOps, por su id (para la búsqueda). */
+export const SOLUTION_SAY: Record<string, string[]> = Object.fromEntries(
+  CATALOG.filter((s) => s.say?.length).map((s) => [BUILTIN_PREFIX + s.id, s.say!]),
+);
 
 /** Las soluciones de AdminOps con el formato de la biblioteca del técnico. */
 export const BUILTIN_SOLUTIONS: Solution[] = CATALOG.map((s) => ({

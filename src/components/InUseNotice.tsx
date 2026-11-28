@@ -1,24 +1,32 @@
 import { useEffect, useState } from "react";
 import { invoke } from "../lib/api/core";
+import { energyState } from "../lib/api/rocketbar";
 import { Notice } from "./ui";
 
 /**
  * «La cámara la está usando otra aplicación»: cuál. Lo dice Windows (ConsentStore, ver inuse.rs). Se vuelve a mirar cada
- * 5 s mientras la tarjeta está a la vista; si nadie la usa, no enseña nada.
+ * 5 s mientras la tarjeta está a la vista (el triple con el equipo a batería; con la ventana escondida o la pantalla
+ * apagada no se mira); si nadie la usa, no enseña nada.
  */
 export function InUseNotice({ kind }: { kind: "webcam" | "microphone" }) {
   const [apps, setApps] = useState<string[]>([]);
   useEffect(() => {
     let alive = true;
+    let timer: number | undefined;
     const look = () =>
       invoke<{ apps: string[] }>("device_in_use", { kind })
         .then((r) => alive && setApps(r.apps))
         .catch(() => {});
-    void look();
-    const t = window.setInterval(() => void look(), 5000);
+    const lap = async () => {
+      const e = await energyState().catch(() => ({ battery: false, resting: false, factor: 1 }));
+      if (!alive) return;
+      if (!e.resting && document.visibilityState === "visible") await look();
+      if (alive) timer = window.setTimeout(() => void lap(), 5000 * Math.max(1, e.factor));
+    };
+    void lap();
     return () => {
       alive = false;
-      window.clearInterval(t);
+      window.clearTimeout(timer);
     };
   }, [kind]);
   if (!apps.length) return null;

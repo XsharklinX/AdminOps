@@ -82,7 +82,7 @@ pub fn chromium_profile(prefs: &Value, secure: &Value) -> ProfileInfo {
 }
 
 /// Nombre de la extensión desde su manifest (si las preferencias no lo dicen).
-fn manifest_name(profile: &Path, id: &str) -> Option<String> {
+pub(crate) fn manifest_name(profile: &Path, id: &str) -> Option<String> {
     let dir = profile.join("Extensions").join(id);
     let ver = std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).max()?;
     let m: Value = serde_json::from_str(&std::fs::read_to_string(ver.join("manifest.json")).ok()?).ok()?;
@@ -97,7 +97,7 @@ fn manifest_name(profile: &Path, id: &str) -> Option<String> {
     Some(name)
 }
 
-fn read_json(p: &Path) -> Value {
+pub(crate) fn read_json(p: &Path) -> Value {
     std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null)
 }
 
@@ -277,12 +277,12 @@ pub fn check() -> Result<Vec<Finding>, String> {
     Ok(findings(&list, &pol, managed_machine(), &external_entries()))
 }
 
-fn exe_path(browser: &str) -> Option<String> {
+pub(crate) fn exe_path(browser: &str) -> Option<String> {
     let exe = CHROMIUM.iter().find(|(b, _, _, _)| *b == browser)?.2;
     registry::read_string(&format!(r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}"), "").or_else(|| registry::read_string(&format!(r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}"), ""))
 }
 
-fn reset(browser: &str) -> Result<String, String> {
+pub(crate) fn reset(browser: &str) -> Result<String, String> {
     let url = match browser {
         "Chrome" | "Brave" => "chrome://settings/resetProfileSettings",
         "Edge" => "edge://settings/resetProfileSettings",

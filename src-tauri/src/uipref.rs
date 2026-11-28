@@ -4,8 +4,9 @@
 
 use std::collections::BTreeMap;
 
-/// Claves permitidas: plantillas de notas y la entrada del diario de «Volver a como estaba» del teclado.
-const KEYS: &[&str] = &["noteTemplates", "kbdUndo"];
+/// Claves permitidas: plantillas de notas, la entrada del diario de «Volver a como estaba» del teclado y lo que se elige
+/// en Ctrl+K (cuántas veces y cuándo) para enseñar lo más usado.
+const KEYS: &[&str] = &["noteTemplates", "kbdUndo", "paletteUse"];
 
 static FILE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -61,6 +62,7 @@ mod tests {
     fn solo_claves_de_la_lista() {
         assert!(super::check("noteTemplates").is_ok());
         assert!(super::check("kbdUndo").is_ok());
+        assert!(super::check("paletteUse").is_ok());
         assert!(super::check("otra").is_err());
     }
 }

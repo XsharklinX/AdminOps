@@ -1,6 +1,9 @@
 import { useAnimatedList } from "../lib/useAnimatedList";
-import { useEffect, useMemo, useState } from "react";
-import { useToast } from "./feedback";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CheckCircle2, Loader2, XCircle } from "lucide-react";
+import { useConfirm, useToast } from "./feedback";
+import { Button } from "./ui";
+import { batchText, sumBatch } from "../lib/planRun";
 import { solutionForFinding } from "../lib/solutionsCatalog";
 import type { PageId } from "./Sidebar";
 import { agendaApi, alertsApi, appBackupApi, diagApi, toolsApi, tweaksApi, workApi, type Finding, type FindingAction } from "../lib/api";
@@ -13,7 +16,12 @@ export interface PlanItem {
   /** De dónde sale: diagnóstico, aviso, actualizaciones… */
   source: string;
   action?: { label: string; run: () => void };
+  /** Se arregla sin preguntar nada (arreglo seguro del catálogo): entra en «Hacer las N». */
+  fix?: { id: string; label: string };
 }
+
+/** Cómo va cada arreglo de «Hacer las N». */
+type Run = { st: "waiting" | "running" | "ok" | "error"; msg?: string };
 
 const ORDER = { bad: 0, warn: 1, info: 2 };
 const DOT = { bad: "bg-bad", warn: "bg-warn", info: "bg-neon" };
@@ -37,8 +45,19 @@ export function ActionPlan({
   onNavigate: (page: PageId, focus?: string | null) => void;
 }) {
   const toast = useToast();
+  const { confirm, dialog } = useConfirm();
   const [extra, setExtra] = useState<PlanItem[]>([]);
   const [all, setAll] = useState(false);
+  const [runs, setRuns] = useState<Record<string, Run>>({});
+  const [doing, setDoing] = useState(false);
+  // Cuánto tarda cada arreglo, qué cierra y si reinicia (del catálogo).
+  const [catalog, setCatalog] = useState<Record<string, { eta: string; closes: string | null; reboot: boolean }>>({});
+  useEffect(() => {
+    tweaksApi.index().then(
+      (list) => setCatalog(Object.fromEntries(list.map((t) => [t.id, { eta: t.eta, closes: t.closes, reboot: t.reboot }]))),
+      () => {},
+    );
+  }, []);
 
   // Lo que no depende del diagnóstico: avisos, actualizaciones, datos, sesión.
   useEffect(() => {
@@ -138,6 +157,7 @@ export function ActionPlan({
         source: "Diagnóstico",
         title: f.title,
         detail: f.detail ?? undefined,
+        fix: f.actions[0]?.kind === "fix" && f.actions[0].safe ? { id: f.actions[0].id, label: f.actions[0].label } : undefined,
         action: f.actions[0]
           ? { label: f.actions[0].label, run: act(f.actions[0]) }
           : // Sin acción directa, al menos los pasos para arreglarlo.
@@ -170,32 +190,110 @@ export function ActionPlan({
   const shown = all ? items : items.slice(0, 7);
   const rows = useAnimatedList(shown, (i) => i.key);
 
-  if (!items.length) return <p className="flex items-center gap-2.5 py-5 text-sm text-dim"><span className="size-2 rounded-full bg-ok" /> Nada pendiente: el equipo está al día.</p>;
+  // «Hacer las N»: solo lo que se arregla sin preguntar nada, en el orden de la lista y sin repetir arreglo.
+  const batch = useMemo(() => {
+    const seen = new Set<string>();
+    return items.filter((i) => i.fix && !seen.has(i.fix.id) && !!seen.add(i.fix.id));
+  }, [items]);
+  const todo = batch.filter((i) => runs[i.key]?.st !== "ok");
+  const total = Object.keys(runs).length;
+  const finished = Object.values(runs).filter((r) => r.st === "ok" || r.st === "error").length;
+
+  const doAll = useCallback(async () => {
+    const list = todo;
+    if (list.length < 2 || doing) return;
+    setDoing(true);
+    setAll(true);
+    setRuns(Object.fromEntries(list.map((i) => [i.key, { st: "waiting" } as Run])));
+    let done = 0;
+    let stopped = false;
+    for (let n = 0; n < list.length && !stopped; n++) {
+      const it = list[n];
+      setRuns((r) => ({ ...r, [it.key]: { st: "running" } }));
+      try {
+        await tweaksApi.fixFinding(it.fix!.id);
+        done++;
+        setRuns((r) => ({ ...r, [it.key]: { st: "ok" } }));
+      } catch (e) {
+        setRuns((r) => ({ ...r, [it.key]: { st: "error", msg: String(e) } }));
+        // Si falla uno, se pregunta antes de seguir con las demás.
+        if (n < list.length - 1) {
+          const go = await confirm({
+            title: `No se pudo: ${it.fix!.label}`,
+            body: <p>{String(e)}</p>,
+            confirmLabel: "Seguir con las demás",
+          });
+          if (!go) {
+            stopped = true;
+            // Lo que no se llegó a hacer vuelve a su botón de siempre.
+            setRuns((r) => Object.fromEntries(Object.entries(r).filter(([, v]) => v.st !== "waiting")));
+          }
+        }
+      }
+    }
+    setDoing(false);
+    toast(done === list.length ? "ok" : "info", `${done} de ${list.length} arreglos hechos. Vuelve a revisar el equipo para comprobarlo.`);
+  }, [todo, doing, confirm, toast]);
+
+  if (!items.length)
+    return (
+      <>
+        <p className="flex items-center gap-2.5 py-5 text-sm text-dim"><span className="size-2 rounded-full bg-ok" /> Nada pendiente: el equipo está al día.</p>
+        {dialog}
+      </>
+    );
+
+  const sum = sumBatch(todo.map((i) => i.fix!.id), catalog);
 
   return (
     <div>
-      {rows.map(({ item: it, state }) => (
+      {(todo.length >= 2 || doing) && (
+        <div className="flex items-center gap-3.5 border-b border-line py-3">
+          <div className="min-w-0 flex-1 truncate text-xs text-mute">
+            {doing ? `${Math.min(finished + 1, total)} de ${total} · ` : ""}
+            {batchText(sum)}
+          </div>
+          <Button size="sm" onClick={doAll} disabled={doing}>
+            Hacer las {doing ? total : todo.length}
+          </Button>
+        </div>
+      )}
+      {rows.map(({ item: it, state }) => {
+        const run = runs[it.key];
+        const detail = run?.st === "error" ? run.msg : it.detail;
+        return (
         <div key={it.key} className={`flex items-center gap-3.5 border-b border-line py-3 ${state === "leave" ? "row-out" : state === "enter" ? "row-in" : ""}`}>
           <span className={`size-2 shrink-0 rounded-full ${DOT[it.level]}`} />
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm">{it.title}</div>
             <div className="truncate text-xs text-mute">
               <span className="text-dim">{it.source}</span>
-              {it.detail && ` · ${it.detail}`}
+              {detail && ` · ${detail}`}
             </div>
           </div>
-          {it.action && (
-            <button onClick={it.action.run} className="shrink-0 text-[13px] whitespace-nowrap text-neon hover:underline">
-              {it.action.label}
-            </button>
+          {run ? (
+            <span className={`flex shrink-0 items-center gap-1.5 text-[13px] whitespace-nowrap ${run.st === "ok" ? "text-ok" : run.st === "error" ? "text-bad" : "text-dim"}`} role="status">
+              {run.st === "running" && <Loader2 size={13} className="animate-spin" />}
+              {run.st === "ok" && <CheckCircle2 size={13} />}
+              {run.st === "error" && <XCircle size={13} />}
+              {run.st === "waiting" ? "En espera" : run.st === "running" ? "Haciéndolo…" : run.st === "ok" ? "Hecho" : "No se pudo"}
+            </span>
+          ) : (
+            it.action && (
+              <button onClick={it.action.run} className="shrink-0 text-[13px] whitespace-nowrap text-neon hover:underline">
+                {it.action.label}
+              </button>
+            )
           )}
         </div>
-      ))}
+        );
+      })}
       {items.length > 7 && (
         <button onClick={() => setAll(!all)} className="mt-2 text-xs text-neon hover:underline">
           {all ? "Mostrar menos" : `Ver todo (${items.length})`}
         </button>
       )}
+      {dialog}
     </div>
   );
 }

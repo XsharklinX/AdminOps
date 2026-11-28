@@ -16,6 +16,8 @@ pub struct TargetUser {
     pub sid: String,
     /// El usuario destino no es el que ejecuta AdminOps: HKCU se redirige.
     pub redirected: bool,
+    /// El nombre de la cuenta con la que corre AdminOps (la cabecera lo enseña en modo técnico).
+    pub own_name: String,
 }
 
 static TARGET: OnceLock<Option<TargetUser>> = OnceLock::new();
@@ -53,10 +55,12 @@ fn detect() -> Option<TargetUser> {
 
     let users = Users::new_with_refreshed_list();
     let name = users.get_user_by_id(&target).map(|u| u.name().to_string()).unwrap_or_default();
+    let own_name = me.as_ref().and_then(|m| users.get_user_by_id(m)).map(|u| u.name().to_string()).unwrap_or_default();
     Some(TargetUser {
         sid: target.to_string(),
         name,
         redirected: me.as_ref() != Some(&target),
+        own_name,
     })
 }
 
@@ -79,6 +83,49 @@ pub fn own_sid() -> Option<&'static str> {
         sys.process(pid)?.user_id().map(|u| u.to_string())
     })
     .as_deref()
+}
+
+/// «DOMINIO\usuario» del usuario con la sesión abierta (para filtrar sus procesos, p. ej. `taskkill /FI "USERNAME eq …"`).
+pub fn account_name() -> Option<String> {
+    get().and_then(|t| account_of_sid(&t.sid))
+}
+
+/// «DOMINIO\usuario» de un SID, o `None` si Windows no lo conoce.
+#[cfg(windows)]
+pub fn account_of_sid(sid: &str) -> Option<String> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::ConvertStringSidToSidW;
+    use windows_sys::Win32::Security::{LookupAccountSidW, SID_NAME_USE};
+    if sid.is_empty() {
+        return None;
+    }
+    let wide: Vec<u16> = sid.encode_utf16().chain(Some(0)).collect();
+    let mut psid = std::ptr::null_mut();
+    // SAFETY: cadena terminada en cero; el SID que devuelve Windows se libera con LocalFree; los búferes viven
+    // durante la llamada y se les pasa su tamaño.
+    unsafe {
+        if ConvertStringSidToSidW(wide.as_ptr(), &mut psid) == 0 {
+            return None;
+        }
+        let mut name = [0u16; 256];
+        let mut name_len = name.len() as u32;
+        let mut domain = [0u16; 256];
+        let mut domain_len = domain.len() as u32;
+        let mut kind: SID_NAME_USE = 0;
+        let ok = LookupAccountSidW(std::ptr::null(), psid, name.as_mut_ptr(), &mut name_len, domain.as_mut_ptr(), &mut domain_len, &mut kind);
+        LocalFree(psid as _);
+        if ok == 0 || name_len == 0 {
+            return None;
+        }
+        let name = String::from_utf16_lossy(&name[..name_len as usize]);
+        let domain = String::from_utf16_lossy(&domain[..domain_len as usize]);
+        Some(if domain.is_empty() { name } else { format!("{domain}\\{name}") })
+    }
+}
+
+#[cfg(not(windows))]
+pub fn account_of_sid(_: &str) -> Option<String> {
+    None
 }
 
 /// Carpetas del usuario destino (las del perfil del cliente aunque AdminOps

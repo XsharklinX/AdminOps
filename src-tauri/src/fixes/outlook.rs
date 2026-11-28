@@ -13,6 +13,13 @@ pub const DATA_LIMIT: u64 = 50 * 1024 * 1024 * 1024;
 const DATA_WARN: u64 = 40 * 1024 * 1024 * 1024;
 /// Un complemento que tarda más de esto en cargar se nota al abrir Outlook.
 const SLOW_ADDIN_MS: u32 = 1000;
+/// Cuántos botones «Desactivar» / «Activar» se ofrecen a la vez.
+const FIX_BUTTONS: usize = 8;
+
+const SAFE_CONFIRM: &str = "Si Outlook está abierto o colgado, se cerrará a la fuerza antes de abrirlo sin complementos. Guarda antes lo que tengas a medias.";
+const OST_CONFIRM: &str = "Outlook se cerrará y su archivo .ost pasará a llamarse «.ost.viejo»: no se borra nada. Al abrir Outlook, vuelve a bajar todo el correo del servidor y puede tardar desde minutos hasta horas si el buzón es grande. Lo que solo estaba en el .ost y no en el servidor (por ejemplo, correos sin enviar) hay que recuperarlo del archivo «.ost.viejo» antes.";
+const REPAIR_QUICK_CONFIRM: &str = "Office pedirá cerrar Word, Excel, PowerPoint y Outlook (y Teams, si usa su complemento de Outlook): guarda antes lo que tengas abierto. La reparación rápida tarda unos minutos y no necesita Internet.";
+const REPAIR_ONLINE_CONFIRM: &str = "Office pedirá cerrar Word, Excel, PowerPoint y Outlook (y Teams, si usa su complemento de Outlook): guarda antes lo que tengas abierto. La reparación en línea reinstala Office entero, necesita Internet y tarda unos 20 minutos. Úsala si la rápida no bastó.";
 
 #[derive(Deserialize, Default, Debug, Clone)]
 #[serde(rename_all = "camelCase", default)]
@@ -142,17 +149,40 @@ pub fn findings(raw: &OutlookRaw) -> Vec<Finding> {
                 .fixes(vec![fix(format!("ol.addin.off:{}", a.key), "Desactivar el complemento", a.key.starts_with("HKLM"))]),
         );
     }
+    // Todos los complementos activos, para probarlos de uno en uno (los lentos, primero).
+    let mut active: Vec<(&Addin, u32)> = raw.addins.iter().filter(|a| addin_active(a.load_behavior) && !a.prog_id.is_empty()).map(|a| (a, typical_load_ms(&a.load_times).unwrap_or(0))).collect();
+    active.sort_by_key(|(_, t)| std::cmp::Reverse(*t));
+    if !active.is_empty() {
+        let names: Vec<String> = active.iter().take(5).map(|(a, _)| addin_name(a)).collect();
+        let more = if active.len() > FIX_BUTTONS { format!(" Solo se ofrecen los {FIX_BUTTONS} primeros: el resto se ve en Archivo → Opciones → Complementos.") } else { String::new() };
+        out.push(
+            finding(
+                "info",
+                format!("{} complemento(s) de Outlook activos", active.len()),
+                format!("{}. Si Outlook no abre o se queda «Procesando», desactiva uno, ábrelo y repite hasta dar con el culpable. Desactivar no desinstala nada y se puede deshacer.{more}", names.join(", ")),
+            )
+            .fixes(active.iter().take(FIX_BUTTONS).map(|(a, _)| fix(format!("ol.addin.off:{}", a.key), &format!("Desactivar «{}»", addin_name(a)), a.key.starts_with("HKLM"))).collect()),
+        );
+    }
     let off: Vec<&Addin> = raw.addins.iter().filter(|a| !addin_active(a.load_behavior) && !a.prog_id.is_empty()).collect();
     if !off.is_empty() {
         let names: Vec<String> = off.iter().take(5).map(|a| addin_name(a)).collect();
         out.push(
             finding("info", format!("{} complemento(s) desactivados", off.len()), format!("{}. Si alguno hace falta (firma, CRM…), actívalo de nuevo.", names.join(", ")))
-                .fixes(off.iter().take(3).map(|a| fix(format!("ol.addin.on:{}", a.key), &format!("Activar «{}»", addin_name(a)), a.key.starts_with("HKLM"))).collect()),
+                .fixes(off.iter().take(FIX_BUTTONS).map(|a| fix(format!("ol.addin.on:{}", a.key), &format!("Activar «{}»", addin_name(a)), a.key.starts_with("HKLM"))).collect()),
         );
     }
     if raw.disabled_items > 0 {
         out.push(finding("warn", "Outlook desactivó complementos por fallar", format!("{} elemento(s) en la lista negra de Outlook: dejaron de cargarse tras un cierre inesperado. Se ven en Archivo → Opciones → Complementos → «Elementos deshabilitados».", raw.disabled_items)));
     }
+    out.push(
+        finding(
+            "info",
+            "Si Outlook no abre o se queda en «Procesando»",
+            "Se prueba en orden, de lo más suave a lo más pesado: abrirlo sin complementos, desactivar el que falle, rehacer el archivo .ost (el correo se vuelve a bajar del servidor) y, al final, crear un perfil nuevo. No se borra nada: solo se renombra o se desactiva.",
+        )
+        .fixes(vec![fix_confirm("ol.safe:outlook", "Abrir Outlook sin complementos", false, SAFE_CONFIRM), fix_confirm("ol.ost", "Rehacer el archivo .ost", false, OST_CONFIRM)]),
+    );
     if raw.profiles.len() > 1 {
         out.push(finding("info", format!("{} perfiles de correo", raw.profiles.len()), format!("Predeterminado: «{}». Si Outlook no abre o pide la contraseña sin parar, crear un perfil nuevo (conservando el antiguo) suele arreglarlo.", raw.default_profile)).fixes(vec![fix("ol.profiles", "Abrir los perfiles de correo", false)]));
     } else {
@@ -168,10 +198,19 @@ pub fn findings(raw: &OutlookRaw) -> Vec<Finding> {
     if !licensed && !raw.products.is_empty() {
         out.push(finding("warn", "No se ve una licencia de Office activa", format!("Productos instalados: {}. Si Office dice «Producto sin licencia», inicia sesión con la cuenta que tiene la licencia (Archivo → Cuenta).", raw.products)));
     }
+    let safe = vec![fix("ol.safe:word", "Abrir Word en modo seguro", false), fix("ol.safe:excel", "Abrir Excel en modo seguro", false)];
     if !raw.install_path.is_empty() {
-        let quick = fix_confirm("ol.repair:quick", "Reparación rápida de Office", false, "Office se cerrará. La reparación rápida tarda unos minutos y no necesita Internet.");
-        let online = fix_confirm("ol.repair:online", "Reparación online (a fondo)", false, "Office se cerrará y se volverá a descargar entero (unos 3 GB). Úsala si la rápida no bastó.");
-        out.push(finding("info", format!("Office {}", raw.version), "Si Office se cierra solo, no abre o va raro, la reparación rápida suele bastar; la online lo reinstala entero.").fixes(vec![quick, online]));
+        let quick = fix_confirm("ol.repair:quick", "Reparación rápida de Office", false, REPAIR_QUICK_CONFIRM);
+        let online = fix_confirm("ol.repair:online", "Reparación en línea", false, REPAIR_ONLINE_CONFIRM);
+        let mut fixes = safe;
+        fixes.extend([quick, online]);
+        out.push(finding("info", format!("Office {}", raw.version), "Si Word o Excel se cierran solos o no abren: primero en modo seguro (sin complementos); si abren así, el culpable es un complemento. Si no, la reparación rápida suele bastar y la reparación en línea reinstala Office.").fixes(fixes));
+    } else {
+        out.push(
+            finding("info", "Office instalado con Windows Installer (MSI)", "Esta versión no tiene reparación rápida ni en línea desde aquí. Se repara en Programas: elige Microsoft Office y pulsa «Reparar». Antes puedes probar el modo seguro (sin complementos).")
+                .fixes(safe)
+                .page("uninstall"),
+        );
     }
     if !out.iter().any(|f| f.level == "bad" || f.level == "warn") {
         out.insert(0, finding("ok", "Outlook y Office no muestran problemas", format!("{} archivo(s) de datos, {} complemento(s) activos.", raw.data_files.len(), raw.addins.iter().filter(|a| addin_active(a.load_behavior)).count())));
@@ -199,7 +238,10 @@ fn set_addin(key: &str, on: bool) -> Result<String, String> {
     }
     // Por el módulo del registro de AdminOps: HKCU es el del usuario con la sesión abierta.
     use crate::tweaks::model::{RegData, RegKind};
+    let previous = crate::tweaks::registry::read_raw(key, "LoadBehavior");
     crate::tweaks::registry::write(key, "LoadBehavior", RegKind::Dword, &RegData::Int(if on { 3 } else { 0 }))?;
+    // Con cómo estaba, sale en el Historial con su «Deshacer».
+    super::note_backup(crate::tweaks::journal::Backup::Registry { path: key.to_string(), name: "LoadBehavior".into(), previous });
     Ok(if on { "Complemento activado: se cargará la próxima vez que se abra Outlook." } else { "Complemento desactivado. Cierra y abre Outlook para notarlo." }.into())
 }
 
@@ -208,19 +250,122 @@ fn office_paths() -> (String, String, String) {
     (get("InstallationPath"), get("Platform"), get("ClientCulture"))
 }
 
+/// Argumentos de `OfficeClickToRun.exe` para reparar. La plataforma y el idioma salen del registro: solo se
+/// aceptan valores con la forma esperada (`x64`/`x86`, `es-es`), por si el registro trae otra cosa.
+pub fn repair_args(platform: &str, culture: &str, online: bool) -> Vec<String> {
+    let platform = if platform.eq_ignore_ascii_case("x86") { "x86" } else { "x64" };
+    let culture_ok = !culture.is_empty() && culture.len() <= 12 && culture.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    let culture = if culture_ok { culture } else { "es-es" };
+    vec!["scenario=Repair".into(), format!("platform={platform}"), format!("culture={culture}"), format!("RepairType={}", if online { "FullRepair" } else { "QuickRepair" }), "DisplayLevel=True".into()]
+}
+
+/// `OfficeClickToRun.exe`, en la carpeta común de 64 o de 32 bits.
+fn click_to_run_exe() -> Option<std::path::PathBuf> {
+    ["CommonProgramFiles", "CommonProgramFiles(x86)"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(|d| std::path::PathBuf::from(d).join(r"Microsoft Shared\ClickToRun\OfficeClickToRun.exe"))
+        .find(|p| p.is_file())
+}
+
 fn repair(online: bool) -> Result<String, String> {
     let (install, platform, culture) = office_paths();
     if install.is_empty() {
-        return Err("No se encuentra una instalación de Office «Hacer clic y ejecutar» que reparar.".into());
+        return Err("No se encuentra Office «Hacer clic y ejecutar». Si es una instalación MSI, se repara desde Programas: Microsoft Office → «Reparar».".into());
     }
-    let exe = r"C:\Program Files\Common Files\microsoft shared\ClickToRun\OfficeClickToRun.exe";
-    let platform = if platform.is_empty() { "x64".to_string() } else { platform };
-    let culture = if culture.is_empty() { "es-es".to_string() } else { culture };
-    std::process::Command::new(exe)
-        .args(["scenario=Repair", &format!("platform={platform}"), &format!("culture={culture}"), &format!("RepairType={}", if online { "FullRepair" } else { "QuickRepair" }), "DisplayLevel=True", "forceappshutdown=True"])
-        .spawn()
-        .map_err(|e| format!("No se pudo abrir el reparador de Office: {e}"))?;
-    Ok("Reparación de Office iniciada: sigue los pasos en su ventana.".into())
+    let exe = click_to_run_exe().ok_or("No se encuentra el reparador de Office (OfficeClickToRun.exe).")?;
+    std::process::Command::new(exe).args(repair_args(&platform, &culture, online)).spawn().map_err(|e| format!("No se pudo abrir el reparador de Office: {e}"))?;
+    Ok(if online {
+        "Reparación en línea iniciada: Office pedirá cerrar sus programas y tardará unos 20 minutos. Sigue los pasos de su ventana."
+    } else {
+        "Reparación rápida iniciada: Office pedirá cerrar sus programas. Sigue los pasos de su ventana."
+    }
+    .into())
+}
+
+/// Programa de Office y su nombre: `(archivo, nombre)`.
+fn office_app(app: &str) -> Result<(&'static str, &'static str), String> {
+    match app {
+        "outlook" => Ok(("OUTLOOK.EXE", "Outlook")),
+        "word" => Ok(("WINWORD.EXE", "Word")),
+        "excel" => Ok(("EXCEL.EXE", "Excel")),
+        _ => Err("Programa de Office desconocido.".into()),
+    }
+}
+
+/// Ruta del programa de Office: junto al reparador de «Hacer clic y ejecutar» o, si es MSI, en «App Paths».
+fn office_exe(file: &str) -> Option<std::path::PathBuf> {
+    let (install, _, _) = office_paths();
+    if !install.is_empty() {
+        let p = std::path::Path::new(&install).join(r"root\Office16").join(file);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let key = format!(r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{file}");
+    let p = std::path::PathBuf::from(crate::tweaks::registry::read_string(&key, "")?.trim_matches('"'));
+    p.is_file().then_some(p)
+}
+
+/// Abre Outlook, Word o Excel en modo seguro (`/safe`): sin complementos ni personalizaciones.
+fn open_safe(app: &str) -> Result<String, String> {
+    let (file, name) = office_app(app)?;
+    let exe = office_exe(file).ok_or_else(|| format!("No se encuentra {name} en este equipo."))?;
+    if super::running(file) {
+        if app != "outlook" {
+            return Err(format!("{name} está abierto: ciérralo (guardando antes) y vuelve a pulsar. Si ya está abierto, el modo seguro no se aplica."));
+        }
+        // Un Outlook colgado en «Procesando» sigue siendo el mismo proceso: si no se cierra, `/safe` no sirve.
+        super::kill_and_wait(&[file]);
+    }
+    crate::shellopen::run_as_user_visible(&exe.display().to_string(), "/safe")?;
+    Ok(match app {
+        "outlook" => "Outlook se abre sin complementos. Si abre bien, el culpable es un complemento: desactívalos de uno en uno.".to_string(),
+        _ => format!("{name} se abre en modo seguro (sin complementos). Si ya no falla, el culpable es un complemento o una plantilla."),
+    })
+}
+
+/// Nombre al que pasa un archivo .ost que se aparta: «x.ost» → «x.ost.viejo» (y «.viejo2»… si ya hay uno).
+pub fn old_ost_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    let base = format!("{name}.viejo");
+    if !taken(&base) {
+        return base;
+    }
+    (2u32..1000).map(|n| format!("{base}{n}")).find(|c| !taken(c)).unwrap_or_else(|| format!("{base}-{}", chrono::Local::now().format("%Y%m%d%H%M%S")))
+}
+
+/// Aparta los archivos .ost del usuario (se renombran a «.ost.viejo») para que Outlook los vuelva a bajar.
+fn rebuild_ost() -> Result<String, String> {
+    let dirs = crate::target_user::user_dirs().ok_or("No se encuentra la carpeta del usuario.")?;
+    let dir = dirs.local_app_data.join(r"Microsoft\Outlook");
+    let files: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
+        .map_err(|_| "No hay carpeta de datos de Outlook en este usuario.".to_string())?
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ost")))
+        .collect();
+    if files.is_empty() {
+        return Err("No hay ningún archivo .ost: Outlook no guarda copia local del correo de este usuario (o usa solo archivos .pst, que no se tocan).".into());
+    }
+    super::kill_and_wait(&["OUTLOOK.EXE"]);
+    let (mut done, mut failed) = (0, Vec::new());
+    for f in &files {
+        let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let new = old_ost_name(&name, |n| dir.join(n).exists());
+        match super::rename_noted(f, &dir.join(&new)) {
+            Ok(()) => done += 1,
+            Err(e) => failed.push(format!("{name}: {e}")),
+        }
+    }
+    if done == 0 {
+        return Err(format!("{} ¿Sigue abierto Outlook? Ciérralo del todo y repite.", failed.join(" ")));
+    }
+    let mut msg = format!("{done} archivo(s) .ost apartados (ahora terminan en «.ost.viejo»; no se ha borrado nada). Abre Outlook: volverá a bajar el correo y puede tardar.");
+    if !failed.is_empty() {
+        msg.push_str(&format!(" No se pudo con: {}.", failed.join(" ")));
+    }
+    Ok(msg)
 }
 
 fn open_profiles() -> Result<String, String> {
@@ -263,6 +408,8 @@ pub fn run(kind: &str, arg: &str) -> Option<Result<String, String>> {
         "ol.repair" => repair(arg == "online"),
         "ol.profiles" => open_profiles(),
         "ol.creds" => clear_creds(),
+        "ol.safe" => open_safe(arg),
+        "ol.ost" => rebuild_ost(),
         _ => return None,
     })
 }
@@ -273,6 +420,8 @@ pub fn title(kind: &str) -> Option<&'static str> {
         "ol.addin.on" => "Outlook: activar un complemento",
         "ol.repair" => "Reparar Office",
         "ol.creds" => "Borrar las credenciales de Office",
+        "ol.safe" => "Abrir Office en modo seguro",
+        "ol.ost" => "Outlook: apartar el archivo .ost para rehacerlo",
         _ => return None,
     })
 }
@@ -331,6 +480,57 @@ mod tests {
     fn credenciales_de_office() {
         let out = "Destino actual: MicrosoftOffice16_Data:SSPI:ana@empresa.com\n    Tipo: Genérico\nDestino actual: WindowsLive:target=virtualapp/didlogical\nTarget: LegacyGeneric:target=MicrosoftOffice15_Data:orgid:ana@empresa.com\n";
         assert_eq!(office_targets(out), vec!["MicrosoftOffice16_Data:SSPI:ana@empresa.com", "MicrosoftOffice15_Data:orgid:ana@empresa.com"]);
+    }
+
+    #[test]
+    fn argumentos_de_reparacion() {
+        assert_eq!(repair_args("x64", "es-es", false), vec!["scenario=Repair", "platform=x64", "culture=es-es", "RepairType=QuickRepair", "DisplayLevel=True"]);
+        let online = repair_args("X86", "en-US", true);
+        assert!(online.contains(&"platform=x86".to_string()) && online.contains(&"culture=en-US".to_string()) && online.contains(&"RepairType=FullRepair".to_string()));
+        // Un registro raro no se cuela en la línea de comandos.
+        let raro = repair_args("arm; calc", "es-es & calc", false);
+        assert!(raro.contains(&"platform=x64".to_string()) && raro.contains(&"culture=es-es".to_string()), "{raro:?}");
+        assert!(!repair_args("x64", "", false).iter().any(|a| a.is_empty()));
+    }
+
+    #[test]
+    fn nombre_del_ost_apartado() {
+        assert_eq!(old_ost_name("ana@empresa.com.ost", |_| false), "ana@empresa.com.ost.viejo");
+        assert_eq!(old_ost_name("a.ost", |n| n == "a.ost.viejo"), "a.ost.viejo2");
+        assert_eq!(old_ost_name("a.ost", |n| n == "a.ost.viejo" || n == "a.ost.viejo2"), "a.ost.viejo3");
+    }
+
+    #[test]
+    fn outlook_que_no_abre_ofrece_los_pasos_en_orden() {
+        let raw = OutlookRaw {
+            installed: true,
+            install_path: r"C:\Program Files\Microsoft Office".into(),
+            addins: vec![
+                Addin { prog_id: "A.Lento".into(), name: "Lento".into(), key: r"HKCU\Software\Microsoft\Office\Outlook\Addins\A.Lento".into(), load_behavior: 3, load_times: vec![100] },
+                Addin { prog_id: "B.Ok".into(), name: "Rápido".into(), key: r"HKLM\Software\Microsoft\Office\Outlook\Addins\B.Ok".into(), load_behavior: 3, load_times: vec![50] },
+                Addin { prog_id: "C.Off".into(), name: "Apagado".into(), key: r"HKCU\Software\Microsoft\Office\Outlook\Addins\C.Off".into(), load_behavior: 0, load_times: vec![] },
+            ],
+            ..Default::default()
+        };
+        let ids: Vec<String> = findings(&raw).into_iter().flat_map(|f| f.fixes).map(|f| f.id).collect();
+        for want in ["ol.safe:outlook", "ol.ost", "ol.profiles", "ol.safe:word", "ol.safe:excel", "ol.repair:quick", "ol.repair:online"] {
+            assert!(ids.iter().any(|i| i == want), "falta {want}: {ids:?}");
+        }
+        // Un botón «Desactivar» por complemento activo y «Activar» para el apagado.
+        assert!(ids.iter().filter(|i| i.starts_with("ol.addin.off:")).count() >= 2);
+        assert!(ids.iter().any(|i| i.starts_with("ol.addin.on:HKCU")));
+        // El .ost pide confirmación: dice que se vuelve a bajar el correo.
+        let ost = findings(&raw).into_iter().flat_map(|f| f.fixes).find(|f| f.id == "ol.ost").unwrap();
+        assert!(ost.confirm.unwrap().contains("vuelve a bajar"));
+    }
+
+    #[test]
+    fn office_msi_lleva_a_programas() {
+        let raw = OutlookRaw { installed: true, ..Default::default() };
+        let f = findings(&raw);
+        let msi = f.iter().find(|x| x.title.contains("MSI")).expect("falta el aviso de MSI");
+        assert_eq!(msi.page, Some("uninstall"));
+        assert!(!f.iter().flat_map(|x| &x.fixes).any(|x| x.id.starts_with("ol.repair")));
     }
 
     #[test]

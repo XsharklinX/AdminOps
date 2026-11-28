@@ -103,7 +103,7 @@ fn build(app: &tauri::AppHandle) -> tauri::Result<()> {
             "rocket-show" => {
                 // Escondido u oculto en Ajustes: vuelve al escritorio.
                 if !crate::rocket::force_show(app) {
-                    if let Err(e) = crate::rocket::rocket_set_mode(app.clone(), "desktop".into()) {
+                    if let Err(e) = crate::rocket::rocket_set_mode(app.clone(), "desktop".into(), Some("bandeja".into())) {
                         log::warn!("{e}");
                     }
                 }

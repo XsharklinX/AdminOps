@@ -391,7 +391,7 @@ function PersonCard({ sam, onLoaded }: { sam: string; onLoaded?: (p: Person) => 
             </Button>
           )}
         </div>
-        <p className="mt-2 text-[11px] text-mute">Lo que cambia la cuenta queda en el diario y el modo auditoría lo bloquea.</p>
+        <p className="mt-2 text-[11px] text-mute">Lo que cambia la cuenta queda en el Historial y el modo auditoría lo bloquea.</p>
 
         {p.groups.length > 0 && (
           <details className="mt-3">

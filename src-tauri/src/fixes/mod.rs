@@ -62,6 +62,65 @@ pub fn title(kind: &str) -> &'static str {
         .unwrap_or("")
 }
 
+thread_local! {
+    /// Lo que el arreglo en curso cambió y se puede deshacer (los renombrados, los complementos desactivados):
+    /// `troubleshoot_fix` lo recoge para apuntarlo en el Historial con su «Deshacer».
+    static BACKUPS: std::cell::RefCell<Vec<crate::tweaks::journal::Backup>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Apunta cómo deshacer lo que acaba de cambiar el arreglo en curso.
+pub(crate) fn note_backup(b: crate::tweaks::journal::Backup) {
+    BACKUPS.with(|v| v.borrow_mut().push(b));
+}
+
+/// Recoge (y vacía) lo apuntado con `note_backup` en este hilo.
+pub fn take_backups() -> Vec<crate::tweaks::journal::Backup> {
+    BACKUPS.with(|v| std::mem::take(&mut *v.borrow_mut()))
+}
+
+/// ¿Hay un proceso con ese nombre (`OUTLOOK.EXE`) en marcha?
+pub(crate) fn running(exe: &str) -> bool {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    sys.processes().values().any(|p| p.name().to_string_lossy().eq_ignore_ascii_case(exe))
+}
+
+/// Cierra a la fuerza los procesos con esos nombres y espera (hasta unos segundos) a que no quede ninguno.
+pub(crate) fn kill_and_wait(names: &[&str]) {
+    for n in names {
+        let _ = crate::ps::exec("taskkill.exe", &["/IM", n, "/F"]);
+    }
+    for _ in 0..20 {
+        if !names.iter().any(|n| running(n)) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
+/// Renombra `from` a `to` (sin pisar nada) y apunta cómo devolverlo.
+pub(crate) fn rename_noted(from: &std::path::Path, to: &std::path::Path) -> Result<(), String> {
+    if to.exists() {
+        return Err(format!("Ya existe «{}» en esa carpeta.", to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+    }
+    std::fs::rename(from, to).map_err(|e| format!("No se pudo renombrar: {e}"))?;
+    note_backup(crate::tweaks::journal::Backup::FileRename { from: from.display().to_string(), to: to.display().to_string() });
+    Ok(())
+}
+
+/// Deshace un renombrado: `to` vuelve a llamarse `from`.
+pub(crate) fn undo_rename(from: &str, to: &str) -> Result<(), String> {
+    let (from, to) = (std::path::Path::new(from), std::path::Path::new(to));
+    if !to.exists() {
+        return Err(format!("«{}» ya no está en su sitio: no se puede devolver su nombre.", to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+    }
+    if from.exists() {
+        return Err(format!("Ya hay otro archivo llamado «{}»: no se pisa. Renómbralo a mano.", from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+    }
+    std::fs::rename(to, from).map_err(|e| format!("No se pudo devolver el nombre: {e}"))
+}
+
 /// Lee un JSON de un script de PowerShell, con un error comprensible.
 pub(crate) fn parse<T: serde::de::DeserializeOwned>(out: &str) -> Result<T, String> {
     serde_json::from_str(out.trim()).map_err(|e| format!("Respuesta inesperada: {e}"))
@@ -84,4 +143,55 @@ pub(crate) fn reg_backup(reg_path: &str, label: &str) -> Result<std::path::PathB
     let file = dir.join(format!("{label}-{}.reg", chrono::Local::now().format("%Y%m%d-%H%M%S")));
     crate::ps::exec("reg.exe", &["export", &crate::tweaks::registry::reg_exe_path(reg_path), &file.display().to_string(), "/y"])?;
     Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Cada botón «trouble» de las soluciones apunta a un arreglo que existe y que queda en el Historial
+    /// (salvo abrir los perfiles de correo, que no cambia nada).
+    #[test]
+    fn solution_trouble_buttons_point_to_real_fixes() {
+        let ts = include_str!("../../../src/lib/solutionsCatalog.ts");
+        let mut n = 0;
+        let mut bad = Vec::new();
+        for line in ts.lines().map(str::trim).filter(|l| l.contains("kind: \"trouble\"")) {
+            let Some((_, rest)) = line.split_once("id: \"") else { continue };
+            let Some((id, _)) = rest.split_once('"') else { continue };
+            let kind = id.split(':').next().unwrap_or("");
+            n += 1;
+            if kind != "ol.profiles" && title(kind).is_empty() {
+                bad.push(id.to_string());
+            }
+        }
+        assert!(n >= 10, "solo {n} botones de este tipo");
+        assert!(bad.is_empty(), "arreglos sin título en el Historial: {bad:?}");
+    }
+
+    #[test]
+    fn deshacer_un_renombrado_no_pisa_nada() {
+        let dir = std::env::temp_dir().join(format!("adminops-undo-rn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a.ost"), dir.join("a.ost.viejo"));
+        std::fs::write(&a, "x").unwrap();
+        let _ = take_backups();
+        rename_noted(&a, &b).unwrap();
+        assert_eq!(take_backups().len(), 1);
+        // Ya hay otro con el nombre original (Outlook creó uno nuevo): no se pisa.
+        std::fs::write(&a, "nuevo").unwrap();
+        assert!(undo_rename(&a.display().to_string(), &b.display().to_string()).is_err());
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "nuevo");
+        std::fs::remove_file(&a).unwrap();
+        undo_rename(&a.display().to_string(), &b.display().to_string()).unwrap();
+        assert!(a.is_file() && !b.exists());
+        // Ya no está en su sitio: error claro.
+        assert!(undo_rename(&a.display().to_string(), &b.display().to_string()).is_err());
+        // Renombrar no pisa un destino que existe, ni apunta nada.
+        std::fs::write(&b, "y").unwrap();
+        assert!(rename_noted(&a, &b).is_err());
+        assert!(take_backups().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -24,7 +24,7 @@ function iconFor(path: string): Promise<string | null> {
 }
 
 /** El icono del programa; sin él, su inicial en un cuadro. */
-export function ProgramIcon({ path, name, size = 18 }: { path: string | null; name: string; size?: number }) {
+export function ProgramIcon({ path, name, size = 18, blank = false }: { path: string | null; name: string; size?: number; /** Sin icono no pinta la inicial: deja el hueco vacío y no insiste. */ blank?: boolean }) {
   const [url, setUrl] = useState<string | null>(path ? (cache.get(path) ?? null) : null);
   useEffect(() => {
     if (!path) {
@@ -45,14 +45,15 @@ export function ProgramIcon({ path, name, size = 18 }: { path: string | null; na
         else if (left > 0) timer = window.setTimeout(() => ask(left - 1), RETRY_MS);
       });
     };
-    ask(RETRIES);
+    ask(blank ? 0 : RETRIES);
     return () => {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [path]);
+  }, [path, blank]);
   const box = { width: size, height: size };
   if (url) return <img src={url} alt="" aria-hidden width={size} height={size} style={box} className="shrink-0 rounded-sm" />;
+  if (blank) return <span aria-hidden style={box} className="shrink-0" />;
   return (
     <span aria-hidden style={box} className="flex shrink-0 items-center justify-center rounded-sm border border-line-2 bg-panel-2 text-[10px] font-semibold text-dim">
       {name.trim().charAt(0).toUpperCase() || "?"}

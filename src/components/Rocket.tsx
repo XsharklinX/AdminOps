@@ -18,7 +18,7 @@ import {
 } from "../lib/api/rocket";
 import { logQuietly } from "../lib/api/core";
 import { bytes } from "../lib/format";
-import { BUBBLE, memLevel, PANEL_H, PANEL_W, ROCKET_MIN_MS, ROCKET_RESULT_MS, rocketSummary, share, shouldNudge, type PanelKind } from "../lib/rocket";
+import { BUBBLE, memLevel, PANEL_H, PANEL_W, ROCKET_MIN_MS, ROCKET_RESULT_MS, rocketGains, rocketSummary, share, shouldNudge, type PanelKind } from "../lib/rocket";
 
 /**
  * El cohete de «Optimizar ya» (rocket.rs, rocketplus.rs): una burbuja que se arrastra a cualquier sitio.
@@ -41,7 +41,7 @@ export type Panel =
   | { kind: "deep"; state: "scan" | "pick" | "clean" | "done"; items: DeepItem[]; picked: string[]; freed?: number; error?: string }
   | { kind: "call"; steps: CallStep[] | null }
   | { kind: "progress"; memStart: number | null; mem: number | null; steps: { id: string; text: string; done: boolean }[] };
-export type Action = "boost" | "deep" | "call" | "open" | "move" | "hide" | "custom";
+export type Action = "boost" | "deep" | "call" | "open" | "move" | "hide" | "hideTemp" | "custom";
 
 /** Píxeles que hay que mover el ratón para que sea arrastrar y no tocar; y lo que hay que mantener para «a fondo». */
 const DRAG_PX = 5;
@@ -133,7 +133,8 @@ export function SidePanel({ panel, side, inApp, setPanel, act, ops }: { panel: P
               ...(inApp ? [] : [["custom", "Personalizar la barra", ""]]),
               ...(inApp ? [] : [["open", "Abrir AdminOps", ""]]),
               ["move", inApp ? "Llevarlo al escritorio" : "Solo dentro de AdminOps", ""],
-              ["hide", "Ocultar el cohete", ""],
+              ...(inApp ? [] : [["hideTemp", "Ocultar hasta reiniciar", ""]]),
+              ["hide", "No mostrarlo nunca", ""],
             ] as [Action, string, string][]
           ).map(([a, label, hint]) => (
             <button key={a} type="button" role="menuitem" className={`${btn} flex w-full items-center justify-between py-[5px] text-left`} onClick={() => act(a)}>
@@ -141,6 +142,7 @@ export function SidePanel({ panel, side, inApp, setPanel, act, ops }: { panel: P
               {hint && <span className="text-[10.5px] font-normal text-[#76869a]">{hint}</span>}
             </button>
           ))}
+          <div className="mt-1 text-[10.5px] leading-[14px] text-[#76869a]">Se vuelve a activar en la barra lateral de AdminOps o en Ajustes</div>
         </div>
       );
     case "error":
@@ -289,13 +291,27 @@ export function SidePanel({ panel, side, inApp, setPanel, act, ops }: { panel: P
           <div className="mt-1 text-[10.5px] text-[#76869a]">{panel.boost.dns ? "Caché DNS vaciada · " : ""}sin cerrar nada</div>
         </button>
       );
-    case "result":
+    case "result": {
+      const g = rocketGains(panel.boost);
       return (
         <button type="button" className={`${base} text-left`} onClick={() => setPanel({ kind: "details", boost: panel.boost })} title="Clic para ver qué se llevó">
           <div className="line-clamp-2 text-[12px] font-medium leading-[15px] text-[#e8eef4]">{panel.line}</div>
+          <div className="mt-1 flex justify-between text-[11px]">
+            <span className="text-[#a8b4c0]">Espacio liberado</span>
+            <b className="text-[#e8eef4]">{g.space}</b>
+          </div>
+          {g.free && (
+            <div className="flex justify-between text-[11px]">
+              <span className="text-[#a8b4c0]">Memoria libre</span>
+              <b className="text-[#3ecf8e]">
+                {g.free[0]} % → {g.free[1]} %
+              </b>
+            </div>
+          )}
           <div className="mt-0.5 truncate text-[10.5px] text-[#3ecf8e]">{panel.sub} · ver qué se llevó</div>
         </button>
       );
+    }
   }
 }
 
@@ -427,8 +443,9 @@ export function useRocket(opts: { inApp: boolean; onPanel: (k: PanelKind | null)
       else if (a === "call") call();
       else if (a === "custom") window.dispatchEvent(new Event("rocket:custom"));
       else if (a === "open") void rocketApi.openMain().catch((e) => setPanel({ kind: "error", line: String(e) }));
-      else if (a === "move") void rocketApi.setMode(opts.inApp ? "desktop" : "app").catch(logQuietly("Rocket.mode"));
-      else void rocketApi.setMode("off").catch(logQuietly("Rocket.mode"));
+      else if (a === "move") void rocketApi.setMode(opts.inApp ? "desktop" : "app", "menu").catch(logQuietly("Rocket.mode"));
+      else if (a === "hideTemp") void rocketApi.hideUntilRestart("menu").catch(logQuietly("Rocket.hide"));
+      else void rocketApi.setMode("off", "menu").catch(logQuietly("Rocket.mode"));
     },
     [launch, deep, call, setPanel, opts.inApp],
   );

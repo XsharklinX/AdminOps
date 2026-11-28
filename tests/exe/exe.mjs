@@ -19,6 +19,9 @@
 //       «La impresora» (solo leen) abren su panel, caben en la ventana y Esc los cierra (se salta con aviso si el
 //       cohete no se puede encender o su ventana no aparece por CDP; --no-rocket lo omite);
 //   6. cerrar la ventana y comprobar que no quedan procesos (ni AdminOps ni WebView2).
+// Pantalla despierta (Q1): mientras corre, un PowerShell hijo mantiene el equipo y la pantalla encendidos
+// (SetThreadExecutionState) y se mata al terminar. Antes de cada captura o clic se mira si la sesión está
+// bloqueada (LogonUI): espera hasta 2 min y, si sigue, termina con un único fallo claro en vez de decenas.
 // Son los fallos que llegaron en la 1.1.6: la capa invisible, la ventana negra
 // del portable y el modo claro con el fondo negro.
 //
@@ -53,6 +56,115 @@ const failures = [];
 const fail = (what, detail) => failures.push(`${what}${detail ? `: ${detail}` : ""}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (s) => console.log(s);
+
+// ── 0. Pantalla despierta y sesión desbloqueada (Q1) ───────────────────────
+// Un PowerShell hijo llama a SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)
+// y se queda vivo (el estado vale mientras viva su hilo) hasta que la prueba lo mata al terminar, también si falla.
+let awake = null;
+function keepAwake() {
+  const ps = [
+    "Add-Type -Namespace W -Name P -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern uint SetThreadExecutionState(uint f);'",
+    "while ($true) { [W.P]::SetThreadExecutionState([uint32]2147483651) | Out-Null; Start-Sleep -Seconds 20 }",
+  ].join("\n");
+  try {
+    awake = spawn("powershell", ["-NoProfile", "-NonInteractive", "-Command", ps], { stdio: "ignore", windowsHide: true });
+    awake.on("error", () => (awake = null));
+  } catch {
+    awake = null;
+    console.log("⚠ No se pudo mantener la pantalla despierta: si el equipo se bloquea, la prueba lo dirá.");
+  }
+}
+function stopAwake() {
+  try {
+    awake?.kill();
+  } catch {
+    /* ya terminó */
+  }
+  awake = null;
+}
+process.on("exit", stopAwake);
+
+// ¿Está la sesión bloqueada? LogonUI.exe vivo en la sesión de esta prueba (rápido: tasklist, con 1,5 s de caché).
+let mySession = null;
+let lockCache = { at: 0, locked: false };
+const csvRows = (text) => text.split(/\r?\n/).map((l) => l.match(/"([^"]*)"/g)?.map((x) => x.slice(1, -1))).filter((f) => f && f.length >= 4);
+function lockedNow() {
+  if (Date.now() - lockCache.at < 1500) return lockCache.locked;
+  let locked = false;
+  try {
+    mySession ??= csvRows(execFileSync("tasklist", ["/FI", `PID eq ${process.pid}`, "/FO", "CSV", "/NH"], { encoding: "utf8", windowsHide: true }))[0]?.[3] ?? "";
+    if (mySession) {
+      const rows = csvRows(execFileSync("tasklist", ["/FI", "IMAGENAME eq LogonUI.exe", "/FO", "CSV", "/NH"], { encoding: "utf8", windowsHide: true }));
+      locked = rows.some((f) => /^logonui/i.test(f[0]) && f[3] === mySession);
+    }
+  } catch {
+    /* sin tasklist: no se puede saber, se sigue como si no */
+  }
+  lockCache = { at: Date.now(), locked };
+  return locked;
+}
+// La ventana de delante es de LogonUI (más lento: solo cuando una captura ha fallado).
+function foregroundIsLogon() {
+  const ps = `Add-Type @'
+using System; using System.Runtime.InteropServices;
+public class F { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid); }
+'@
+$h = [F]::GetForegroundWindow(); $o = 0; [F]::GetWindowThreadProcessId($h, [ref]$o) | Out-Null
+if ($o -ne 0) { (Get-Process -Id $o -ErrorAction SilentlyContinue).ProcessName }`;
+  try {
+    return /^logonui$/i.test(execFileSync("powershell", ["-NoProfile", "-Command", ps], { encoding: "utf8", windowsHide: true }).trim());
+  } catch {
+    return false;
+  }
+}
+// Un único fallo claro y se termina (en vez de decenas de fallos de captura).
+async function abortScreen(reason) {
+  fail("pantalla", reason);
+  await finish();
+}
+// Espera hasta 2 min a que se desbloquee (o a que `ok()` diga que ya pinta). Si no, termina la prueba.
+async function waitScreen(why, ok = async () => !lockedNow()) {
+  const t0 = Date.now();
+  let shown = 0;
+  while (Date.now() - t0 < 120000) {
+    if (await ok()) {
+      if (shown) log(`${why.ok}: sigue la prueba.`);
+      return;
+    }
+    if (!shown || Date.now() - shown >= 30000) {
+      log(`${why.wait}: esperando… (${Math.round((Date.now() - t0) / 1000)} s)`);
+      shown = Date.now();
+    }
+    await sleep(2000);
+  }
+  await abortScreen(why.abort);
+}
+const LOCKED = { wait: "Pantalla bloqueada", ok: "Pantalla desbloqueada", abort: "La pantalla estaba bloqueada; repite la prueba" };
+// Antes de cada captura o clic.
+async function screenReady() {
+  if (lockedNow()) await waitScreen(LOCKED);
+}
+// Captura con la pantalla comprobada. `critical`: si la ventana no pinta (pantalla apagada o bloqueada), espera y
+// reintenta hasta 2 min; si sigue sin pintar, termina con un único fallo. Devuelve si se hizo la captura.
+async function shot(target, path, { critical = false, timeout = 10000 } = {}) {
+  await screenReady();
+  try {
+    await target.screenshot({ path, timeout });
+    return true;
+  } catch {
+    if (!critical) return false;
+  }
+  const locked = lockedNow() || foregroundIsLogon();
+  const why = locked ? LOCKED : { wait: "La ventana no pinta (¿pantalla apagada?)", ok: "La ventana vuelve a pintar", abort: "La pantalla estaba apagada o la ventana no pintaba; repite la prueba" };
+  let painted = false;
+  await waitScreen(why, async () => {
+    if (locked && lockedNow()) return false;
+    painted = await target.screenshot({ path, timeout: 5000 }).then(() => true, () => false);
+    return painted;
+  });
+  return painted;
+}
 
 // ── 1. Preparar una carpeta portable limpia ────────────────────────────────
 const work = mkdtempSync(join(tmpdir(), "adminops-exe-"));
@@ -113,6 +225,7 @@ if (!asAdmin) env.__COMPAT_LAYER = "RunAsInvoker";
 // La prueba no deja el cohete al cerrar ni pone su arranque con Windows en el equipo de quien compila.
 env.ADMINOPS_NO_ROCKET_BEHIND = "1";
 
+keepAwake();
 const started = Date.now();
 let elevatedLaunch = false;
 let pid = await launch();
@@ -179,7 +292,7 @@ try {
 } catch {
   fail("arranque", "no pintó en 15 s");
 }
-await page.screenshot({ path: join(out, "00-arranque.png") });
+if (!(await shot(page, join(out, "00-arranque.png"), { critical: true }))) fail("arranque", "la captura no termina en 10 s (la ventana no pinta)");
 
 // Que no salgan las novedades ni el recorrido encima de todo.
 await page.evaluate((v) => {
@@ -259,11 +372,7 @@ if (!quick) {
         await go(p, section);
         await sleep(section ? 700 : 900);
         const s = await shown();
-        try {
-          await page.screenshot({ path: join(out, `${theme}-${p}${section ? `-${section}` : ""}.png`), timeout: 10000 });
-        } catch {
-          fail(where, "la captura no termina en 10 s (la ventana no pinta)");
-        }
+        if (!(await shot(page, join(out, `${theme}-${p}${section ? `-${section}` : ""}.png`), { critical: true }))) fail(where, "la captura no termina en 10 s (la ventana no pinta)");
         visited++;
         const lum = luminance(s.bg);
         const fresh = errors.slice(before);
@@ -299,11 +408,11 @@ await go("mail");
 let pp = await portalPage();
 if (!pp) {
   fail("portal", "Correo no abrió el portal de prueba en 10 s (ver portal-sin-abrir.png)");
-  await page.screenshot({ path: join(out, "portal-sin-abrir.png"), timeout: 10000 }).catch(() => {});
+  await shot(page, join(out, "portal-sin-abrir.png"));
 }
 else {
   await pp.waitForSelector("#estado", { timeout: 10000 }).catch(() => fail("portal", "el portal no terminó de cargar («Abriendo…» colgado)"));
-  await page.screenshot({ path: join(out, "portal.png") });
+  await shot(page, join(out, "portal.png"));
   // Que el portal no tape nada fuera de Correo lo comprueba el clic de verdad
   // del paso 6: document.visibilityState no sirve, porque al ocultar la vista
   // nativa la página de dentro sigue diciendo «visible».
@@ -342,12 +451,14 @@ const portalNow = await portalPage();
 await portalNow?.evaluate(() => document.addEventListener("mousedown", () => (window.__clicado = true), true)).catch(() => {});
 const clickAt = () => realClick(Math.round(target.x * target.dpr), Math.round(target.y * target.dpr));
 const pressed = () => page.evaluate(() => document.getElementById("prueba-clic")?.dataset.pulsado === "1");
+await screenReady();
 let under = clickAt();
 await sleep(700);
 let clicked = await pressed();
 const portalGot = async () => (await portalNow?.evaluate(() => !!window.__clicado).catch(() => false)) ?? false;
 if (!clicked && !(await portalGot())) {
   // A veces Windows se queda el primer clic para activar la ventana: uno más.
+  await screenReady();
   under = clickAt();
   await sleep(700);
   clicked = await pressed();
@@ -448,7 +559,7 @@ async function rocketBarCheck() {
     };
     if (!(await ensureOpen())) {
       fail("cohete", "la barra no se abre (ver cohete-cerrado.png)");
-      await rk.screenshot({ path: join(out, "cohete-cerrado.png") }).catch(() => {});
+      await shot(rk, join(out, "cohete-cerrado.png"));
       return;
     }
 
@@ -481,7 +592,7 @@ async function rocketBarCheck() {
       const opened = await rk.waitForSelector(".rk-panel", { timeout: 10000 }).then(() => true, () => false);
       if (!opened) {
         fail("cohete", `«${label}» no abrió su panel`);
-        await rk.screenshot({ path: join(out, `cohete-${tool}-sin-panel.png`) }).catch(() => {});
+        await shot(rk, join(out, `cohete-${tool}-sin-panel.png`));
         continue;
       }
       // La ventana crece a su ancho de panel de forma asíncrona: se espera a que quepa (hasta 3 s).
@@ -490,7 +601,7 @@ async function rocketBarCheck() {
         await sleep(250);
         f = await fits();
       }
-      await rk.screenshot({ path: join(out, `cohete-${tool}.png`) }).catch(() => {});
+      await shot(rk, join(out, `cohete-${tool}.png`));
       if (!f?.ok) fail("cohete", `el panel de «${label}» no cabe en la ventana (panel ${f?.box}, ventana ${f?.win})`);
       await rk.keyboard.press("Escape");
       const closed = await rk.waitForSelector(".rk-panel", { state: "detached", timeout: 3000 }).then(() => true, () => false);
@@ -508,6 +619,7 @@ await finish();
 
 // ── 7. Cerrar y comprobar que no queda nada ────────────────────────────────
 async function finish() {
+  stopAwake();
   try {
     await browser?.close();
   } catch {

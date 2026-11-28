@@ -47,6 +47,18 @@ export interface UpdateInfo {
   size: number;
   /** Hay alguna versión publicada en GitHub. */
   published: boolean;
+  /** Es la versión portable: «Al cerrar AdminOps» no está disponible. */
+  portable?: boolean;
+}
+
+/** Si el equipo tiene la vuelta automática a la versión anterior, y si no, por qué (1.5.4). */
+export interface AutoReturn {
+  active: boolean;
+  /** "ok", "missing", "link", "owner" o "unknown". */
+  cause: "ok" | "missing" | "link" | "owner" | "unknown";
+  reason: string;
+  /** El botón «Repararlo» sirve (la causa es el dueño de la carpeta). */
+  canRepair: boolean;
 }
 
 export const appcareApi = {
@@ -60,8 +72,17 @@ export const appcareApi = {
    * Descarga la versión nueva, comprueba su huella SHA-256 y la instala sola: "installer" (el instalador
    * actualiza sin preguntar y vuelve a abrir AdminOps), "portable" (se cambia al cerrarse y se vuelve a
    * abrir) o "portable-manual" (la carpeta no se puede cambiar: se enseña el .zip).
+   * `onClose`: la descarga y la comprobación se hacen ya, pero el instalador se abre al cerrar AdminOps ("later").
    */
-  installUpdate: () => invoke<{ how: "installer" | "portable" | "portable-manual"; verified: "both" | "one" | "none"; sha256: string }>("install_update"),
+  installUpdate: (onClose = false) =>
+    invoke<{ how: "installer" | "portable" | "portable-manual" | "later"; verified: "both" | "one" | "none"; sha256: string }>("install_update", { onClose }),
+  /** La versión que se instalará al cerrar AdminOps (null si no hay ninguna pendiente). */
+  updatePending: () => invoke<string | null>("update_pending"),
+  /** Descarta la actualización pendiente de «Al cerrar AdminOps». */
+  updatePendingCancel: () => invoke<void>("update_pending_cancel"),
+  autoReturn: () => invoke<AutoReturn>("auto_return_status"),
+  /** Pone a los administradores como dueños de la carpeta del instalador (modo técnico). */
+  autoReturnRepair: () => invoke<AutoReturn>("auto_return_repair"),
   openRelease: (url: string) => invoke<void>("open_release_page", { url }),
   /** El Setup de la versión anterior, guardado al actualizar (null si no hay uno que sirva). */
   previous: () => invoke<PreviousVersion | null>("previous_version"),

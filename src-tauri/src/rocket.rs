@@ -594,7 +594,8 @@ pub const SCREENS_EVENT: &str = "rocket://screens";
 /// bloquear WebView2: se hace en otro hilo.
 pub fn apply_mode(app: &tauri::AppHandle, mode: &str) {
     let app2 = app.clone();
-    let desktop = mode == "desktop";
+    // Oculto hasta reiniciar (ver `rocketguard`): sigue en «escritorio» pero no se abre.
+    let desktop = mode == "desktop" && !crate::rocketguard::hidden_now(app);
     std::thread::spawn(move || {
         if desktop {
             if let Err(e) = open(&app2) {
@@ -603,6 +604,7 @@ pub fn apply_mode(app: &tauri::AppHandle, mode: &str) {
         } else {
             close(&app2);
         }
+        crate::rocketguard::announce(&app2);
     });
     let _ = app.emit(MODE_EVENT, mode);
 }
@@ -610,7 +612,7 @@ pub fn apply_mode(app: &tauri::AppHandle, mode: &str) {
 /// Cambió el modo o el tamaño en Ajustes: se cierra y se vuelve a abrir con lo nuevo.
 pub fn reopen(app: &tauri::AppHandle, mode: &str) {
     let app2 = app.clone();
-    let desktop = mode == "desktop";
+    let desktop = mode == "desktop" && !crate::rocketguard::hidden_now(app);
     std::thread::spawn(move || {
         close(&app2);
         if desktop {
@@ -618,17 +620,21 @@ pub fn reopen(app: &tauri::AppHandle, mode: &str) {
                 log::warn!("Cohete: {e}");
             }
         }
+        crate::rocketguard::announce(&app2);
     });
     let _ = app.emit(MODE_EVENT, mode);
 }
 
-/// Cambia el modo desde el propio cohete (su menú) o desde Ajustes, y lo guarda.
+/// Cambia el modo desde el propio cohete (su menú), la barra lateral o la bandeja, y lo guarda. `origin` es de dónde
+/// viene (`menu`, `lateral`, `bandeja`…) y queda apuntado con la hora; pedir «escritorio» quita la ocultación temporal.
 #[tauri::command]
-pub fn rocket_set_mode(app: tauri::AppHandle, mode: String) -> Result<(), String> {
+pub fn rocket_set_mode(app: tauri::AppHandle, mode: String, origin: Option<String>) -> Result<(), String> {
     if !valid_mode(&mode) {
         return Err("Modo del cohete no válido.".into());
     }
+    let prev = crate::workflow::settings(&app).rocket;
     crate::workflow::set_rocket_mode(&app, &mode)?;
+    crate::rocketguard::mode_changed(&app, Some(&prev), &mode, origin.as_deref());
     apply_mode(&app, &mode);
     Ok(())
 }
@@ -645,8 +651,12 @@ pub fn rocket_open_main(app: tauri::AppHandle) -> Result<(), String> {
 
 pub fn open(app: &tauri::AppHandle) -> Result<(), String> {
     if let Some(w) = app.get_webview_window(LABEL) {
-        let _ = w.show();
-        return Ok(());
+        if !crate::rocketguard::dead() {
+            let _ = w.show();
+            return Ok(());
+        }
+        // Su WebView murió: se cierra esa ventana y se crea otra.
+        let _ = w.destroy();
     }
     let zoom = zoom_of(&crate::workflow::settings(app).rocket_size);
     ZOOM_PCT.store((zoom * 100.0) as u32, Ordering::SeqCst);
@@ -670,6 +680,7 @@ pub fn open(app: &tauri::AppHandle) -> Result<(), String> {
         b = b.additional_browser_args(&args);
     }
     let w = b.build().map_err(|e| format!("No se pudo abrir el cohete: {e}"))?;
+    crate::rocketguard::watch_webview(&w);
     WIDE.store(false, Ordering::SeqCst);
     let saved = load_pos(app, &screens_key(&w));
     let (x, y) = match saved.filter(|p| on_screen(&w, p.x, p.y)) {
@@ -1008,6 +1019,27 @@ pub fn rocket_bar(app: tauri::AppHandle, open: bool, width: f64, height: f64) ->
 }
 
 
+/// Con la barra escondida mucho rato, pide a WebView2 que gaste menos memoria (`low`) y, al sacarla, que vuelva a
+/// su nivel normal. WebView2 libera cachés y suelta lo que no usa; si el sistema no lo admite (WebView2 anterior a
+/// la API 19), no pasa nada.
+#[tauri::command]
+pub fn rocket_memory_level(app: tauri::AppHandle, low: bool) {
+    #[cfg(windows)]
+    {
+        let Some(w) = app.get_webview_window(LABEL) else { return };
+        let _ = w.with_webview(move |pw| unsafe {
+            use webview2_com::Microsoft::Web::WebView2::Win32::*;
+            use windows_core::Interface;
+            let Ok(core) = pw.controller().CoreWebView2() else { return };
+            let Ok(core19) = core.cast::<ICoreWebView2_19>() else { return };
+            let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+            let _ = core19.SetMemoryUsageTargetLevel(level);
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = (app, low);
+}
+
 /// Mientras haya una presentación, un juego o un vídeo a pantalla completa, el cohete se esconde.
 static FORCED_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 
@@ -1032,7 +1064,8 @@ fn watch_fullscreen(app: tauri::AppHandle) {
         let mut screens = String::new();
         let mut tick = 0u64;
         loop {
-            std::thread::sleep(Duration::from_secs(2));
+            // Con batería, el triple; con la pantalla apagada o la sesión bloqueada, parado (ver energy.rs).
+            crate::energy::wait(Duration::from_secs(2), true);
             tick += 1;
             let Some(w) = app.get_webview_window(LABEL) else { break };
             // Con varios escritorios virtuales (Win+Tab), la barra va al que se está viendo.

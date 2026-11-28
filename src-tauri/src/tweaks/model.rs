@@ -137,6 +137,13 @@ impl Tweak {
             || self.registry.iter().any(|r| !r.path.to_ascii_uppercase().starts_with("HKCU"))
     }
 
+    /// Cambia algo del usuario (HKCU o los `$User…` de los scripts), no del equipo.
+    pub fn is_user_scoped(&self) -> bool {
+        let user_text = |s: &Option<String>| s.as_deref().is_some_and(|t| t.contains("$User") || t.to_ascii_uppercase().contains("HKCU"));
+        self.registry.iter().any(|r| r.path.to_ascii_uppercase().starts_with("HKCU"))
+            || self.script.as_ref().is_some_and(|s| user_text(&s.detect) || user_text(&s.apply) || user_text(&s.revert))
+    }
+
     pub fn supported_on(&self, build: u32) -> bool {
         build >= self.min_build && self.max_build.is_none_or(|max| build <= max)
     }

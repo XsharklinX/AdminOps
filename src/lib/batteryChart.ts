@@ -4,6 +4,13 @@
 /** Capacidad respecto a la de fábrica, en %. */
 export const healthOf = (p: { full: number; design: number }) => (p.design ? (p.full / p.design) * 100 : 0);
 
+/** La frase de la tarjeta: ≥80 % «Bien», 60–79 % «Gastada», por debajo «Conviene cambiarla». */
+export function verdictOf(health: number): { text: string; tone: "ok" | "warn" | "bad" } {
+  if (health >= 80) return { text: "Bien", tone: "ok" };
+  if (health >= 60) return { text: "Gastada: dura menos que nueva", tone: "warn" };
+  return { text: "Conviene cambiarla", tone: "bad" };
+}
+
 /** Días desde 1970 de «AAAA-MM-DD» (sin zona horaria: solo se comparan entre sí). */
 export function dayNumber(day: string): number {
   const [y, m, d] = day.split("-").map(Number);

@@ -55,8 +55,32 @@ export interface Grow {
   up: boolean;
 }
 
+/** De dónde viene un cambio de modo del cohete (queda apuntado con la hora). */
+export type RocketOrigin = "menu" | "ajustes" | "lateral" | "bandeja" | "vigilante";
+
+/** Último cambio de la barra: cuándo (hora local, «2026-11-28T10:12:00»), desde dónde y qué. */
+export interface RocketChange {
+  at: string;
+  from: RocketOrigin | "otro";
+  what: RocketMode | "hidden" | "reopened";
+}
+
+/** El estado de la barra del cohete (`rocket_status`). */
+export interface RocketStatus {
+  mode: RocketMode;
+  /** La ventanita del escritorio existe y su WebView está vivo. */
+  windowAlive: boolean;
+  /** Oculta hasta reiniciar (el modo guardado sigue en «escritorio»). */
+  hiddenUntilRestart: boolean;
+  /** El vigilante dejó de reabrirla: se cierra sola. */
+  gaveUp: boolean;
+  lastChange: RocketChange | null;
+}
+
 /** Aviso del programa cuando cambia el modo del cohete (desde su menú o desde Ajustes). */
 export const ROCKET_MODE_EVENT = "rocket://mode";
+/** Cambió algo del estado de la barra (ocultación temporal, vigilante, cambio de modo). */
+export const ROCKET_STATUS_EVENT = "rocket://status";
 /** Ctrl+K, Ctrl+Alt+O o el menú del reloj: el cohete que esté a la vista despega. */
 export const ROCKET_LAUNCH_EVENT = "rocket://launch";
 export const ROCKET_DOCK_EVENT = "rocket://dock";
@@ -70,6 +94,8 @@ export const rocketApi = {
   peek: (out: boolean) => invoke<void>("rocket_peek", { out }),
   /** La barra: abierta (con ese tamaño) o escondida en su borde. Devuelve si está en el borde derecho. */
   bar: (open: boolean, width: number, height: number) => invoke<boolean>("rocket_bar", { open, width, height }),
+  /** La barra escondida mucho rato gasta menos memoria (`low`); al sacarla vuelve al nivel normal. */
+  memoryLevel: (low: boolean) => invoke<void>("rocket_memory_level", { low }),
   memory: () => invoke<number>("rocket_memory"),
   deepScan: () => invoke<DeepItem[]>("rocket_deep_scan"),
   deepClean: (ids: string[]) => invoke<number>("rocket_deep_clean", { ids }),
@@ -78,6 +104,11 @@ export const rocketApi = {
   prepareCall: () => invoke<CallStep[]>("rocket_prepare_call"),
   startupEnabled: () => invoke<boolean>("rocket_startup_enabled"),
   setStartup: (enabled: boolean) => invoke<void>("rocket_set_startup", { enabled }),
-  setMode: (mode: RocketMode) => invoke<void>("rocket_set_mode", { mode }),
+  setMode: (mode: RocketMode, origin?: RocketOrigin) => invoke<void>("rocket_set_mode", { mode, origin }),
+  status: () => invoke<RocketStatus>("rocket_status"),
+  /** «Ocultar hasta reiniciar»: cierra la ventanita sin cambiar el modo guardado. */
+  hideUntilRestart: (origin?: RocketOrigin) => invoke<void>("rocket_hide_until_restart", { origin }),
+  /** Saca la barra, como Ctrl+Alt+T. */
+  showBar: () => invoke<void>("rocket_show_bar"),
   openMain: () => invoke<void>("rocket_open_main"),
 };

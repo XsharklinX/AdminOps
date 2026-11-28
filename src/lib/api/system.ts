@@ -125,6 +125,8 @@ export interface JournalEntry {
   reverted: boolean;
   undoable: boolean;
   measure?: Measure | null;
+  /** Cuándo se vio que Windows (o una actualización) había cambiado de vuelta este ajuste aplicado (segundos Unix). */
+  windowsUndid?: number | null;
 }
 
 export interface RestorePoint {
@@ -144,6 +146,8 @@ export const tweaksApi = {
   /** Arreglar un hallazgo del diagnóstico (aplica o ejecuta, según el ajuste). */
   fixFinding: (id: string) => invoke<string>("fix_finding", { id }),
   journal: () => invoke<JournalEntry[]>("get_journal"),
+  /** Vuelve a mirar los ajustes aplicados (como mucho cada 10 min) y marca los que Windows deshizo. `true`: cambió alguna marca. */
+  recheckApplied: () => invoke<boolean>("recheck_applied"),
   /** El diario en PDF (`ids`: solo esas entradas; vacío: todas). Nombre del archivo, o null si se cancela. */
   exportJournalPdf: (ids: number[]) => invoke<string | null>("export_journal_pdf", { ids }),
   index: () => invoke<{ id: string; name: string; description: string; category: string; risk: Risk; note: string | null; eta: string; closes: string | null; reboot: boolean }[]>("tweak_index"),
@@ -194,6 +198,8 @@ export interface TargetUser {
   name: string;
   sid: string;
   redirected: boolean;
+  /** La cuenta con la que corre AdminOps (en modo técnico puede no ser la de la sesión). */
+  ownName: string;
 }
 
 export const systemApi = {

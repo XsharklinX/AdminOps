@@ -1,4 +1,8 @@
+import { listen } from "@tauri-apps/api/event";
 import { WEB_TICKETS } from "../lib/features";
+import { rocketApi, ROCKET_MODE_EVENT, ROCKET_STATUS_EVENT, type RocketStatus } from "../lib/api/rocket";
+import { rocketDot } from "../lib/rocket";
+import { useToast } from "./feedback";
 import { cancelPrefetch, prefetchPage } from "../lib/prefetch";
 import { SlideMark } from "./SlideMark";
 import { useNarrow } from "../lib/useNarrow";
@@ -514,6 +518,30 @@ function BadgeTag({ b }: { b: Badge }) {
  * área. Las secciones de cada pantalla van en la cabecera (1.4); aquí solo se
  * resumen sus avisos y lo nuevo, y se ven las que se hayan fijado.
  */
+const DOT_TONE = { ok: "bg-ok", warn: "bg-warn", bad: "bg-bad", mute: "bg-mute" } as const;
+
+/** El estado de la barra del cohete: al abrir, al llegar un aviso del programa y cada 30 s. */
+function useRocketStatus(): RocketStatus | null {
+  const [status, setStatus] = useState<RocketStatus | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      rocketApi.status().then(
+        (s) => alive && setStatus(s),
+        () => {},
+      );
+    void load();
+    const timer = window.setInterval(() => void load(), 30_000);
+    const offs = [listen(ROCKET_MODE_EVENT, () => void load()), listen(ROCKET_STATUS_EVENT, () => void load())];
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      offs.forEach((o) => void o.then((f) => f()).catch(() => {}));
+    };
+  }, []);
+  return status;
+}
+
 export function Sidebar({
   active,
   onArea,
@@ -540,6 +568,7 @@ export function Sidebar({
   recent?: PageId[];
 }) {
   const prefs = usePrefs();
+  const toast = useToast();
   const sb = prefs.sidebar;
   const resize = useSidebarResize(sb.position);
   const railRef = useRef<HTMLElement>(null);
@@ -646,7 +675,21 @@ export function Sidebar({
     });
   };
 
-  const fixedButton = (label: string, Icon: LucideIcon, on: boolean, onClick: () => void, title?: string) => (
+  const rocketStatus = useRocketStatus();
+  const rocketState = rocketDot(rocketStatus);
+  const onRocket = () => {
+    // Activa en el escritorio: se saca la barra (como Ctrl+Alt+T). Si no: vuelve al escritorio.
+    if (rocketState.active) {
+      rocketApi.showBar().catch((e) => toast("error", String(e)));
+      return;
+    }
+    rocketApi.setMode("desktop", "lateral").then(
+      () => toast("ok", "La barra del cohete vuelve al escritorio"),
+      (e) => toast("error", String(e)),
+    );
+  };
+
+  const fixedButton = (label: string, Icon: LucideIcon, on: boolean, onClick: () => void, title?: string, dot?: "ok" | "warn" | "bad" | "mute") => (
     <button
       onClick={onClick}
       aria-current={on ? "page" : undefined}
@@ -657,6 +700,7 @@ export function Sidebar({
     >
       <Icon size={19} strokeWidth={1.6} />
       <span className="max-w-full text-center break-words">{label}</span>
+      {dot && <span aria-hidden className={`pointer-events-none absolute top-2 right-5 size-2 rounded-full ${DOT_TONE[dot]}`} />}
     </button>
   );
 
@@ -681,6 +725,7 @@ export function Sidebar({
         );
       })}
       <div className="flex-1" />
+      {fixedButton("Barra del cohete", Rocket, false, onRocket, rocketState.title, rocketState.tone)}
       {allowedInMode("tools", prefs.mode) && fixedButton("Herramientas", Wrench, active === "tools", () => onNavigate("tools"), "Herramientas de Windows y atajos de teclado")}
       {onLock && fixedButton("Bloquear", LockIcon, false, onLock, "Bloquear AdminOps (Ctrl+L)")}
       {fixedButton("Ajustes", SettingsIcon, active === "settings", () => onNavigate("settings"), `Ajustes (Ctrl+,) · ${isAdmin ? "Modo técnico" : "Modo usuario"}`)}

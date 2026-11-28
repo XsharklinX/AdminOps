@@ -77,7 +77,7 @@ mod tests {
         check("acceso remoto: Escritorio remoto", &mut f, crate::remote::rdp_server);
         check("acceso remoto: herramientas", &mut f, || Ok::<_, String>(crate::remote::remote_tools()));
         // 1.1.2
-        check("ficha del equipo", &mut f, crate::sheet::machine_sheet);
+        check("ficha del equipo", &mut f, crate::sheet::read_sheet);
         check("este equipo y esta red (notas)", &mut f, || {
             let p = crate::library::place_uncached();
             if p.machine.is_empty() { Err("sin clave de equipo") } else { Ok(p) }

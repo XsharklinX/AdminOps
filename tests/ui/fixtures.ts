@@ -4,6 +4,7 @@
 export const FIXTURES: Record<string, unknown> = {
   app_info: { version: "1.2.9", portable: true, dataDir: "D:\\AdminOps\\datos", reportsDir: "D:\\AdminOps\\informes", startPage: null },
   is_admin: true,
+  rocket_status: { mode: "desktop", windowAlive: true, hiddenUntilRestart: false, gaveUp: false, lastChange: null },
   tech_on_open: { on: false, relaunch: false },
   lock_status: { enabled: false, kind: "", idleMinutes: 0, waitSecs: 0 },
   get_settings: {
@@ -66,6 +67,7 @@ export const FIXTURES: Record<string, unknown> = {
     { id: "updates", host: "api.github.com · github.com", what: "Buscar y descargar versiones nuevas de AdminOps", sends: "Solo la petición.", when: "Al abrir y cuando pulsas «Buscar»", switchable: true, enabled: true, lastUsed: 1_790_000_000 },
     { id: "connectivity", host: "www.msftconnecttest.com", what: "Comprobar si hay Internet", sends: "Una petición de prueba.", when: "Al diagnosticar la red", switchable: false, enabled: true, lastUsed: 0 },
   ],
+  last_crash: null,
   error_log_list: [{ source: "orden", place: "disk_smart", message: "No se pudo leer SMART del disco # (error #)", count: 6, first: 1_790_000_000, last: 1_790_100_000, version: "1.2.9" }],
   startup_timing: { steps: [{ name: "ventana", atMs: 120, ms: 120 }, { name: "interfaz", atMs: 700, ms: 580 }], nowMs: 900 },
   vulnerable_programs: { checked: 120, dbDate: "septiembre de 2025", hits: [{ name: "7-Zip 19.00 (x64)", version: "19.00", fixed: "24.09", cve: "CVE-2025-0411", exploited: true, what: "Un archivo comprimido puede saltarse el aviso.", winget: "7zip.7zip", eol: false }, { name: "Microsoft Office 2013", version: "15.0", fixed: "", cve: "", exploited: false, what: "Ya no tiene soporte.", winget: "", eol: true }] },

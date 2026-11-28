@@ -11,6 +11,8 @@ pub mod preview;
 pub(crate) mod registry;
 mod restore;
 pub mod roundtrip;
+#[cfg(test)]
+mod script_checks;
 pub(crate) mod service;
 pub mod startup;
 
@@ -19,7 +21,7 @@ use journal::{entry, Entry, Op};
 use model::{Kind, Risk, Tweak};
 use serde::Serialize;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::task::Task;
 use tauri::State;
 
@@ -39,6 +41,9 @@ pub fn set_restore_point_policy(policy: &str) {
     };
     RP_POLICY.store(v, std::sync::atomic::Ordering::Relaxed);
 }
+
+/// Cada cuánto, como mucho, se vuelve a mirar si Windows deshizo algún ajuste aplicado (ver `recheck_applied`).
+const RECHECK_EVERY: Duration = Duration::from_secs(10 * 60);
 
 /// Prefijo de error que la UI reconoce para ofrecer "continuar sin punto de restauración".
 const RP_FAILED: &str = "RESTORE_POINT_FAILED::";
@@ -156,6 +161,58 @@ impl TweakState {
             let _ = app.emit("undoable-change", serde_json::json!({ "id": id, "title": title }));
         }
         id
+    }
+
+    /// Vuelve a mirar (detect) los ajustes que AdminOps aplicó y siguen sin deshacer, y marca en el Historial los que
+    /// Windows o una actualización han cambiado de vuelta. Como mucho una vez cada 10 minutos. Devuelve `true` si
+    /// cambió alguna marca. No toca nada del equipo: solo lee y anota en el diario.
+    pub fn recheck_applied(&self) -> bool {
+        static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+        {
+            let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+            if last.is_some_and(|t| t.elapsed() < RECHECK_EVERY) {
+                return false;
+            }
+            *last = Some(Instant::now());
+        }
+        let applied = self.journal.lock().unwrap_or_else(|e| e.into_inner()).applied_tweaks();
+        let me = crate::target_user::get().map(|t| t.sid.clone());
+        // Solo los ajustes (no las tareas puntuales) que este Windows admite; un tope por si el diario es enorme.
+        // Un ajuste de usuario aplicado a otro usuario (o sin saber a cuál) no se compara con el de esta sesión.
+        let todo: Vec<(u64, &Tweak)> = applied
+            .iter()
+            .filter_map(|(id, tweak)| self.find(tweak).ok().filter(|t| t.kind == Kind::Toggle && t.supported_on(self.build)).map(|t| (*id, t)))
+            .filter(|(id, t)| {
+                if !t.is_user_scoped() {
+                    return true;
+                }
+                let who = self.journal.lock().unwrap_or_else(|e| e.into_inner()).user_sid_of(*id);
+                who.is_some() && who == me
+            })
+            .take(80)
+            .collect();
+        // La detección por script lanza PowerShell: de pocos en pocos.
+        let mut seen: Vec<(u64, Status)> = Vec::new();
+        for chunk in todo.chunks(6) {
+            let found: Vec<Status> = std::thread::scope(|s| {
+                let handles: Vec<_> = chunk.iter().map(|(_, t)| s.spawn(|| engine::detect(t))).collect();
+                handles.into_iter().map(|h| h.join().unwrap_or(Status::Unknown)).collect()
+            });
+            seen.extend(chunk.iter().map(|(id, _)| *id).zip(found));
+        }
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        let mut j = self.journal.lock().unwrap_or_else(|e| e.into_inner());
+        let keep: Vec<u64> = applied.iter().map(|(id, _)| *id).collect();
+        let mut changed = j.clear_stale_marks(&keep);
+        for (id, status) in seen {
+            changed |= match status {
+                Status::NotApplied | Status::Partial => j.set_windows_undid(id, Some(now)),
+                Status::Applied => j.set_windows_undid(id, None),
+                // Sin poder decidir (falló la detección) o sin estado: la marca se queda como estaba.
+                _ => false,
+            };
+        }
+        changed
     }
 
     /// Apunta en el diario un cambio hecho fuera del catálogo junto con lo
@@ -501,6 +558,8 @@ fn needs_admin(backups: &[journal::Backup]) -> bool {
         journal::Backup::Languages { .. } => false,
         // Cerrar y abrir OneDrive del usuario no pide administrador, salvo si hay que hacerlo en la sesión de otra cuenta.
         journal::Backup::OneDrivePause { .. } => crate::target_user::hkcu_redirect().is_some(),
+        // Archivos del propio usuario.
+        journal::Backup::FileRename { .. } => false,
         _ => true,
     })
 }
@@ -559,6 +618,13 @@ pub fn run_action(app: tauri::AppHandle, id: String, state: State<'_, TweakState
 #[tauri::command]
 pub fn get_journal(state: State<'_, TweakState>) -> Vec<Entry> {
     state.journal.lock().unwrap_or_else(|e| e.into_inner()).newest_first()
+}
+
+/// Historial y Diagnóstico: vuelve a mirar los ajustes aplicados y marca los que Windows cambió de vuelta.
+/// `true` si cambió alguna marca (la pantalla vuelve a leer el Historial).
+#[tauri::command(async)]
+pub fn recheck_applied(state: State<'_, TweakState>) -> bool {
+    state.recheck_applied()
 }
 
 #[tauri::command(async)]

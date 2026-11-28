@@ -229,33 +229,251 @@ pub fn bar_save_desktop(app: tauri::AppHandle, id: String) -> Result<String, Str
     Ok(name)
 }
 
-/// Ctrl+Alt+T: saca o esconde la barra (también con una presentación a pantalla completa). Ctrl+Alt+Mayús+1…9:
-/// la herramienta de ese puesto. (Ctrl+Alt+número a secas no: en el teclado español es AltGr y quitaría «@», «#» y «|».)
+// ---------- Los atajos de la barra ----------
+
+/// Los atajos que se pueden cambiar: «bar» (sacar o esconder la barra) y «1»…«9» (la herramienta de ese puesto).
+pub const KEY_IDS: [&str; 10] = ["bar", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+
+const MOD_ALT: u32 = 0x1;
+const MOD_CONTROL: u32 = 0x2;
+const MOD_SHIFT: u32 = 0x4;
+const MOD_WIN: u32 = 0x8;
+
+/// Una combinación de teclas: los modificadores de `RegisterHotKey` y la tecla virtual.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Combo {
+    pub mods: u32,
+    pub vk: u32,
+}
+
+impl Combo {
+    /// Cómo se escribe: «Ctrl+Alt+Mayús+7».
+    pub fn text(self) -> String {
+        let mut p: Vec<String> = Vec::new();
+        for (bit, name) in [(MOD_CONTROL, "Ctrl"), (MOD_ALT, "Alt"), (MOD_SHIFT, "Mayús"), (MOD_WIN, "Win")] {
+            if self.mods & bit != 0 {
+                p.push(name.into());
+            }
+        }
+        p.push(match self.vk {
+            0x70..=0x7B => format!("F{}", self.vk - 0x6F),
+            v => char::from_u32(v).map(String::from).unwrap_or_default(),
+        });
+        p.join("+")
+    }
+}
+
+/// El de fábrica: Ctrl+Alt+T para la barra y Ctrl+Alt+Mayús+1…9 para las herramientas.
+pub fn default_combo(id: &str) -> Option<Combo> {
+    match id {
+        "bar" => Some(Combo { mods: MOD_CONTROL | MOD_ALT, vk: u32::from(b'T') }),
+        n => n.parse::<u32>().ok().filter(|n| (1..=9).contains(n)).map(|n| Combo { mods: MOD_CONTROL | MOD_ALT | MOD_SHIFT, vk: u32::from(b'0') + n }),
+    }
+}
+
+/// Lee «Ctrl+Mayús+K» (también «Shift», en cualquier orden y con o sin tilde). No mira si vale: eso es `check_combo`.
+pub fn parse_combo(text: &str) -> Result<Combo, String> {
+    let mut mods = 0;
+    let mut key = None;
+    for raw in text.split('+') {
+        let t = raw.trim();
+        match t.to_lowercase().as_str() {
+            "ctrl" | "control" => mods |= MOD_CONTROL,
+            "alt" => mods |= MOD_ALT,
+            "mayús" | "mayus" | "shift" => mods |= MOD_SHIFT,
+            "win" | "windows" => mods |= MOD_WIN,
+            _ => {
+                let up = t.to_uppercase();
+                let vk = match up.as_bytes() {
+                    [c] if c.is_ascii_uppercase() || c.is_ascii_digit() => Some(u32::from(*c)),
+                    [b'F', ..] => up[1..].parse::<u32>().ok().filter(|n| (1..=12).contains(n)).map(|n| 0x6F + n),
+                    _ => None,
+                };
+                if key.replace(vk.ok_or("Solo valen letras, números y F1 a F12.")?).is_some() {
+                    return Err("Solo una tecla además de Ctrl, Alt, Mayús o Win.".into());
+                }
+            }
+        }
+    }
+    Ok(Combo { mods, vk: key.ok_or("Falta la tecla: pulsa una letra, un número o F1 a F12.")? })
+}
+
+/// ¿Se puede usar como atajo de toda la sesión? Sin Mayús, Ctrl+Alt+letra o número es AltGr en el teclado español
+/// (quitaría «@», «#» o «|»), y una letra con un solo modificador (Ctrl+C…) pisaría a todos los programas.
+pub fn check_combo(c: Combo) -> Result<(), String> {
+    let is_f = (0x70..=0x7B).contains(&c.vk);
+    let n_mods = (c.mods & (MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_WIN)).count_ones();
+    if c.mods & (MOD_CONTROL | MOD_ALT | MOD_WIN) == 0 {
+        return Err("Hace falta Ctrl, Alt o Win además de la tecla.".into());
+    }
+    if !is_f && c.mods & MOD_CONTROL != 0 && c.mods & MOD_ALT != 0 && c.mods & MOD_SHIFT == 0 {
+        return Err("Ctrl+Alt con una letra o un número es la tecla AltGr del teclado español (quita «@», «#» y «|»): añade Mayús.".into());
+    }
+    if !is_f && n_mods < 2 {
+        return Err("Una letra o un número necesita dos teclas de control (por ejemplo Ctrl+Mayús): con una sola pisaría los atajos de los demás programas.".into());
+    }
+    if c.mods == MOD_ALT && c.vk == 0x73 {
+        return Err("Alt+F4 cierra ventanas: elige otra.".into());
+    }
+    Ok(())
+}
+
+/// Los atajos que valen (por ejemplo `{"bar": "Ctrl+Mayús+K"}`): ninguno repetido ni inválido. Los que no están, son de fábrica.
+pub fn check_keys(keys: &std::collections::BTreeMap<String, String>) -> Result<(), String> {
+    let mut used: Vec<(Combo, &str)> = Vec::new();
+    for id in KEY_IDS {
+        let factory = default_combo(id).ok_or("Atajo no válido.")?;
+        let c = match keys.get(id) {
+            Some(t) => {
+                let c = parse_combo(t)?;
+                if c != factory {
+                    check_combo(c).map_err(|e| format!("{}: {e}", c.text()))?;
+                }
+                c
+            }
+            None => factory,
+        };
+        if let Some((_, other)) = used.iter().find(|(u, _)| *u == c) {
+            return Err(format!("{} ya lo tiene {}.", c.text(), if *other == "bar" { "«sacar la barra»".to_string() } else { format!("la herramienta {other}") }));
+        }
+        used.push((c, id));
+    }
+    if let Some(bad) = keys.keys().find(|k| !KEY_IDS.contains(&k.as_str())) {
+        return Err(format!("Atajo desconocido: {bad}."));
+    }
+    Ok(())
+}
+
+/// Los atajos que rigen: los guardados, y los de fábrica donde no hay.
+pub fn effective_keys(keys: &std::collections::BTreeMap<String, String>) -> Vec<(&'static str, Combo)> {
+    KEY_IDS
+        .iter()
+        .filter_map(|id| {
+            let c = keys.get(*id).and_then(|t| parse_combo(t).ok()).or_else(|| default_combo(id))?;
+            Some((*id, c))
+        })
+        .collect()
+}
+
+/// Si Windows aceptó cada atajo (o lo tiene otro programa).
+#[derive(serde::Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct HotkeyStatus {
+    pub id: String,
+    pub combo: String,
+    pub ok: bool,
+}
+
+static HK_STATUS: std::sync::Mutex<Vec<HotkeyStatus>> = std::sync::Mutex::new(Vec::new());
+/// Cuántas veces se pidió registrarlos de nuevo y cuántas se hicieron.
+static HK_REQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static HK_DONE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// El hilo que tiene registrados los atajos (los registra y recibe sus avisos).
+static HK_THREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+#[cfg(windows)]
+const WM_RELOAD: u32 = 0x8000 + 1; // WM_APP + 1
+
+/// Pide registrar otra vez los atajos con lo guardado en Ajustes (al cambiarlos).
+pub fn reload_hotkeys() {
+    #[cfg(windows)]
+    {
+        use std::sync::atomic::Ordering;
+        use windows_sys::Win32::UI::WindowsAndMessaging::PostThreadMessageW;
+        let tid = HK_THREAD.load(Ordering::SeqCst);
+        if tid != 0 {
+            HK_REQ.fetch_add(1, Ordering::SeqCst);
+            // SAFETY: mensaje sin datos para el hilo de los atajos.
+            unsafe { PostThreadMessageW(tid, WM_RELOAD, 0, 0) };
+        }
+    }
+}
+
+/// Mientras Ajustes captura un atajo nuevo, los de la barra se sueltan para que Windows no se coma la combinación.
+static HK_SUSPENDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Suspende (`on`) o reactiva los atajos de la barra. Reactivar los vuelve a registrar con lo guardado.
+#[tauri::command]
+pub fn bar_hotkeys_suspend(on: bool) {
+    use std::sync::atomic::Ordering;
+    if HK_SUSPENDED.swap(on, Ordering::SeqCst) != on {
+        reload_hotkeys();
+    }
+}
+
+/// Cómo quedó cada atajo, para decirlo en Ajustes («Ctrl+Mayús+K ya la usa otro programa»). Espera un momento a que
+/// termine un cambio recién pedido.
+#[tauri::command(async)]
+pub fn bar_hotkey_status() -> Vec<HotkeyStatus> {
+    use std::sync::atomic::Ordering;
+    for _ in 0..60 {
+        if HK_DONE.load(Ordering::SeqCst) >= HK_REQ.load(Ordering::SeqCst) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    HK_STATUS.lock().map(|s| s.clone()).unwrap_or_default()
+}
+
+/// Sacar o esconder la barra (Ctrl+Alt+T de fábrica) y abrir la herramienta de cada puesto (Ctrl+Alt+Mayús+1…9), con
+/// los atajos de Ajustes. (Ctrl+Alt+número a secas no: en el teclado español es AltGr y quitaría «@», «#» y «|».)
 pub fn start_hotkey(app: tauri::AppHandle) {
     #[cfg(windows)]
     std::thread::spawn(move || unsafe {
-        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT};
-        use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
-        // Si lo tiene el proceso «solo el cohete», lo suelta al ver abierta esta AdminOps: se reintenta un rato.
-        let mut ok = false;
-        for _ in 0..15 {
-            if RegisterHotKey(std::ptr::null_mut(), 5, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, u32::from(b'T')) != 0 {
-                ok = true;
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_secs(1));
-        }
-        if !ok {
-            log::warn!("No se pudo registrar Ctrl+Alt+T para la barra: lo usa otro programa.");
-        }
-        // Los números: id 21…29. El que esté cogido por otro programa se salta (y se apunta).
-        for n in 1..=9u32 {
-            if RegisterHotKey(std::ptr::null_mut(), 20 + n as i32, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, u32::from(b'0') + n) == 0 {
-                log::info!("Ctrl+Alt+Mayús+{n} lo usa otro programa: esa herramienta de la barra queda sin atajo.");
-            }
-        }
+        use std::sync::atomic::Ordering;
+        use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageW, PeekMessageW, MSG, PM_NOREMOVE, WM_HOTKEY, WM_USER};
         let mut msg: MSG = std::mem::zeroed();
+        // La cola de mensajes del hilo existe antes de avisar de su número (si no, `PostThreadMessageW` fallaría).
+        PeekMessageW(&mut msg, std::ptr::null_mut(), WM_USER, WM_USER, PM_NOREMOVE);
+        HK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
+        // Quita los que hubiera y registra los de Ajustes. En el arranque, si el de la barra lo tiene el proceso «solo el
+        // cohete», lo suelta al ver abierta esta AdminOps: se reintenta un rato. Los números, el que lo tenga otro programa
+        // queda sin atajo (y se apunta).
+        let register_all = |first: bool| {
+            // Primero se sueltan todos: si dos puestos intercambian atajos, registrar uno a uno chocaría con el viejo del otro.
+            UnregisterHotKey(std::ptr::null_mut(), 5);
+            for n in 21..=29 {
+                UnregisterHotKey(std::ptr::null_mut(), n);
+            }
+            // Con la captura de un atajo en Ajustes abierta no se registra nada (Windows se comería la combinación).
+            if HK_SUSPENDED.load(Ordering::SeqCst) {
+                return;
+            }
+            let wanted = effective_keys(&crate::workflow::settings(&app).rocket_keys);
+            let mut status = Vec::new();
+            for (id, c) in wanted {
+                let hk = if id == "bar" { 5 } else { 20 + id.parse::<i32>().unwrap_or(0) };
+                let tries = if first && id == "bar" { 15 } else { 1 };
+                let mut ok = false;
+                for t in 0..tries {
+                    if RegisterHotKey(std::ptr::null_mut(), hk, c.mods | MOD_NOREPEAT, c.vk) != 0 {
+                        ok = true;
+                        break;
+                    }
+                    if t + 1 < tries {
+                        std::thread::sleep(std::time::Duration::from_secs(1));
+                    }
+                }
+                if !ok {
+                    log::warn!("No se pudo registrar {} para la barra: lo usa otro programa.", c.text());
+                }
+                status.push(HotkeyStatus { id: id.into(), combo: c.text(), ok });
+            }
+            if let Ok(mut s) = HK_STATUS.lock() {
+                *s = status;
+            }
+        };
+        let mut req = HK_REQ.load(Ordering::SeqCst);
+        register_all(true);
+        HK_DONE.store(req, Ordering::SeqCst);
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+            if msg.message == WM_RELOAD {
+                req = HK_REQ.load(Ordering::SeqCst);
+                register_all(false);
+                HK_DONE.store(req, Ordering::SeqCst);
+                continue;
+            }
             if msg.message != WM_HOTKEY || !crate::rocket::force_show(&app) {
                 continue;
             }
@@ -272,6 +490,109 @@ pub fn start_hotkey(app: tauri::AppHandle) {
     });
     #[cfg(not(windows))]
     let _ = app;
+}
+
+// ---------- Documentos en la cola de impresión ----------
+
+/// Un documento de la cola de una impresora.
+#[derive(serde::Serialize, serde::Deserialize, Default, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PrintJob {
+    pub id: u32,
+    pub document: String,
+    pub user: String,
+    /// «en cola», «con error»… (ya en español).
+    pub status: String,
+    /// Es de quien tiene abierto AdminOps: lo puede cancelar sin administrador.
+    pub mine: bool,
+}
+
+#[derive(serde::Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PrintJobs {
+    pub jobs: Vec<PrintJob>,
+    /// AdminOps tiene el administrador: puede cancelar también lo de otros usuarios.
+    pub elevated: bool,
+}
+
+const JOBS_SCRIPT: &str = r#"
+$jobs = @(Get-PrintJob -PrinterName $name -ErrorAction SilentlyContinue | Select-Object -First 30 | ForEach-Object {
+  [pscustomobject]@{ id = [int]$_.Id; document = "$($_.DocumentName)"; user = "$($_.UserName)"; status = "$($_.JobStatus)"; mine = ($_.UserName -eq $env:USERNAME) }
+})
+ConvertTo-Json -InputObject $jobs -Compress
+"#;
+
+/// El estado de un documento, como lo da Windows («Error, Offline»), en español y en claro.
+pub fn job_status_es(raw: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for w in raw.split([',', ' ']).map(str::trim).filter(|w| !w.is_empty()) {
+        let es = match w.to_ascii_lowercase().as_str() {
+            "normal" => "en cola",
+            "paused" => "en pausa",
+            "error" => "con error",
+            "deleting" => "borrándose",
+            "spooling" => "preparándose",
+            "printing" => "imprimiendo",
+            "offline" => "impresora sin conexión",
+            "paperout" => "sin papel",
+            "printed" | "complete" => "impreso",
+            "deleted" => "borrado",
+            "blocked_devq" => "bloqueado",
+            "userintervention" => "necesita atención",
+            "restarted" => "reiniciado",
+            "retained" => "retenido",
+            _ => continue,
+        };
+        if !out.contains(&es) {
+            out.push(es);
+        }
+    }
+    if out.is_empty() {
+        "en cola".into()
+    } else {
+        out.join(", ")
+    }
+}
+
+fn check_printer_name(name: &str) -> Result<(), String> {
+    if name.is_empty() || name.len() > 300 {
+        return Err("Nombre de impresora no válido.".into());
+    }
+    Ok(())
+}
+
+/// Lo que hay en la cola de esa impresora (hasta 30 documentos) y si AdminOps puede cancelar los de otros usuarios.
+#[tauri::command(async)]
+pub fn bar_print_jobs(name: String) -> Result<PrintJobs, String> {
+    check_printer_name(&name)?;
+    let script = format!("{}{JOBS_SCRIPT}", crate::ps::text_var("name", &name));
+    let out = crate::ps::powershell_opts(&script, crate::ps::Opts { timeout: Some(std::time::Duration::from_secs(30)), task: None })?;
+    let t = out.trim();
+    let mut jobs: Vec<PrintJob> = if t.is_empty() || t == "null" { Vec::new() } else { serde_json::from_str(t).map_err(|e| format!("Respuesta inesperada de Windows: {e}"))? };
+    for j in &mut jobs {
+        j.status = job_status_es(&j.status);
+    }
+    Ok(PrintJobs { jobs, elevated: crate::elevation::is_elevated() })
+}
+
+/// Cancela un documento de la cola. Los de otros usuarios necesitan administrador.
+#[tauri::command(async)]
+pub fn bar_cancel_print_job(name: String, id: u32, tweaks: tauri::State<'_, crate::tweaks::TweakState>) -> Result<(), String> {
+    check_printer_name(&name)?;
+    let script = format!("{}$id = {id}\nRemove-PrintJob -PrinterName $name -ID $id -ErrorAction Stop\n'ok'", crate::ps::text_var("name", &name));
+    let result = crate::ps::powershell_opts(&script, crate::ps::Opts { timeout: Some(std::time::Duration::from_secs(30)), task: None })
+        .map(|_| ())
+        .map_err(|e| {
+            let e = crate::ps::clean_error(&e);
+            let l = e.to_lowercase();
+            if l.contains("denied") || l.contains("denegado") || l.contains("0x80070005") || l.contains("permission") || l.contains("permiso") {
+                "Ese documento es de otro usuario: para cancelarlo pide modo técnico.".to_string()
+            } else {
+                e
+            }
+        });
+    tweaks.record(crate::tweaks::journal::Op::Run, &format!("Cancelar un documento de la cola: {name}"), &result);
+    result
 }
 
 /// ¿El usuario de este proceso es administrador del equipo, aunque AdminOps no esté elevada? Se mira su token: con el
@@ -404,6 +725,69 @@ mod tests {
         let wifi = "    Nombre                 : Wi-Fi\n    Estado                 : conectado\n    SSID                   : Oficina-5G\n    Señal                  : 68%\n";
         assert_eq!(super::network_line(wifi), "Wi-Fi «Oficina-5G» · señal 68%");
         assert_eq!(super::network_line(""), "Cable (o sin Wi-Fi)");
+    }
+
+    #[test]
+    fn atajos_se_leen_y_se_escriben() {
+        let c = super::parse_combo("ctrl+shift+k").unwrap();
+        assert_eq!(c.text(), "Ctrl+Mayús+K");
+        assert_eq!(super::parse_combo("Alt + Mayus + F9").unwrap().text(), "Alt+Mayús+F9");
+        assert_eq!(super::default_combo("bar").unwrap().text(), "Ctrl+Alt+T");
+        assert_eq!(super::default_combo("3").unwrap().text(), "Ctrl+Alt+Mayús+3");
+        assert!(super::parse_combo("Ctrl+Alt").is_err());
+        assert!(super::parse_combo("Ctrl+K+L").is_err());
+        assert!(super::parse_combo("Ctrl+Ñ").is_err());
+    }
+
+    #[test]
+    fn nunca_ctrl_alt_con_letra_sin_mayus() {
+        for t in ["Ctrl+Alt+G", "Ctrl+Alt+5", "alt+ctrl+q"] {
+            let e = super::check_combo(super::parse_combo(t).unwrap()).unwrap_err();
+            assert!(e.contains("AltGr"), "{t}: {e}");
+        }
+        assert!(super::check_combo(super::parse_combo("Ctrl+Alt+Mayús+G").unwrap()).is_ok());
+        assert!(super::check_combo(super::parse_combo("Ctrl+Mayús+K").unwrap()).is_ok());
+        assert!(super::check_combo(super::parse_combo("Ctrl+Alt+F5").unwrap()).is_ok());
+        // Una letra con un solo modificador pisaría Ctrl+C…, y Mayús solo escribe texto.
+        assert!(super::check_combo(super::parse_combo("Ctrl+C").unwrap()).is_err());
+        assert!(super::check_combo(super::parse_combo("Mayús+K").unwrap()).is_err());
+        assert!(super::check_combo(super::parse_combo("Alt+F4").unwrap()).is_err());
+    }
+
+    #[test]
+    fn atajos_guardados() {
+        let mut m = std::collections::BTreeMap::new();
+        assert!(super::check_keys(&m).is_ok());
+        // Los de fábrica se pueden dejar escritos aunque Ctrl+Alt+T sea «Ctrl+Alt+letra».
+        m.insert("bar".into(), "Ctrl+Alt+T".into());
+        assert!(super::check_keys(&m).is_ok());
+        m.insert("bar".into(), "Ctrl+Mayús+K".into());
+        assert!(super::check_keys(&m).is_ok());
+        assert_eq!(super::effective_keys(&m)[0].1.text(), "Ctrl+Mayús+K");
+        assert_eq!(super::effective_keys(&m).len(), 10);
+        // Repetido con la herramienta 2 (de fábrica).
+        m.insert("1".into(), "Ctrl+Alt+Mayús+2".into());
+        assert!(super::check_keys(&m).unwrap_err().contains("ya lo tiene"));
+        m.clear();
+        m.insert("bar".into(), "Ctrl+Alt+G".into());
+        assert!(super::check_keys(&m).is_err());
+        m.clear();
+        m.insert("10".into(), "Ctrl+Mayús+K".into());
+        assert!(super::check_keys(&m).is_err());
+    }
+
+    #[test]
+    fn estado_de_un_documento() {
+        assert_eq!(super::job_status_es("Normal"), "en cola");
+        assert_eq!(super::job_status_es("Error, Offline"), "con error, impresora sin conexión");
+        assert_eq!(super::job_status_es("Paused"), "en pausa");
+        assert_eq!(super::job_status_es(""), "en cola");
+    }
+
+    #[test]
+    fn el_script_de_la_cola_es_valido() {
+        let s = format!("{}{}", crate::ps::text_var("name", "HP LaserJet"), super::JOBS_SCRIPT);
+        assert_eq!(crate::ps::parse_errors(&s), "");
     }
 
     #[test]

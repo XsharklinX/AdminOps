@@ -56,7 +56,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ["Win", "R"], what: "Abrir Ejecutar (services.msc, cmd, appwiz.cpl…)", try: true },
       { keys: ["Win", "S"], what: "Buscar en Windows", try: true },
       { keys: ["Win", "X"], what: "Menú de administración: Terminal, Dispositivos, Discos…", tip: "Después, la letra subrayada abre cada opción: Win+X y luego A abre la terminal como administrador.", try: true },
-      { keys: ["Win", "L"], what: "Bloquear el equipo", tip: "Hábito clave al levantarte del ordenador de un cliente." },
+      { keys: ["Win", "L"], what: "Bloquear el equipo", tip: "Hábito clave al levantarte del equipo de un cliente." },
       { keys: ["Win", "V"], what: "Historial del portapapeles (lo último que copiaste)", tip: "La primera vez pide activarlo. Permite fijar textos que pegas a menudo.", try: true },
       { keys: ["Win", "."], what: "Emojis, símbolos y caracteres especiales", try: true },
       { keys: ["Win", "A"], what: "Configuración rápida (Wi-Fi, Bluetooth, volumen, brillo)", try: true, win11: true },

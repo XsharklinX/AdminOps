@@ -103,7 +103,7 @@ fn save(path: &std::path::Path, s: &Session) {
     }
 }
 
-fn alive(pid: u32) -> bool {
+pub(crate) fn alive(pid: u32) -> bool {
     if pid == 0 || pid == std::process::id() {
         return false;
     }
@@ -178,6 +178,7 @@ pub fn safe_start_info() -> StartInfo {
 #[tauri::command]
 pub fn session_page(label: String) {
     let label: String = label.chars().take(60).collect();
+    crate::crashmark::set_page(&label);
     update(|s| s.page = label);
 }
 

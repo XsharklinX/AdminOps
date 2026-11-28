@@ -44,7 +44,48 @@ export interface BarProfile {
   userTools: string[] | null;
 }
 
+/** Si Windows aceptó un atajo de la barra («bar» o «1»…«9»). `ok: false`: lo tiene otro programa. */
+export interface HotkeyStatus {
+  id: string;
+  combo: string;
+  ok: boolean;
+}
+
+/** Un documento de la cola de una impresora. */
+export interface PrintJob {
+  id: number;
+  document: string;
+  user: string;
+  status: string;
+  /** Es de quien tiene abierto AdminOps: se cancela sin administrador. */
+  mine: boolean;
+}
+
+export interface PrintJobs {
+  jobs: PrintJob[];
+  /** AdminOps tiene el administrador: puede cancelar también lo de otros usuarios. */
+  elevated: boolean;
+}
+
+/** El estado de energía común de los vigilantes (energy.rs). */
+export interface Energy {
+  battery: boolean;
+  /** Pantalla apagada o sesión bloqueada. */
+  resting: boolean;
+  /** Por cuánto multiplicar un intervalo (1, o 3 con batería). */
+  factor: number;
+}
+
+export const energyState = () => invoke<Energy>("energy_state");
+
 export const barApi = {
+  /** Cómo quedó cada atajo; espera a que termine un cambio recién guardado. */
+  hotkeyStatus: () => invoke<HotkeyStatus[]>("bar_hotkey_status"),
+  /** Suelta (true) o vuelve a registrar (false) los atajos de la barra mientras Ajustes captura uno nuevo. */
+  hotkeysSuspend: (on: boolean) => invoke<void>("bar_hotkeys_suspend", { on }),
+  /** La cola de esa impresora. */
+  printJobs: (name: string) => invoke<PrintJobs>("bar_print_jobs", { name }),
+  cancelPrintJob: (name: string, id: number) => invoke<void>("bar_cancel_print_job", { name, id }),
   profile: () => invoke<BarProfile>("bar_profile"),
   /** Impresora predeterminada, antivirus (y si está al día) y última actualización de Windows. */
   ticketExtras: () => invoke<{ printer: string; antivirus: string; lastUpdate: string }>("bar_ticket_extras"),

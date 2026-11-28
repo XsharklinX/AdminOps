@@ -495,7 +495,7 @@ fn net_code(code: u32) -> Option<String> {
 /// se le pide al escritorio de Windows que lo ejecute (como al escribirlo en
 /// Inicio → Ejecutar). `Ok(true)`: Windows ya contestó; `Ok(false)`: se lanzó y
 /// hay que comprobar el resultado.
-fn net_use(args: &[&str]) -> Result<bool, String> {
+pub(crate) fn net_use(args: &[&str]) -> Result<bool, String> {
     if !crate::elevation::is_elevated() && crate::target_user::hkcu_redirect().is_none() {
         return crate::ps::exec("net.exe", args).map(|_| true).map_err(|e| net_error(&e));
     }

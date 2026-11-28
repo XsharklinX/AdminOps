@@ -16,6 +16,10 @@ function Replace-Version($path, $pattern, $replacement) {
 Replace-Version 'package.json'            '"version": "\d+\.\d+\.\d+"'  "`"version`": `"$v`""
 Replace-Version 'src-tauri/tauri.conf.json' '"version": "\d+\.\d+\.\d+"' "`"version`": `"$v`""
 Replace-Version 'src-tauri/Cargo.toml'    '(?m)^version = "\d+\.\d+\.\d+"' "version = `"$v`""
+# Las insignias de versión de los README.
+# Sin tildes en el patrón: PowerShell 5.1 lee este script como ANSI.
+Replace-Version 'README.md'    '(badge/versi.n-)\d+\.\d+\.\d+-' "`${1}$v-"
+Replace-Version 'README.en.md' 'badge/version-\d+\.\d+\.\d+-' "badge/version-$v-"
 
 # Cargo.lock se actualiza solo con una comprobación rápida.
 Push-Location (Join-Path $root 'src-tauri')

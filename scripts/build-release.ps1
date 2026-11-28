@@ -15,6 +15,15 @@ $env:RUSTFLAGS = (@($env:RUSTFLAGS) + $remap | Where-Object { $_ }) -join ' '
 
 Push-Location $root
 try {
+  # Pruebas de los scripts del catálogo: ninguno sigue enlaces, todos compilan en PowerShell y los de
+  # carpetas del usuario funcionan sobre un perfil falso (unos segundos). Si fallan, no se compila.
+  Push-Location (Join-Path $root 'src-tauri')
+  try {
+    cargo test --lib -q tweaks::script_checks
+    if ($LASTEXITCODE) { throw "Las pruebas de los scripts del catálogo fallaron ($LASTEXITCODE)" }
+  } finally {
+    Pop-Location
+  }
   npx tauri build
   if ($LASTEXITCODE) { throw "tauri build falló ($LASTEXITCODE)" }
   # Instalador con interfaz propia: lleva dentro el instalador NSIS recién generado.

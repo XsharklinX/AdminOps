@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUILTIN_PREFIX, BUILTIN_SOLUTIONS, duplicateForEditing, isBuiltin, solutionForFinding } from "./solutionsCatalog";
+import { BUILTIN_PREFIX, BUILTIN_SOLUTIONS, duplicateForEditing, isBuiltin, SOLUTION_ACTIONS, solutionForFinding } from "./solutionsCatalog";
 
 describe("soluciones que trae AdminOps", () => {
   it("todas tienen id propio, título, problema, pasos y etiquetas", () => {
@@ -20,6 +20,39 @@ describe("soluciones que trae AdminOps", () => {
     expect(new Set(ids).size).toBe(ids.length);
     const titles = BUILTIN_SOLUTIONS.map((s) => s.title.toLowerCase());
     expect(new Set(titles).size).toBe(titles.length);
+  });
+
+  it("las de Outlook, Teams, OneDrive y Office llevan sus arreglos, y los que cierran programas o cambian archivos preguntan antes", () => {
+    const acts = (id: string) => SOLUTION_ACTIONS[BUILTIN_PREFIX + id] ?? [];
+    const trouble = (id: string, want: string) => acts(id).find((a) => a.kind === "trouble" && a.id === want);
+    for (const [sol, id] of [
+      ["outlook-no-abre", "ol.safe:outlook"],
+      ["outlook-no-abre", "ol.ost"],
+      ["outlook-no-abre", "ol.profiles"],
+      ["teams-en-blanco", "teams.cache"],
+      ["onedrive-no-sincroniza", "od.restart"],
+      ["onedrive-no-sincroniza", "od.reset"],
+      ["word-excel-se-cierra", "ol.safe:word"],
+      ["word-excel-se-cierra", "ol.safe:excel"],
+      ["word-excel-se-cierra", "ol.repair:quick"],
+      ["word-excel-se-cierra", "ol.repair:online"],
+    ] as const)
+      expect(trouble(sol, id), `${sol}: ${id}`).toBeDefined();
+    for (const [sol, id] of [
+      ["outlook-no-abre", "ol.ost"],
+      ["teams-en-blanco", "teams.cache"],
+      ["onedrive-no-sincroniza", "od.reset"],
+      ["word-excel-se-cierra", "ol.repair:quick"],
+      ["word-excel-se-cierra", "ol.repair:online"],
+    ] as const) {
+      const a = trouble(sol, id);
+      expect(a && a.kind === "trouble" && a.confirm, `${id} sin confirmación`).toBeTruthy();
+    }
+    // Cada botón cae en el paso que existe en el texto de la solución.
+    for (const s of BUILTIN_SOLUTIONS.filter((x) => acts(x.id.replace(BUILTIN_PREFIX, "")).some((a) => a.kind === "trouble"))) {
+      const steps = [...s.solution.matchAll(/^(\d+)\./gm)].map((m) => Number(m[1]));
+      for (const a of SOLUTION_ACTIONS[s.id]) expect(steps, `${s.id}: paso ${a.step}`).toContain(a.step);
+    }
   });
 
   it("distingue las de AdminOps de las del técnico", () => {

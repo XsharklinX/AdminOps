@@ -119,7 +119,7 @@ export const GUIDE: GuideChapter[] = [
       {
         id: "journal",
         title: "El diario y «Deshacer»",
-        what: "Cada cambio que AdminOps hace en el equipo se anota en el diario con el valor que había antes. Por eso un ajuste se puede deshacer días después y queda exactamente como estaba.",
+        what: "Cada cambio que AdminOps hace en el equipo se anota en el Historial con el valor que había antes. Por eso un ajuste se puede deshacer días después y queda exactamente como estaba.",
         how: [
           "Estado del equipo → Historial → Diario de cambios.",
           "Busca el cambio (hay buscador y filtros) y pulsa «Deshacer».",
@@ -143,7 +143,7 @@ export const GUIDE: GuideChapter[] = [
         what: "Al lado de muchas acciones, «Ver el comando» enseña lo que AdminOps hace paso a paso como PowerShell, comentado en español, para aprenderlo, copiarlo o guardarlo como .ps1. Y el resultado de una acción dice lo que se midió antes y después («C: 3,1 GB → 24,8 GB libres»).",
         notes: [
           "Si la acción usa funciones de Windows por dentro, lo que se enseña es lo equivalente en PowerShell, y se avisa.",
-          "El antes y el después queda en el diario, en el caso y en el informe. Lo que solo se nota al arrancar (quitar programas del inicio) se mide en el siguiente reinicio y se añade solo.",
+          "El antes y el después queda en el Historial, en el caso y en el informe. Lo que solo se nota al arrancar (quitar programas del inicio) se mide en el siguiente reinicio y se añade solo.",
         ],
       },
       {

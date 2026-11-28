@@ -5,6 +5,7 @@
 // exacto (las filas se marcan con `data-setting`, así se resaltan al llegar).
 import type { LucideIcon } from "lucide-react";
 import { Bell, Building2, DatabaseBackup, Info, LayoutDashboard, Lock, Palette, Power, SlidersHorizontal, Ticket } from "lucide-react";
+import { SETTING_ROWS } from "./rows.generated";
 
 export const SECTIONS = [
   { id: "summary", group: "Uso", label: "Resumen", icon: LayoutDashboard, hint: "Lo importante de un vistazo: bloqueo, copias, versión y dónde están tus datos." },
@@ -110,4 +111,62 @@ export function findSettings(query: string): SettingEntry[] {
     const hay = fold(`${e.title} ${e.keywords ?? ""} ${label.get(e.section) ?? ""}`);
     return words.every((w) => hay.includes(w));
   }).slice(0, 12);
+}
+
+/** Un resultado del buscador de Ajustes: la fila (o tarjeta) con su tarjeta y su pestaña. */
+export interface SettingHit {
+  section: SettingsSection;
+  card: string;
+  title: string;
+  /** Texto de ayuda de la fila, si lo tiene. */
+  sub: string;
+}
+
+export interface SettingGroup {
+  section: SettingsSection;
+  /** Cada tarjeta de esa pestaña con lo que coincide en ella. */
+  cards: { card: string; hits: SettingHit[] }[];
+}
+
+const MAX_HITS = 30;
+
+/**
+ * Filas de todas las pestañas que coinciden con lo escrito (título, texto de ayuda, tarjeta, pestaña y las palabras del
+ * índice a mano), agrupadas por pestaña y tarjeta. Todas las palabras tienen que encajar.
+ */
+export function searchSettings(query: string): SettingGroup[] {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const label = new Map<string, string>(SECTIONS.map((s) => [s.id, s.label]));
+  const ids = new Set<string>(SECTIONS.map((s) => s.id));
+  const hits = new Map<string, SettingHit & { keywords: string }>();
+  for (const [section, card, title, sub] of SETTING_ROWS) {
+    if (ids.has(section)) hits.set(`${section}|${title}`, { section: section as SettingsSection, card, title, sub, keywords: "" });
+  }
+  // El índice a mano añade palabras para encontrar lo que ya está y las filas con título calculado.
+  for (const e of SETTINGS_INDEX) {
+    const k = `${e.section}|${e.title}`;
+    const have = hits.get(k);
+    if (have) have.keywords = e.keywords ?? "";
+    else hits.set(k, { section: e.section, card: "", title: e.title, sub: "", keywords: e.keywords ?? "" });
+  }
+  const found = [...hits.values()]
+    .filter((h) => {
+      const hay = fold(`${h.title} ${h.sub} ${h.card} ${h.keywords} ${label.get(h.section) ?? ""}`);
+      return words.every((w) => hay.includes(w));
+    })
+    .slice(0, MAX_HITS);
+  const groups: SettingGroup[] = [];
+  for (const s of SECTIONS) {
+    const inSection = found.filter((h) => h.section === s.id);
+    if (!inSection.length) continue;
+    const cards: SettingGroup["cards"] = [];
+    for (const h of inSection) {
+      let c = cards.find((x) => x.card === h.card);
+      if (!c) cards.push((c = { card: h.card, hits: [] }));
+      c.hits.push({ section: h.section, card: h.card, title: h.title, sub: h.sub });
+    }
+    groups.push({ section: s.id, cards });
+  }
+  return groups;
 }

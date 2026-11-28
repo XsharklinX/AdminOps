@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { celebrate } from "./Celebrate";
 import { Button, Modal, Notice } from "./ui";
 import { knowledgeApi, troubleshootApi, tweaksApi, type Solution, type Symptom, type TroubleFinding } from "../lib/api";
-import type { SolutionAction } from "../lib/solutionsCatalog";
+import { isDoing, type SolutionAction } from "../lib/solutionsCatalog";
 import { checkFor, parseSteps } from "../lib/steps";
 import { openCase } from "../lib/currentCase";
 
@@ -88,8 +88,8 @@ export function GuidedSolution({ solution, actions, onRun, running, onClose }: {
             <div className="flex flex-wrap gap-1.5">
               {mine.map((a) => (
                 <button key={`${a.kind}-${a.id}`} onClick={() => onRun(a)} disabled={running !== null} className="flex items-center gap-1 rounded-md border border-neon/40 px-2.5 py-1 text-xs text-neon hover:bg-neon/10 disabled:opacity-40">
-                  {running === `${a.kind}-${a.id}` ? <Loader2 size={11} className="animate-spin" /> : a.kind === "fix" ? <Zap size={11} /> : a.kind === "tool" ? <ExternalLink size={11} /> : <ArrowRight size={11} />}
-                  {a.kind === "fix" ? `${a.label} ahora` : a.label}
+                  {running === `${a.kind}-${a.id}` ? <Loader2 size={11} className="animate-spin" /> : isDoing(a) ? <Zap size={11} /> : a.kind === "tool" ? <ExternalLink size={11} /> : <ArrowRight size={11} />}
+                  {isDoing(a) ? `${a.label} ahora` : a.label}
                   {a.kind === "fix" && fixInfo[a.id] && <span className="ml-1 text-[10px] text-mute">· {fixInfo[a.id]}</span>}
                 </button>
               ))}

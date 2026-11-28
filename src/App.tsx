@@ -863,7 +863,7 @@ export default function App() {
   // su scroll y lo que esté haciendo). Se vuelve a cargar con «Recargar» o al cerrar la app.
   const renderPage = (p: PageId) => {
     const category = TWEAK_PAGES[p];
-    if (p === "dashboard") return <Dashboard onNavigate={navigate} />;
+    if (p === "dashboard") return <Dashboard isAdmin={!!isAdmin} onNavigate={navigate} />;
     if (p === "processes") return <Processes isAdmin={!!isAdmin} />;
     if (p === "troubleshoot") return <Troubleshoot isAdmin={!!isAdmin} focus={p === page ? focus : null} onNavigate={(x: PageId) => navigate(x)} />;
     if (p === "tweaks") return <WindowsTweaks isAdmin={!!isAdmin} focus={p === page ? focus : null} />;

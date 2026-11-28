@@ -97,7 +97,7 @@ const DEMO_JOURNAL = (): JournalEntry[] => [
   { id: 9003, timestamp: now() - DAY, op: "restorePoint", tweakId: null, title: "Punto de restauración", ok: true, message: null, reverted: false, undoable: false },
 ];
 
-const DEMO_USER: TargetUser = { name: "usuario.demo", sid: "S-1-5-21-0-0-0-1001", redirected: false };
+const DEMO_USER: TargetUser = { name: "usuario.demo", sid: "S-1-5-21-0-0-0-1001", redirected: false, ownName: "usuario.demo" };
 
 const DEMO_DISPLAYS = (): DisplayList => ({
   monitors: [

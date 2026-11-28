@@ -2,9 +2,11 @@ import { listen } from "@tauri-apps/api/event";
 import { BellOff, FileText, Pin, Plus, Search, StickyNote, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { logQuietly } from "../lib/api/core";
-import { checkCount, CHECK_RE, fmtRemind, notesApi, NOTES_CHANGED_EVENT, remindOptions, toggleCheck, type Note } from "../lib/api/notebook";
+import { dataCryptApi } from "../lib/api/datacrypt";
+import { checkCount, CHECK_RE, fmtReminder, notesApi, NOTES_CHANGED_EVENT, remindOptions, repeatOptions, toggleCheck, type Note } from "../lib/api/notebook";
 import { BUILTIN_TEMPLATES, deleteUserTemplate, loadUserTemplates, saveUserTemplate, type NoteTemplate } from "../lib/noteTemplates";
 import { useConfirm, useToast } from "./feedback";
+import { NoteImage } from "./NoteImage";
 import { Button, EmptyState, Notice } from "./ui";
 
 const fmt = (ms: number) => new Date(ms).toLocaleString("es", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -53,8 +55,11 @@ export function Notebook({ openId = null, onOpened }: { openId?: string | null; 
   const [tplMsg, setTplMsg] = useState<{ tone: "ok" | "warn"; text: string } | null>(null);
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
+  // Con las notas cifradas y sin la clave abierta, la lista sale vacía: se avisa para que no parezca que no hay notas.
+  const [locked, setLocked] = useState(false);
   const load = useCallback(() => {
     notesApi.list().then(setNotes, (e) => toast("error", String(e)));
+    dataCryptApi.status().then((d) => setLocked(d.enabled && !d.unlocked), logQuietly("Notebook.status"));
   }, [toast]);
   useEffect(() => {
     load();
@@ -74,7 +79,7 @@ export function Notebook({ openId = null, onOpened }: { openId?: string | null; 
     const w = q.trim().toLowerCase();
     return (notes ?? []).filter((n) => !w || `${n.title} ${n.text}`.toLowerCase().includes(w));
   }, [notes, q]);
-  const dirty = !!edit && (!orig || edit.title !== orig.title || edit.text !== orig.text || (edit.images ?? []).join("|") !== (orig.images ?? []).join("|") || (edit.remindAt ?? null) !== (orig.remindAt ?? null));
+  const dirty = !!edit && (!orig || edit.title !== orig.title || edit.text !== orig.text || (edit.images ?? []).join("|") !== (orig.images ?? []).join("|") || (edit.remindAt ?? null) !== (orig.remindAt ?? null) || (edit.remindRepeat ?? null) !== (orig.remindRepeat ?? null));
   // Pegar una captura en la nota (Ctrl+V con una imagen en el portapapeles).
   const pasteImage = (e: React.ClipboardEvent) => {
     if (!edit) return;
@@ -146,7 +151,7 @@ export function Notebook({ openId = null, onOpened }: { openId?: string | null; 
     }
     load();
   };
-  const blank: Note = { id: "", title: "", text: "", created: 0, updated: 0, pinned: false, images: [], remindAt: null };
+  const blank: Note = { id: "", title: "", text: "", created: 0, updated: 0, pinned: false, images: [], remindAt: null, remindRepeat: null };
   const fromTemplate = (t: NoteTemplate) => {
     setTplOpen(false);
     void open({ ...blank, title: t.title, text: t.text });
@@ -196,6 +201,11 @@ export function Notebook({ openId = null, onOpened }: { openId?: string | null; 
           )}
         </div>
       </div>
+      {locked && (
+        <Notice tone="warn" className="mb-3" where="Notas">
+          Las notas están cifradas y bloqueadas: desbloquea AdminOps con tu PIN o contraseña (o con la clave de rescate, en Ajustes → Seguridad) para verlas y editarlas. Los avisos siguen sonando.
+        </Notice>
+      )}
       {edit && (
         <div className="mb-4 rounded-xl border border-neon/40 bg-panel p-3">
           <input value={edit.title} onChange={(e) => setEditState({ ...edit, title: e.target.value })} placeholder="Título (opcional)" className="mb-2 w-full rounded-md border border-line bg-void/60 px-3 py-2 text-sm font-medium text-ink outline-none focus:border-neon/50" />
@@ -204,7 +214,7 @@ export function Notebook({ openId = null, onOpened }: { openId?: string | null; 
             <div className="mt-2 flex flex-wrap gap-2">
               {(edit.images ?? []).map((src, i) => (
                 <div key={i} className="group/img relative">
-                  <img src={src} alt={`Imagen ${i + 1} de la nota`} className="h-20 w-auto max-w-40 rounded-md border border-line object-cover" />
+                  <NoteImage src={src} alt={`Imagen ${i + 1} de la nota`} className="h-20 w-auto max-w-40 rounded-md border border-line object-cover" />
                   <button
                     type="button"
                     aria-label={`Quitar la imagen ${i + 1}`}
@@ -226,10 +236,16 @@ export function Notebook({ openId = null, onOpened }: { openId?: string | null; 
             ))}
             {edit.remindAt ? (
               <>
-                <span className="text-warn">⏰ {fmtRemind(edit.remindAt)}</span>
-                <Button size="sm" kind="ghost" onClick={() => setEditState({ ...edit, remindAt: null })}>
+                <span className="text-warn">⏰ {fmtReminder(edit.remindAt, edit.remindRepeat)}</span>
+                <Button size="sm" kind="ghost" onClick={() => setEditState({ ...edit, remindAt: null, remindRepeat: null })}>
                   <BellOff size={12} /> Quitar aviso
                 </Button>
+                <span className="ml-2">Repetir:</span>
+                {repeatOptions(edit.remindAt).map((o) => (
+                  <Button key={o.label} size="sm" kind={(edit.remindRepeat ?? null) === o.value ? "primary" : "secondary"} onClick={() => setEditState({ ...edit, remindRepeat: o.value })}>
+                    {o.label}
+                  </Button>
+                ))}
               </>
             ) : null}
           </div>
@@ -278,7 +294,7 @@ export function Notebook({ openId = null, onOpened }: { openId?: string | null; 
                   <Pin size={13} />
                 </button>
               </div>
-              {(n.images ?? []).length > 0 && <img src={n.images[0]} alt="" className="mt-2 h-24 w-full rounded-md border border-line object-cover" />}
+              {(n.images ?? []).length > 0 && <NoteImage src={n.images[0]} className="mt-2 h-24 w-full rounded-md border border-line object-cover" />}
               <NoteBody text={n.title ? n.text : n.text.split("\n").slice(1).join("\n")} onToggle={(line) => {
                   const next = { ...n, text: toggleCheck(n.text, n.title ? line : line + 1) };
                   // Al momento en la lista: la siguiente casilla parte de esta, sin esperar al guardado.
@@ -289,7 +305,7 @@ export function Notebook({ openId = null, onOpened }: { openId?: string | null; 
                 const c = checkCount(n.text);
                 return c.total > 0 ? <span className={`mt-1 text-[11px] ${c.done === c.total ? "text-ok" : "text-mute"}`}>{c.done} de {c.total} hechas</span> : null;
               })()}
-              {n.remindAt ? <span className="mt-1 text-[11px] text-warn">⏰ {fmtRemind(n.remindAt)}</span> : null}
+              {n.remindAt ? <span className="mt-1 text-[11px] text-warn">⏰ {fmtReminder(n.remindAt, n.remindRepeat)}</span> : null}
               <span className="mt-auto pt-2 text-[11px] text-mute">{fmt(n.updated)}</span>
             </article>
           ))}

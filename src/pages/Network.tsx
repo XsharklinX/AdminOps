@@ -3,6 +3,8 @@ import { useCallback, useState } from "react";
 import { useToast } from "../components/feedback";
 import { SpeedTest } from "../components/SpeedTest";
 import { NetRepairCard } from "../components/NetRepairCard";
+import { ShareCheckCard } from "../components/ShareCheckCard";
+import { TimeCheckCard } from "../components/TimeCheckCard";
 import { WifiControl } from "../components/WifiControl";
 import { WifiProfiles } from "../components/WifiProfiles";
 import { Card } from "../components/ui";
@@ -168,6 +170,8 @@ export function Network({ isAdmin }: { isAdmin: boolean }) {
       </Card>
 
       <NetRepairCard isAdmin={isAdmin} />
+      <TimeCheckCard isAdmin={isAdmin} />
+      <ShareCheckCard isAdmin={isAdmin} />
       <WifiControl isAdmin={isAdmin} />
       <WifiProfiles isAdmin={isAdmin} />
     </div>

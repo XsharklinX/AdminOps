@@ -8,10 +8,38 @@ export interface Note {
   created: number;
   updated: number;
   pinned: boolean;
-  /** Imágenes pegadas (capturas), como data: URL. */
+  /**
+   * Imágenes pegadas (capturas). Las guardadas son referencias `img:<hash>.<ext>` (se piden con `notesApi.image`);
+   * una recién pegada es un data: URL hasta que se guarda la nota.
+   */
   images: string[];
   /** Hora (ms desde 1970) a la que AdminOps avisa de la nota; vacía si no hay aviso. */
   remindAt?: number | null;
+  /** Si el aviso se repite; vacío o nulo, suena una sola vez. */
+  remindRepeat?: RemindRepeat | null;
+}
+
+export type RemindRepeat = "daily" | "weekly" | "monthly";
+
+/** Las repeticiones que se ofrecen para un aviso a la hora `at`: «Cada lunes» según el día de la semana del aviso. */
+export function repeatOptions(at: number): { label: string; value: RemindRepeat | null }[] {
+  const weekday = new Date(at).toLocaleDateString("es", { weekday: "long" });
+  return [
+    { label: "Una vez", value: null },
+    { label: "Cada día", value: "daily" },
+    { label: `Cada ${weekday}`, value: "weekly" },
+    { label: "Cada mes", value: "monthly" },
+  ];
+}
+
+/** «cada día 9:00», «cada lunes 9:00» o «el día 15 de cada mes 9:00»; sin repetición, «hoy 15:00», «mañana 09:00»… */
+export function fmtReminder(ms: number, repeat?: RemindRepeat | null, now: Date = new Date()): string {
+  if (!repeat) return fmtRemind(ms, now);
+  const d = new Date(ms);
+  const hm = d.toLocaleTimeString("es", { hour: "numeric", minute: "2-digit" });
+  if (repeat === "daily") return `cada día ${hm}`;
+  if (repeat === "weekly") return `cada ${d.toLocaleDateString("es", { weekday: "long" })} ${hm}`;
+  return `el día ${d.getDate()} de cada mes ${hm}`;
 }
 
 const atHour = (d: Date, h: number) => {
@@ -77,4 +105,6 @@ export const notesApi = {
   index: () => invoke<Note[]>("notes_index"),
   save: (note: Note) => invoke<Note>("notes_save", { note }),
   remove: (id: string) => invoke<void>("notes_delete", { id }),
+  /** La imagen de una referencia `img:…`, como data: URL. */
+  image: (ref: string) => invoke<string>("notes_image", { name: ref }),
 };

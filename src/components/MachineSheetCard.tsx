@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useToast } from "./feedback";
 import { Button, Card, Notice } from "./ui";
 import { logQuietly, officeApi, sheetApi, workApi, type Client, type MachineSheet } from "../lib/api";
+import { updatedText, useMachineSheet } from "../lib/useMachineSheet";
 import { useLiveEffect } from "../lib/useLiveEffect";
 
 const yesNo = (v: boolean | null) => (v == null ? "Desconocido (requiere administrador)" : v ? "Sí" : "No");
@@ -17,10 +18,10 @@ export function rows(s: MachineSheet): [string, string][] {
     ["Número de serie", s.serial],
     ["Tipo", s.chassis],
     ["Procesador", `${s.cpu}${s.cores ? ` (${s.cores} núcleos)` : ""}`],
-    ["Memoria RAM", `${s.ramGb} GB`],
+    ["Memoria RAM", s.ramGb ? `${s.ramGb} GB` : ""],
     ["Discos", s.disks],
     ["Gráfica", s.gpu],
-    ["Windows", `${s.os} ${s.osVersion}`],
+    ["Windows", `${s.os} ${s.osVersion}`.trim()],
     ["Instalado el", s.installed],
     ["Licencia de Windows", s.license],
     ["BIOS", s.bios],
@@ -33,30 +34,20 @@ export function rows(s: MachineSheet): [string, string][] {
 
 /** Ficha del equipo para el inventario de la empresa: copiar, Excel, garantía, cliente. */
 export function MachineSheetCard({ autoLoad = false }: { autoLoad?: boolean }) {
-  const [sheet, setSheet] = useState<MachineSheet | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { sheet, at, busy, error, refresh: load } = useMachineSheet(autoLoad);
   const [clients, setClients] = useState<Client[]>([]);
   const [clientId, setClientId] = useState("");
   const toast = useToast();
 
-  const load = async () => {
-    setBusy(true);
-    try {
-      setSheet(await sheetApi.get());
-    } catch (e) {
-      toast("error", String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
+  useEffect(() => {
+    if (error) toast("error", error);
+  }, [error, toast]);
 
   useLiveEffect(
     (vigente) => {
-      if (autoLoad) void load();
       workApi.clients().then((c) => vigente() && setClients(c)).catch(logQuietly("MachineSheetCard"));
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `load` se redefine en cada render: incluirlo repetiría la consulta sin parar
-    [autoLoad],
+    [],
   );
 
   const copyText = () => {
@@ -93,16 +84,19 @@ export function MachineSheetCard({ autoLoad = false }: { autoLoad?: boolean }) {
       className="col-span-12"
       right={
         sheet && (
-          <button onClick={load} disabled={busy} className="flex items-center gap-1 text-[11px] text-mute hover:text-ink">
-            <RefreshCw size={11} className={busy ? "animate-spin" : ""} /> Volver a leer
-          </button>
+          <span className="flex items-center gap-3">
+            {at && <span className="text-[11px] text-mute">{updatedText(at)}</span>}
+            <button onClick={() => void load()} disabled={busy} className="flex items-center gap-1 text-[11px] text-mute hover:text-ink">
+              <RefreshCw size={11} className={busy ? "animate-spin" : ""} /> Volver a leer
+            </button>
+          </span>
         )
       }
     >
       {!sheet ? (
         <div className="flex items-center gap-3">
           <p className="flex-1 text-sm text-dim">Modelo, número de serie, hardware, licencia, red y usuario, listo para pegar en el inventario de la empresa.</p>
-          <Button onClick={load} disabled={busy}>
+          <Button onClick={() => void load()} disabled={busy}>
             {busy ? <Loader2 size={13} className="animate-spin" /> : <IdCard size={13} />} Generar ficha
           </Button>
         </div>
@@ -158,16 +152,8 @@ export function MachineSheetCard({ autoLoad = false }: { autoLoad?: boolean }) {
  * para rellenar el formulario del inventario web de la empresa.
  */
 export function SheetPanel({ onClose }: { onClose: () => void }) {
-  const [sheet, setSheet] = useState<MachineSheet | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { sheet, at, busy, error } = useMachineSheet(true);
   const [copied, setCopied] = useState<string | null>(null);
-
-  useEffect(() => {
-    sheetApi
-      .get()
-      .then(setSheet)
-      .catch((e) => setError(String(e)));
-  }, []);
 
   const copy = (k: string, v: string) =>
     navigator.clipboard.writeText(v).then(() => {
@@ -185,9 +171,12 @@ export function SheetPanel({ onClose }: { onClose: () => void }) {
           Cerrar
         </button>
       </div>
-      <p className="px-3 pt-2 text-[11px] text-mute">Clic en un dato para copiarlo y pégalo en el formulario.</p>
+      <p className="px-3 pt-2 text-[11px] text-mute">
+        Clic en un dato para copiarlo y pégalo en el formulario.
+        {sheet && at && <span className="block">{busy ? "Actualizando… " : ""}{updatedText(at)}</span>}
+      </p>
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
-        {error ? (
+        {error && !sheet ? (
           <Notice tone="error" where="Ficha del equipo" className="m-2">{error}</Notice>
         ) : !sheet ? (
           <p className="flex items-center gap-2 p-2 text-xs text-mute">

@@ -33,6 +33,8 @@ export function errorExit(text: string, ex: Explained): { label: string; run: ()
   if (ex.fix === "update") return { label: "Abrir Windows Update", run: () => goToPage("apps", "winupdate") };
   if (ex.fix === "printer") return { label: "Abrir Impresoras", run: () => goToPage("printers", "printers") };
   if (ex.fix === "winget") return { label: "Abrir Instalar", run: () => goToPage("apps", "install") };
+  if (ex.fix === "share") return { label: "Comprobar la carpeta compartida", run: () => goToPage("network", "speed") };
+  if (ex.fix === "time") return { label: "Comprobar la hora del equipo", run: () => goToPage("network", "speed") };
   return null;
 }
 

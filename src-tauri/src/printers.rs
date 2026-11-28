@@ -223,19 +223,41 @@ pub fn print_test_page(name: String, tweaks: State<'_, TweakState>) -> Result<()
     .map(|_| ())
 }
 
+/// «Permitir que Windows administre mi impresora predeterminada»: con `LegacyDefaultPrinterMode = 1` la
+/// predeterminada es la que se elige y no cambia sola (Windows 10 y 11 la cambian a la última usada).
+const DEFAULT_MODE_KEY: &str = r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\Windows";
+const DEFAULT_MODE_VALUE: &str = "LegacyDefaultPrinterMode";
+
+/// ¿La predeterminada está fija? (para el usuario con la sesión abierta: ver `target_user`)
+fn default_pinned_now() -> bool {
+    crate::tweaks::registry::read_u32(DEFAULT_MODE_KEY, DEFAULT_MODE_VALUE) == Some(1)
+}
+
+#[tauri::command]
+pub fn printer_default_pinned() -> bool {
+    default_pinned_now()
+}
+
 #[tauri::command(async)]
 pub fn set_default_printer(name: String, tweaks: State<'_, TweakState>) -> Result<(), String> {
-    // Windows 10/11 cambia solo la predeterminada si "Permitir que Windows administre" está activo.
     on_printer(
         &name,
-        "Set-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows' -Name LegacyDefaultPrinterMode -Value 1 -Type DWord\n\
-         $r = Invoke-CimMethod -InputObject $p -MethodName SetDefaultPrinter\n\
+        "$r = Invoke-CimMethod -InputObject $p -MethodName SetDefaultPrinter
          if ($r.ReturnValue -ne 0) { throw \"Windows no pudo cambiar la predeterminada (código $($r.ReturnValue)).\" }",
         "Impresora predeterminada",
         false,
         &tweaks,
-    )
-    .map(|_| ())
+    )?;
+    // Windows 10/11 la cambia solo si «Permitir que Windows administre…» está activo: se apaga para el usuario de la
+    // sesión (no para la cuenta que elevó AdminOps). El ajuste «Que la impresora predeterminada no cambie sola» lo
+    // enseña y lo deshace.
+    if !default_pinned_now() {
+        use crate::tweaks::model::{RegData, RegKind};
+        if let Err(e) = crate::tweaks::registry::write(DEFAULT_MODE_KEY, DEFAULT_MODE_VALUE, RegKind::Dword, &RegData::Int(1)) {
+            log::warn!("Impresora predeterminada: no se pudo fijar {DEFAULT_MODE_VALUE}: {e}");
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command(async)]

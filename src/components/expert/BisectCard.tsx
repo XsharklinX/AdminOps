@@ -119,7 +119,7 @@ export function BisectCard({ entries, onChanged }: { entries: JournalEntry[] | n
     try {
       await diagnoseApi.bisectNote(title, items.length, next.asked);
     } catch (e) {
-      toast("error", `No se pudo apuntar en el diario: ${e}`);
+      toast("error", `No se pudo apuntar en el Historial: ${e}`);
     }
     onChanged();
   };
@@ -200,7 +200,7 @@ export function BisectCard({ entries, onChanged }: { entries: JournalEntry[] | n
                 <Search size={12} /> Buscar el culpable
               </button>
               <span className="text-[11px] text-mute">
-                {list.length < 2 ? "Con un solo cambio no hace falta buscar: pruébalo con «Deshacer» en el diario." : `${list.length} cambios · como mucho ${maxQuestions(list.length)} preguntas`}
+                {list.length < 2 ? "Con un solo cambio no hace falta buscar: pruébalo con «Deshacer» en el Historial." : `${list.length} cambios · como mucho ${maxQuestions(list.length)} preguntas`}
               </span>
             </div>
           )}
@@ -234,7 +234,7 @@ export function BisectCard({ entries, onChanged }: { entries: JournalEntry[] | n
           {phase === "done" && found !== null && (
             <div className="mt-3 rounded-lg border border-line-2 bg-panel-2 px-4 py-3">
               <p className="text-sm text-ink">
-                Era «{items[found].title}». Queda deshecho; los otros {items.length - 1} siguen aplicados. Queda apuntado en el diario y en el caso.
+                Era «{items[found].title}». Queda deshecho; los otros {items.length - 1} siguen aplicados. Queda apuntado en el Historial y en el caso.
               </p>
               <p className="mt-1 text-[11px] text-mute">Comprueba una vez más que sigue funcionando con los demás aplicados. Si vuelve a fallar, puede que haya más de un culpable.</p>
               <button onClick={done} className={`${smallBtn} mt-2`}>

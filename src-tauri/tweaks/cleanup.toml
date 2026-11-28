@@ -26,11 +26,30 @@ kind = "action"
 
 [tweak.script]
 run = '''
+# Corre como administrador sobre una carpeta del usuario, que puede meter enlaces (junctions) en ella: se borra sin
+# seguir enlaces (a un enlace se le quita el enlace, nunca lo que hay detrás) y se cuenta lo borrado de verdad.
+function Remove-Tree($dir, $keep) {
+  $n = 0.0
+  foreach ($c in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
+    if ($keep -and $c.Name -eq $keep) { continue }
+    if ($c.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+      try { if ($c.PSIsContainer) { [IO.Directory]::Delete($c.FullName) } else { [IO.File]::Delete($c.FullName) } } catch {}
+    } elseif ($c.PSIsContainer) {
+      $n += Remove-Tree $c.FullName
+      try { [IO.Directory]::Delete($c.FullName) } catch {}
+    } else {
+      $len = $c.Length
+      Remove-Item -LiteralPath $c.FullName -Force -ErrorAction SilentlyContinue
+      if (-not (Test-Path -LiteralPath $c.FullName)) { $n += $len }
+    }
+  }
+  $n
+}
 $p = $UserTemp
-$size = { (Get-ChildItem $p -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum }
-$before = & $size
-Get-ChildItem $p -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-$freed = [math]::Max(0, $before - (& $size))
+if ((Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+  'La carpeta temporal es un enlace: no se ha tocado.'; return
+}
+$freed = Remove-Tree $p
 'Liberados {0:N1} MB' -f ($freed / 1MB)
 '''
 
@@ -46,11 +65,25 @@ admin = true
 
 [tweak.script]
 run = '''
-$p = Join-Path $env:SystemRoot 'Temp'
-$size = { (Get-ChildItem $p -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum }
-$before = & $size
-Get-ChildItem $p -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-$freed = [math]::Max(0, $before - (& $size))
+# C:\Windows\Temp lo pueden escribir los usuarios normales (pueden dejar enlaces): se borra sin seguirlos.
+function Remove-Tree($dir, $keep) {
+  $n = 0.0
+  foreach ($c in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
+    if ($keep -and $c.Name -eq $keep) { continue }
+    if ($c.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+      try { if ($c.PSIsContainer) { [IO.Directory]::Delete($c.FullName) } else { [IO.File]::Delete($c.FullName) } } catch {}
+    } elseif ($c.PSIsContainer) {
+      $n += Remove-Tree $c.FullName
+      try { [IO.Directory]::Delete($c.FullName) } catch {}
+    } else {
+      $len = $c.Length
+      Remove-Item -LiteralPath $c.FullName -Force -ErrorAction SilentlyContinue
+      if (-not (Test-Path -LiteralPath $c.FullName)) { $n += $len }
+    }
+  }
+  $n
+}
+$freed = Remove-Tree (Join-Path $env:SystemRoot 'Temp')
 'Liberados {0:N1} MB' -f ($freed / 1MB)
 '''
 
@@ -67,14 +100,29 @@ note = "No se puede deshacer."
 [tweak.script]
 run = '''
 # Papelera del usuario destino en cada unidad ($Recycle.Bin\<SID>), no la de la cuenta elevada.
+# Corre como administrador y el usuario puede dejar enlaces en su papelera: se borra sin seguirlos.
+function Remove-Tree($dir, $keep) {
+  $n = 0.0
+  foreach ($c in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
+    if ($keep -and $c.Name -eq $keep) { continue }
+    if ($c.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+      try { if ($c.PSIsContainer) { [IO.Directory]::Delete($c.FullName) } else { [IO.File]::Delete($c.FullName) } } catch {}
+    } elseif ($c.PSIsContainer) {
+      $n += Remove-Tree $c.FullName
+      try { [IO.Directory]::Delete($c.FullName) } catch {}
+    } else {
+      $len = $c.Length
+      Remove-Item -LiteralPath $c.FullName -Force -ErrorAction SilentlyContinue
+      if (-not (Test-Path -LiteralPath $c.FullName)) { $n += $len }
+    }
+  }
+  $n
+}
 $freed = 0
 foreach ($d in Get-PSDrive -PSProvider FileSystem) {
   $bin = Join-Path $d.Root ('$Recycle.Bin\' + $UserSid)
-  if ($UserSid -and (Test-Path -LiteralPath $bin)) {
-    $freed += (Get-ChildItem -LiteralPath $bin -Recurse -Force -File -ErrorAction SilentlyContinue |
-      Where-Object Name -ne 'desktop.ini' | Measure-Object Length -Sum).Sum
-    Get-ChildItem -LiteralPath $bin -Force -ErrorAction SilentlyContinue | Where-Object Name -ne 'desktop.ini' |
-      Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+  if ($UserSid -and (Test-Path -LiteralPath $bin) -and -not ((Get-Item -LiteralPath $bin -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    $freed += Remove-Tree $bin 'desktop.ini'
   }
 }
 'Papelera vaciada ({0:N1} MB)' -f ($freed / 1MB)
@@ -171,6 +219,7 @@ $d = Join-Path $env:SystemRoot 'SoftwareDistribution\Download'
 $size = { (Get-ChildItem $d -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum }
 $before = & $size
 Stop-Service wuauserv, bits -Force -ErrorAction SilentlyContinue
+# enlaces: SoftwareDistribution\Download solo lo escriben administradores y SYSTEM; un usuario normal no puede dejar enlaces ahí.
 Get-ChildItem $d -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 Start-Service bits -ErrorAction SilentlyContinue
 $freed = [math]::Max(0, $before - (& $size))
@@ -197,17 +246,38 @@ $chromium = @(
   @{ n = 'Opera'; p = 'opera'; root = Join-Path $UserLocalAppData 'Opera Software' }
 )
 $freed = 0; $done = @(); $skipped = @()
+# Corre como administrador sobre carpetas del usuario, que puede meter enlaces (junctions) en ellas: se borra sin
+# seguir enlaces (a un enlace se le quita el enlace, nunca lo que hay detrás) y se cuenta lo borrado de verdad.
+function Remove-Tree($dir) {
+  $n = 0.0
+  foreach ($c in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
+    if ($c.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+      try { if ($c.PSIsContainer) { [IO.Directory]::Delete($c.FullName) } else { [IO.File]::Delete($c.FullName) } } catch {}
+    } elseif ($c.PSIsContainer) {
+      $n += Remove-Tree $c.FullName
+      try { [IO.Directory]::Delete($c.FullName) } catch {}
+    } else {
+      $len = $c.Length
+      Remove-Item -LiteralPath $c.FullName -Force -ErrorAction SilentlyContinue
+      if (-not (Test-Path -LiteralPath $c.FullName)) { $n += $len }
+    }
+  }
+  $n
+}
 function Clear-Dir($d) {
-  if (-not (Test-Path -LiteralPath $d)) { return 0 }
-  $size = (Get-ChildItem -LiteralPath $d -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
-  Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue
+  $item = Get-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue
+  if (-not $item) { return 0 }
+  if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { try { [IO.Directory]::Delete($d) } catch {}; return 0 }
+  $size = Remove-Tree $d
+  try { [IO.Directory]::Delete($d) } catch {}
   [double]$size
 }
 foreach ($b in $chromium) {
   if (-not (Test-Path -LiteralPath $b.root)) { continue }
   if (Get-Process $b.p -ErrorAction SilentlyContinue) { $skipped += $b.n; continue }
   $profiles = @(Get-ChildItem -LiteralPath $b.root -Directory -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -eq 'Default' -or $_.Name -like 'Profile *' -or $_.Name -like 'Opera*' })
+    Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+      ($_.Name -eq 'Default' -or $_.Name -like 'Profile *' -or $_.Name -like 'Opera*') })
   foreach ($pr in $profiles) { foreach ($s in $sub) { $freed += Clear-Dir (Join-Path $pr.FullName $s) } }
   $done += $b.n
 }
@@ -215,7 +285,7 @@ $ff = Join-Path $UserLocalAppData 'Mozilla\Firefox\Profiles'
 if (Test-Path -LiteralPath $ff) {
   if (Get-Process firefox -ErrorAction SilentlyContinue) { $skipped += 'Firefox' }
   else {
-    Get-ChildItem -LiteralPath $ff -Directory -ErrorAction SilentlyContinue | ForEach-Object { $freed += Clear-Dir (Join-Path $_.FullName 'cache2') }
+    Get-ChildItem -LiteralPath $ff -Directory -ErrorAction SilentlyContinue | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | ForEach-Object { $freed += Clear-Dir (Join-Path $_.FullName 'cache2') }
     $done += 'Firefox'
   }
 }
@@ -224,4 +294,83 @@ $msg = 'Liberados {0:N1} MB' -f ($freed / 1MB)
 if ($done) { $msg += " ($($done -join ', '))" }
 if ($skipped) { $msg += ". Abiertos, no se tocaron: $($skipped -join ', ')" }
 $msg
+'''
+
+[[tweak]]
+id = "cleanup.teams-cache"
+name = "Limpiar la caché de Teams"
+description = "Vacía la caché de Teams (el nuevo y el clásico) del usuario. No toca los chats ni los archivos: solo lo que Teams vuelve a descargar."
+category = "cleanup"
+risk = "low"
+measure = "espacio"
+kind = "action"
+closes = "Teams se vuelve a abrir más lento la primera vez"
+note = "Teams debe estar cerrado. Puede pedir iniciar sesión otra vez."
+
+[tweak.script]
+run = '''
+# Corre sobre carpetas del usuario, que puede meter enlaces (junctions) en ellas: se borra sin seguir enlaces
+# (a un enlace se le quita el enlace, nunca lo que hay detrás) y se cuenta lo borrado de verdad.
+function Remove-Tree($dir) {
+  $n = 0.0
+  foreach ($c in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
+    if ($c.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+      try { if ($c.PSIsContainer) { [IO.Directory]::Delete($c.FullName) } else { [IO.File]::Delete($c.FullName) } } catch {}
+    } elseif ($c.PSIsContainer) {
+      $n += Remove-Tree $c.FullName
+      try { [IO.Directory]::Delete($c.FullName) } catch {}
+    } else {
+      $len = $c.Length
+      Remove-Item -LiteralPath $c.FullName -Force -ErrorAction SilentlyContinue
+      if (-not (Test-Path -LiteralPath $c.FullName)) { $n += $len }
+    }
+  }
+  $n
+}
+function Clear-Dir($d) {
+  $item = Get-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue
+  if (-not $item) { return 0 }
+  if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { try { [IO.Directory]::Delete($d) } catch {}; return 0 }
+  $size = Remove-Tree $d
+  try { [IO.Directory]::Delete($d) } catch {}
+  [double]$size
+}
+$classic = Join-Path $UserAppData 'Microsoft\Teams'
+$modern = Join-Path $UserLocalAppData 'Packages\MSTeams_8wekyb3d8bbwe\LocalCache'
+if (-not (Test-Path -LiteralPath $classic) -and -not (Test-Path -LiteralPath $modern)) { 'No se encontró Teams en este usuario.'; return }
+if (Get-Process 'ms-teams', 'Teams', 'msteams' -ErrorAction SilentlyContinue) { 'Teams está abierto: ciérralo y repite. No se ha tocado nada.'; return }
+$freed = 0.0
+foreach ($s in 'Cache', 'blob_storage', 'Code Cache', 'GPUCache', 'databases', 'IndexedDB', 'Local Storage', 'tmp', 'Service Worker\CacheStorage') {
+  $freed += Clear-Dir (Join-Path $classic $s)
+}
+$freed += Clear-Dir $modern
+'Liberados {0:N1} MB de la caché de Teams' -f ($freed / 1MB)
+'''
+
+[[tweak]]
+id = "cleanup.windows-old"
+eta = "5–30 min"
+timeout = 3600
+name = "Quitar Windows.old"
+description = "Borra la copia de la versión anterior de Windows (Windows.old) con el Liberador de espacio de Windows, que sabe quitarla sin dejar permisos rotos."
+category = "cleanup"
+risk = "medium"
+measure = "espacio"
+kind = "action"
+admin = true
+note = "Después ya no se puede volver a la versión anterior de Windows. Puede tardar varios minutos."
+
+[tweak.script]
+run = '''
+$drive = $env:SystemDrive.TrimEnd(':')
+if (-not (Test-Path -LiteralPath (Join-Path $env:SystemDrive '\Windows.old'))) { 'No hay Windows.old en este equipo.'; return }
+$k = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches\Previous Installations'
+if (-not (Test-Path $k)) { throw 'Esta versión de Windows no ofrece quitar Windows.old desde el Liberador de espacio.' }
+Set-ItemProperty $k -Name StateFlags0778 -Value 2 -Type DWord
+$before = (Get-PSDrive $drive).Free
+try { Start-Process cleanmgr.exe -ArgumentList '/sagerun:778' -Wait -WindowStyle Hidden }
+finally { Remove-ItemProperty $k -Name StateFlags0778 -ErrorAction SilentlyContinue }
+$freed = [math]::Max(0, (Get-PSDrive $drive).Free - $before)
+if (Test-Path -LiteralPath (Join-Path $env:SystemDrive '\Windows.old')) { 'Windows.old sigue ahí (Windows lo quita solo a los 10 días). Liberados {0:N1} MB' -f ($freed / 1MB) }
+else { 'Windows.old quitado. Liberados {0:N1} MB' -f ($freed / 1MB) }
 '''

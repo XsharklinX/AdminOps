@@ -20,9 +20,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useGrowOnScroll } from "../lib/growOnScroll";
 import { useToast } from "../components/feedback";
 import { TaskStatus } from "../components/TaskStatus";
-import { Card, EmptyLine, ErrorState, Loading } from "../components/ui";
+import { Button, Card, EmptyLine, ErrorState, Loading, Notice } from "../components/ui";
 import { groupByDay, JOURNAL_FILTERS, matchesJournal, type JournalFilter } from "../lib/journalDays";
-import { appApi, officeApi, toCsv, tweaksApi, type JournalEntry, type RestorePoint } from "../lib/api";
+import { appApi, officeApi, RP_FAILED, toCsv, tweaksApi, type JournalEntry, type RestorePoint } from "../lib/api";
 import { RestoreStorageCard } from "../components/Maintenance";
 import { Timeline } from "../components/Timeline";
 import type { PageId } from "../components/Sidebar";
@@ -83,6 +83,29 @@ export function History({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigate?
     void loadJournal();
     void loadPoints();
   }, [loadJournal, loadPoints]);
+
+  // Al abrir, en segundo plano (y como mucho cada 10 min): ¿Windows ha deshecho algún ajuste aplicado?
+  useEffect(() => {
+    tweaksApi
+      .recheckApplied()
+      .then((changed) => (changed ? loadJournal() : undefined))
+      .catch(() => {});
+  }, [loadJournal]);
+
+  const [reapplying, setReapplying] = useState<number | null>(null);
+  const reapply = async (e: JournalEntry) => {
+    if (!e.tweakId) return;
+    setReapplying(e.id);
+    try {
+      const r = await tweaksApi.apply(e.tweakId);
+      toast("ok", `${e.title}: ${r.message}`);
+    } catch (err) {
+      toast("error", `${e.title}: ${String(err).replace(RP_FAILED, "")}`);
+    } finally {
+      setReapplying(null);
+      void loadJournal();
+    }
+  };
 
   const createPoint = async () => {
     setCreating(true);
@@ -229,9 +252,9 @@ export function History({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigate?
                     setQuery(e.target.value);
                     setLimit(PAGE);
                   }}
-                  data-typefilter placeholder="Buscar en el diario"
+                  data-typefilter placeholder="Buscar en el Historial"
                   className="h-8 w-full rounded-md border border-line bg-void/60 pr-2 pl-7 text-xs text-ink outline-none placeholder:text-mute focus:border-neon/50"
-                  aria-label="Buscar en el diario"
+                  aria-label="Buscar en el Historial"
                 />
               </div>
               <SavedViews
@@ -258,11 +281,12 @@ export function History({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigate?
               ))}
             </div>
             {shown.length === 0 ? (
-              <EmptyLine>Nada en el diario con ese filtro.</EmptyLine>
+              <EmptyLine>Nada en el Historial con ese filtro.</EmptyLine>
             ) : (
               <div className="space-y-4">
                 {days.map((d) => (
-                  <section key={d.day}>
+                  // Cada día es una sección de alto variable: el navegador no pinta ni mide las que están fuera de la vista (sigue en el árbol de accesibilidad).
+                  <section key={d.day} className="[contain-intrinsic-size:auto_240px] [content-visibility:auto]">
                     <h3 className="mb-1 flex items-baseline gap-2 text-xs font-medium text-dim">
                       {d.label}
                       <span className="font-normal text-mute">
@@ -274,6 +298,8 @@ export function History({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigate?
                       {d.entries.map((e) => {
                         const op = OP[e.op];
                         const canUndo = e.undoable && !e.reverted;
+                        // Aplicado por AdminOps, sin deshacer, y la última vez que se miró ya no estaba aplicado.
+                        const undone = e.op === "apply" && e.ok && !e.reverted && !!e.windowsUndid && !!e.tweakId;
                         return (
                           <li key={e.id} className="relative flex items-start gap-3 rounded-lg px-2 py-1.5 hover:bg-panel-2">
                             <span className={`absolute top-3 -left-[21px] size-2 rounded-full ring-2 ring-panel ${e.ok ? (e.reverted ? "bg-mute" : "bg-neon") : "bg-bad"}`} />
@@ -287,7 +313,17 @@ export function History({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigate?
                                 {e.reverted && <span className="rounded border border-line-2 px-1.5 text-[11px] text-dim">Deshecho</span>}
                               </div>
                               {e.message && <p className={`text-xs break-words select-text ${e.ok ? "text-dim" : "text-bad"}`}>{e.message}</p>}
+                              {undone && (
+                                <Notice tone="warn" className="mt-1 w-fit max-w-full py-1">
+                                  <span title="La última vez que AdminOps lo comprobó, el ajuste ya no estaba aplicado, y no fue por un Deshacer. Suele pasar tras una actualización de Windows.">Windows lo cambió de vuelta</span>
+                                </Notice>
+                              )}
                             </div>
+                            {undone && (
+                              <Button kind="secondary" size="sm" onClick={() => reapply(e)} disabled={reapplying !== null || reverting !== null}>
+                                Volver a aplicar
+                              </Button>
+                            )}
                             {canUndo && (
                               <button
                                 onClick={() => void revert(e)}

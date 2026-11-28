@@ -51,9 +51,13 @@ export interface Settings {
   rocketAuto?: boolean;
   /** Empezar el día ligero: optimiza una vez al día al poco de encender. */
   rocketMorning?: boolean;
+  /** La barra del cohete pegada al borde: escondida, una tira fina de color; sale al acercar el ratón. */
+  rocketEdge?: boolean;
   /** En este equipo, abrir directamente en modo técnico. */
   /** Herramientas de la barra del cohete, en su orden (null: todas). */
   rocketTools?: string[] | null;
+  /** Atajos propios de la barra: «bar» (sacarla) y «1»…«9» (la herramienta de ese puesto). Lo que falta es de fábrica. */
+  rocketKeys?: Record<string, string>;
 }
 
 export interface CatalogItem {

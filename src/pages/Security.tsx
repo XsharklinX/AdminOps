@@ -1,5 +1,7 @@
 import { Term } from "../components/Term";
 import { SecurityDeepCard } from "../components/expert";
+import { AvStaleCard } from "../components/AvStaleCard";
+import { BrowserHijackCard } from "../components/BrowserHijackCard";
 import { FreshNote } from "../components/FreshNote";
 import { readCached } from "../lib/cachedRead";
 import {
@@ -95,6 +97,7 @@ export function Security({ isAdmin, focus, onNavigate }: { isAdmin: boolean; foc
 
   return (
     <div className="mx-auto max-w-(--page-max) space-y-4 p-6">
+      <AvStaleCard isAdmin={isAdmin} onNavigate={(p) => onNavigate(p)} onChanged={() => void load()} />
       <Card
         title="Nota de seguridad"
         icon={<ShieldCheck size={14} />}
@@ -178,6 +181,7 @@ export function Security({ isAdmin, focus, onNavigate }: { isAdmin: boolean; foc
       <SuspiciousCard isAdmin={isAdmin} />
       <UsbCard isAdmin={isAdmin} />
       <ExtensionsCard />
+      <BrowserHijackCard />
       <WebNotifCard />
 
       <div>

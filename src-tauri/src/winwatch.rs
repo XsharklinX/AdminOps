@@ -72,7 +72,7 @@ pub fn fix_for(key: &str) -> Option<AlertFix> {
         "lowdisk" => f("Liberar temporales", "tweak", "cleanup.user-temp"),
         "display4101" => f("Reiniciar el driver de la gráfica", "trouble", "display.reset"),
         "ipconflict" => f("Renovar la conexión", "trouble", "net.quick"),
-        "wu" => f("Reparar Windows Update", "tweak", "repair.windows-update"),
+        "wu" => f("Reiniciar Windows Update entero", "tweak", "repair.windows-update"),
         "defender" => f("Analizar ahora", "tweak", "repair.defender-scan"),
         _ => None,
     }
@@ -294,7 +294,7 @@ fn to_alert(e: &RawEvent) -> Option<Alert> {
                 "Windows Update no pudo instalar una actualización".into(),
                 [code, prop(e, 1)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · "),
                 "Una actualización falló. A veces se reintenta sola; si se repite, deja el equipo sin parches de seguridad.",
-                "En Programas → Windows Update verás el error explicado. Reparaciones → Reparar Windows Update suele arreglarlo.",
+                "En Programas → Windows Update verás el error explicado. Reparaciones → Reiniciar Windows Update entero suele arreglarlo.",
                 Some("winupdate"),
             )
         }
@@ -450,6 +450,37 @@ fn check_disk_space(store: &Store) -> Option<Alert> {
         explanation: "Sin espacio, Windows no puede actualizarse, los programas fallan al guardar y el equipo se vuelve muy lento.".into(),
         advice: "Usa Optimizar → Limpieza y Equipo → Espacio en disco para ver qué ocupa más.".into(),
         page: Some("space".into()),
+        count: 1,
+        ..Default::default()
+    })
+}
+
+/// Cada cuánto se mira si el antivirus caducó (la consulta es de las pesadas).
+const AV_EVERY: Duration = Duration::from_secs(30 * 60);
+static LAST_AV: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// Un antivirus de terceros caducado o apagado con Defender sin proteger: aviso (como mucho uno al día).
+fn check_antivirus(store: &Store) -> Option<Alert> {
+    {
+        let mut last = LAST_AV.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|t| t.elapsed() < AV_EVERY) {
+            return None;
+        }
+        *last = Some(std::time::Instant::now());
+    }
+    if store.alerts.iter().any(|x| x.key == "avstale" && now().saturating_sub(x.time) < 86_400) {
+        return None;
+    }
+    let names = crate::avstate::problem_text()?;
+    Some(Alert {
+        level: "warn".into(),
+        key: "avstale".into(),
+        time: now(),
+        title: "El antivirus caducó y Defender está apagado".into(),
+        detail: names,
+        explanation: "Ningún antivirus protege el equipo: el de terceros caducó o está apagado y Windows Defender no ha tomado el relevo.".into(),
+        advice: "En Seguridad, «Quitar el caducado y activar Defender» desinstala el antivirus viejo y comprueba que Defender se enciende.".into(),
+        page: Some("security".into()),
         count: 1,
         ..Default::default()
     })
@@ -611,6 +642,7 @@ fn poll(app: &tauri::AppHandle) -> Result<Vec<Alert>, String> {
         .collect();
     fresh.extend(check_disk_space(&store));
     fresh.extend(check_devices(&mut store));
+    fresh.extend(check_antivirus(&store));
     let new = merge(&mut store, fresh);
     store.since = started.to_rfc3339();
     crate::paths::write_json(&store_path(app), &store)?;

@@ -6,7 +6,7 @@ import { PerfPanel } from "../components/PerfPanel";
 import { listen } from "@tauri-apps/api/event";
 import { type AppInfo, type Settings, workApi, ROCKET_MODE_EVENT, type RocketMode } from "../lib/api";
 import { PortalSettings } from "./settings/Portals";
-import { findSettings, LEGACY_SECTIONS, SECTIONS, type SettingsSection } from "./settings/catalog";
+import { LEGACY_SECTIONS, searchSettings, SECTIONS, type SettingsSection } from "./settings/catalog";
 import { LockSettings } from "./settings/LockSettings";
 import { NavEditor } from "./settings/NavEditor";
 import { ShortcutEditor } from "./settings/ShortcutEditor";
@@ -145,7 +145,7 @@ export function SettingsPage({
         flashed = el;
       }
     }, 60);
-    const clear = window.setTimeout(() => setHighlight(null), 3000);
+    const clear = window.setTimeout(() => setHighlight(null), 2000);
     return () => {
       window.clearTimeout(t);
       window.clearTimeout(clear);
@@ -204,7 +204,8 @@ export function SettingsPage({
   };
 
   const current = SECTIONS.find((x) => x.id === tab) ?? SECTIONS[0];
-  const results = findSettings(query);
+  const results = searchSettings(query);
+  const firstHit = results[0]?.cards[0]?.hits[0];
 
   // Al llegar desde el buscador, la fila se resalta unos segundos.
   const goTo = (e: { section: Tab; title: string }) => {
@@ -225,7 +226,7 @@ export function SettingsPage({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && results[0]) goTo(results[0]);
+              if (e.key === "Enter" && firstHit) goTo(firstHit);
               if (e.key === "Escape") setQuery("");
             }}
             placeholder="Buscar un ajuste: diagnóstico, contraseña, logo, zoom…"
@@ -248,20 +249,32 @@ export function SettingsPage({
                 Ningún ajuste coincide con «{query}».
               </p>
             ) : (
-              results.map((e) => (
-                <button
-                  key={`${e.section}-${e.title}`}
-                  onClick={() => goTo(e)}
-                  className="flex w-full items-center gap-3 border-b border-line/60 px-4 py-2 text-left last:border-b-0 hover:bg-panel-2"
-                >
-                  <span className="flex-1 truncate text-sm text-ink">
-                    {e.title}
-                  </span>
-                  <span className="shrink-0 text-xs text-mute">
-                    {SECTIONS.find((x) => x.id === e.section)?.label}
-                  </span>
-                </button>
-              ))
+              <div className="max-h-[60vh] overflow-y-auto">
+                {results.map((g) => (
+                  <div key={g.section} className="border-b border-line/60 last:border-b-0">
+                    <div className="bg-panel-2/50 px-4 py-1.5 text-[10.5px] font-medium tracking-wider text-mute uppercase">
+                      {SECTIONS.find((x) => x.id === g.section)?.label}
+                    </div>
+                    {g.cards.map((cg) => (
+                      <div key={cg.card}>
+                        {cg.card && cg.hits.some((h) => h.title !== cg.card) && (
+                          <div className="px-4 pt-1.5 text-xs font-medium text-dim">{cg.card}</div>
+                        )}
+                        {cg.hits.map((h) => (
+                          <button
+                            key={`${h.section}-${h.title}`}
+                            onClick={() => goTo(h)}
+                            className="flex w-full flex-col items-start px-4 py-1.5 text-left hover:bg-panel-2"
+                          >
+                            <span className="max-w-full truncate text-sm text-ink">{h.title}</span>
+                            {h.sub && <span className="max-w-full truncate text-xs text-mute">{h.sub}</span>}
+                          </button>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         )}

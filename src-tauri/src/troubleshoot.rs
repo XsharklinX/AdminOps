@@ -901,7 +901,7 @@ $pending = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component
 fn check_winupdate() -> Result<Vec<Finding>, String> {
     let out = crate::pspool::query(WU_SCRIPT, Some(Duration::from_secs(40)), "Solucionar: Windows Update")?;
     let raw: WuRaw = serde_json::from_str(out.trim()).map_err(|e| format!("Respuesta inesperada: {e}"))?;
-    let repair = fix_confirm("wu.repair", "Reparar Windows Update", true, "Detiene las actualizaciones y regenera su caché. Se pierde el historial que muestra Configuración (no las actualizaciones instaladas).");
+    let repair = fix_confirm("wu.repair", "Reiniciar Windows Update entero", true, "Detiene las actualizaciones y regenera su caché. Se pierde el historial que muestra Configuración (no las actualizaciones instaladas).");
     let mut out = Vec::new();
     if raw.wu_start.eq_ignore_ascii_case("Disabled") {
         out.push(finding("bad", "El servicio de Windows Update está deshabilitado", "Alguien (o un programa «optimizador») lo desactivó: el equipo no recibe parches de seguridad.").page("services"));
@@ -1070,11 +1070,20 @@ fn fix_title(id: &str) -> &'static str {
 
 #[tauri::command(async)]
 pub fn troubleshoot_fix(tweaks: State<'_, TweakState>, id: String) -> Result<String, String> {
+    // Lo que quede apuntado de un arreglo anterior de este hilo no es de este.
+    let _ = crate::fixes::take_backups();
     let r = run_fix(&tweaks, &id);
+    let backups = crate::fixes::take_backups();
     // Las del catálogo ya quedan en el diario; abrir Configuración no es un cambio.
     let title = fix_title(&id);
     if !title.is_empty() {
-        tweaks.record(Op::Run, title, &r.as_ref().map(|_| ()).map_err(Clone::clone));
+        let done = r.as_ref().map(|_| ()).map_err(Clone::clone);
+        // Si algo se puede devolver (un archivo renombrado, un complemento desactivado), sale con su «Deshacer».
+        if backups.is_empty() {
+            tweaks.record(Op::Run, title, &done);
+        } else {
+            tweaks.log_change(title, backups, &done);
+        }
     }
     r
 }

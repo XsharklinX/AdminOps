@@ -189,8 +189,18 @@ export interface MachineSheet {
   warrantyUrl: string | null;
 }
 
+/** La última ficha guardada: se enseña al instante mientras se vuelve a leer. */
+export interface CachedMachineSheet {
+  sheet: MachineSheet;
+  /** Segundos epoch de la lectura. */
+  at: number;
+  /** Lo fijo (modelo, serie, procesador…) se descartó: el equipo cambió de nombre o Windows arrancó de nuevo. */
+  fixedDropped: boolean;
+}
+
 export const sheetApi = {
   get: () => invoke<MachineSheet>("machine_sheet"),
+  cached: () => invoke<CachedMachineSheet | null>("machine_sheet_cached"),
   openWarranty: (url: string) => invoke<void>("open_warranty", { url }),
 };
 

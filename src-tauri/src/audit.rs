@@ -137,6 +137,8 @@ const BLOCKED: &[&str] = &[
     // Descarga la versión nueva y abre su instalador
     "install_update",
     "rollback_previous",
+    // Cambia el dueño y los permisos de %ProgramData%\AdminOps
+    "auto_return_repair",
     "share_grant",
     "share_revoke",
     "map_network_drive",
@@ -148,7 +150,7 @@ const BLOCKED: &[&str] = &[
     // Arreglos rápidos desde la bandeja (cambian el equipo).
     "tray_run_fix",
     // Impresoras
-    "clear_printer_queue",
+    "clear_printer_queue", "bar_cancel_print_job",
     "set_default_printer",
     "remove_printer",
     // Actualizar el driver de una impresora (y deshacerlo)
@@ -167,6 +169,11 @@ const BLOCKED: &[&str] = &[
     "decrypt_archive",
     "wipe_items",
     "space_recycle",
+    "space_fill_delete",
+    "av_remove_stale",
+    "av_enable_defender",
+    // Carpeta compartida: olvidar la clave guardada, cerrar conexiones y poner la red como privada; navegador: quitar una extensión
+    "share_forget_credential", "share_close_connections", "share_private_network", "browser_remove_extension",
     "wipe_free_space",
     "recover_install",
     "recover_run",
@@ -218,7 +225,7 @@ const SAFE: &[&str] = &[
     // appbackup
     "backup_app_data", "restore_app_data", "storage_health",
     // appcare
-    "autostart_enabled", "data_usage", "data_cleanup", "check_update", "open_release_page",
+    "autostart_enabled", "auto_return_status", "update_pending", "update_pending_cancel", "data_usage", "data_cleanup", "check_update", "open_release_page",
     // applock
     "lock_status", "lock_verify", "lock_set", "lock_set_idle", "lock_disable", "lock_verify_windows", "data_crypt_status", "data_crypt_enable", "data_crypt_disable", "data_crypt_unlock_recovery",
     // apps
@@ -299,7 +306,7 @@ const SAFE: &[&str] = &[
     "open_quick_note", "close_quick_note", "open_screen_clip", "redact_clipboard_image",
     "open_adminops_mini", "close_adminops_mini",
     // el cohete: su ventanita, su modo (ajuste de AdminOps) y abrir AdminOps
-    "rocket_size", "rocket_peek", "rocket_memory", "rocket_dock_state", "rocket_deep_scan", "rocket_startup_enabled", "rocket_set_mode", "rocket_open_main",
+    "rocket_size", "rocket_peek", "rocket_memory", "rocket_dock_state", "rocket_deep_scan", "rocket_startup_enabled", "rocket_set_mode", "rocket_open_main", "rocket_status", "rocket_hide_until_restart", "rocket_show_bar",
     // energía (lectura)
     "power_state", "power_profiles", "power_wake",
     // audio (escuchar y un pitido no cambian nada) y winget (comprobar)
@@ -308,9 +315,9 @@ const SAFE: &[&str] = &[
     "defapps_view", "defapps_set_office", "defapps_open_settings",
     "usb_state", "usb_history",
     // escucharte (graba y reproduce, no cambia nada), la cámara (lectura) y la barra del cohete
-    "audio_echo", "cam_view", "rocket_bar", "bar_fixes", "bar_open_comm",
+    "audio_echo", "cam_view", "rocket_bar", "rocket_memory_level", "bar_fixes", "bar_open_comm",
     // abrir Asistencia rápida; la grabación al caso (datos de AdminOps), copiarla al portapapeles y abrirla
-    "bar_quick_assist", "bar_screen_clip", "bar_profile", "bar_set_user_tools", "usb_hidden", "bar_ticket_extras", "device_in_use", "selfcheck_after_update", "bar_network", "bar_save_desktop", "bar_wireless", "bar_open_folder", "bar_lock", "bar_console", "notes_list", "notes_index", "notes_save", "notes_delete", "ui_pref_get", "ui_pref_set", "faultrec_attach_case", "faultrec_copy_file", "faultrec_open_file",
+    "bar_quick_assist", "bar_screen_clip", "bar_profile", "bar_set_user_tools", "usb_hidden", "bar_ticket_extras", "device_in_use", "selfcheck_after_update", "bar_network", "bar_save_desktop", "bar_wireless", "bar_hotkey_status", "bar_hotkeys_suspend", "bar_print_jobs", "energy_state", "bar_open_folder", "bar_lock", "bar_console", "notes_list", "notes_index", "notes_save", "notes_delete", "notes_image", "ui_pref_get", "ui_pref_set", "faultrec_attach_case", "faultrec_copy_file", "faultrec_open_file",
     // ventanas fuera de la pantalla y avisos de webs (solo leer)
     "lost_windows", "web_notifications",
     // bandeja: lista de arreglos (lectura) y lo que queda en modo portable (lectura)
@@ -341,11 +348,11 @@ const SAFE: &[&str] = &[
     // security
     "security_audit", "bitlocker_status", "bitlocker_keys", "bitlocker_export", "suspicious_items", "browser_extensions",
     // sheet
-    "machine_sheet", "open_warranty",
+    "machine_sheet", "machine_sheet_cached", "open_warranty",
     // software
     "list_software_updates", "ignored_updates", "cached_software_updates", "set_update_ignored",
     // space
-    "scan_space", "cancel_space_scan", "space_freeable", "space_folder", "space_files", "space_kind_files", "space_duplicates", "reveal_in_explorer",
+    "scan_space", "cancel_space_scan", "av_stale_check", "share_check", "time_check", "browser_audit", "browser_open_reset", "printer_default_pinned", "space_freeable", "space_fill_map", "space_fill_candidates", "space_fill_review", "space_folder", "space_files", "space_kind_files", "space_duplicates", "reveal_in_explorer",
     // stations
     "check_stations", "check_stations_stream", "review_station",
     // ¿Qué cambió? y Pregúntale al equipo: solo leen (la foto diaria es un dato propio de AdminOps).
@@ -379,7 +386,7 @@ const SAFE: &[&str] = &[
     "diag_accepted", "diag_accept", "diag_unaccept",
     "netwatch_start", "netwatch_stop", "netwatch_status", "netwatch_clear",
     // tweaks
-    "list_tweaks", "tweak_index", "get_journal", "list_restore_points", "open_system_restore",
+    "list_tweaks", "tweak_index", "get_journal", "recheck_applied", "list_restore_points", "open_system_restore",
     // tweaks::appx
     "list_apps",
     // tweaks::profiles
@@ -404,7 +411,7 @@ const SAFE: &[&str] = &[
     "partition_layout", "partition_backup", "partition_backups", "partition_find_lost",
     "carve_scan", "carve_found", "carve_preview", "disk_clone_live", "disk_clone_last",
     // el caso en tres tonos (solo redacta texto)
-    "case_tones", "life_report", "parts_advice", "media_in_use", "describe_file", "reveal_path", "open_dropped_pdf", "compose_mail", "tweak_preview", "error_lookup", "error_codes", "mail_domain_check", "autoruns_list", "crash_report", "stress_run", "stress_live", "stress_history", "perf_insights", "event_digest", "learned_record", "learned_stats", "escalation_pack", "save_text_file", "open_text_file", "vulnerable_programs", "rescue_status", "outbound_list", "error_log_record", "error_log_list", "error_log_report", "error_log_clear", "previous_version", "safe_start_info", "session_page", "safe_start_leave", "safe_start_report", "alert_rules_get", "alert_rules_templates", "alert_rules_save", "alert_rules_reading", "backups_get", "backups_status", "backups_defaults", "backups_save", "backups_check",
+    "case_tones", "life_report", "parts_advice", "media_in_use", "describe_file", "reveal_path", "open_dropped_pdf", "compose_mail", "tweak_preview", "error_lookup", "error_codes", "mail_domain_check", "autoruns_list", "crash_report", "stress_run", "stress_live", "stress_history", "perf_insights", "event_digest", "learned_record", "learned_stats", "escalation_pack", "save_text_file", "open_text_file", "vulnerable_programs", "rescue_status", "outbound_list", "error_log_record", "error_log_list", "error_log_report", "error_log_clear", "previous_version", "safe_start_info", "session_page", "safe_start_leave", "safe_start_report", "last_crash", "last_crash_report", "last_crash_dismiss", "alert_rules_get", "alert_rules_templates", "alert_rules_save", "alert_rules_reading", "backups_get", "backups_status", "backups_defaults", "backups_save", "backups_check",
     // etiquetas con QR (crean un PDF en la carpeta de informes)
     "label_qr", "label_sheet",
     // workflow
@@ -427,6 +434,8 @@ pub fn blocks(command: &str) -> bool {
 pub fn set(on: bool) {
     ON.store(on, Ordering::Relaxed);
     log::info!("Modo auditoría: {}", if on { "activado" } else { "desactivado" });
+    // En auditoría no hay marca de «en marcha»: un cierre así no cuenta como cierre de golpe.
+    crate::crashmark::audit_changed(on);
 }
 
 /// Envuelve el despachador de comandos: con el modo activo, rechaza los que cambian el equipo.

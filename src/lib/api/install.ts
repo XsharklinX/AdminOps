@@ -225,5 +225,7 @@ export const printersApi = {
   clearQueue: (name: string) => invoke<string | null>("clear_printer_queue", { name }),
   testPage: (name: string) => invoke<void>("print_test_page", { name }),
   setDefault: (name: string) => invoke<void>("set_default_printer", { name }),
+  /** «Permitir que Windows administre mi impresora predeterminada» apagado: la predeterminada no cambia sola. */
+  defaultPinned: () => invoke<boolean>("printer_default_pinned"),
   remove: (name: string) => invoke<void>("remove_printer", { name }),
 };

@@ -570,7 +570,7 @@ export function DiskWatchCard() {
           <Toggle checked={cfg.enabled} onChange={(v) => save({ ...cfg, enabled: v })} label="Vigilar los discos en segundo plano" />
           <p className="min-w-0 flex-1 text-xs text-dim">
             Con AdminOps abierto, aunque esté minimizado, mira los discos cada cierto tiempo y avisa solo cuando algo <b className="text-ink">cambia</b>: sectores pendientes que suben, un disco que anuncia que va a fallar, calor sostenido, poco
-            espacio libre o un disco fijo que desaparece. Los avisos van a la campana y a «Hoy», y quedan en el diario.
+            espacio libre o un disco fijo que desaparece. Los avisos van a la campana y a «Hoy», y quedan en el Historial.
           </p>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">

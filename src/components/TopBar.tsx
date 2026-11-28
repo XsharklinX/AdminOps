@@ -138,8 +138,15 @@ export function TopBar({
           // AdminOps se abre en «Modo usuario» (sin administrador, para cualquiera); «Modo técnico» la relanza
           // elevada con el aviso de Windows, y desde ahí se puede volver.
           (isAdmin ? (
-            <Chip tone="ok" title={`Modo técnico: AdminOps tiene permisos de administrador${targetUser ? ` · los ajustes de usuario se aplican a ${targetUser.name}` : ""} · pulsa para volver a modo usuario`} onClick={() => void switchMode(false)}>
-              Modo técnico
+            <Chip
+              tone="ok"
+              title={`Modo técnico: AdminOps tiene permisos de administrador${targetUser?.ownName ? ` y corre con la cuenta ${targetUser.ownName}` : ""}${
+                targetUser?.redirected ? `. La sesión abierta es de ${targetUser.name}: los ajustes de usuario (los que dependen de quien tiene la sesión) se aplican a esa cuenta, no a la de AdminOps` : targetUser ? ` · los ajustes de usuario se aplican a ${targetUser.name}` : ""
+              } · pulsa para volver a modo usuario`}
+              onClick={() => void switchMode(false)}
+            >
+              Modo técnico{targetUser?.ownName ? ` · como ${targetUser.ownName}` : ""}
+              {targetUser?.redirected && targetUser.name ? ` · ajustes de ${targetUser.name}` : ""}
             </Chip>
           ) : (
             <Chip tone="neutral" title="Modo usuario: sin administrador · pulsa para pasar a modo técnico (Windows pide la contraseña de un administrador)" onClick={() => void switchMode(true)}>

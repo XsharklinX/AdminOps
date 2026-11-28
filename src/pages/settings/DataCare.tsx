@@ -1,8 +1,9 @@
 // Ajustes → Datos de AdminOps: tamaño, limpieza, copias y paquete de soporte.
 import { useCallback, useEffect, useState } from "react";
-import { useToast } from "../../components/feedback";
+import { useConfirm, useToast } from "../../components/feedback";
+import { UpdateNotes } from "../../components/UpdateDialog";
 import { Button, Card, Toggle } from "../../components/ui";
-import { appcareApi, type DataUsage, logQuietly, type PreviousVersion, type UpdateInfo } from "../../lib/api";
+import { api, appcareApi, type AutoReturn, type DataUsage, logQuietly, type PreviousVersion, type UpdateInfo } from "../../lib/api";
 import { bytes } from "../../lib/format";
 import { TaskStatus } from "../../components/TaskStatus";
 import { Row, selectClass, type SettingsProps } from "./shared";
@@ -26,11 +27,39 @@ export function DataCare({ s, set, part }: SettingsProps & { part: "data" | "upd
   /** Ya vio el aviso de que la anterior no lee algunos datos de esta. */
   const [dataWarned, setDataWarned] = useState(false);
   const [rollingBack, setRollingBack] = useState(false);
+  /** La versión que se instalará al cerrar AdminOps (null: ninguna pendiente). */
+  const [pending, setPending] = useState<string | null>(null);
+  /** ¿Hay vuelta automática a la versión anterior en este equipo? (null: aún no se sabe). */
+  const [autoReturn, setAutoReturn] = useState<AutoReturn | null>(null);
+  const [tech, setTech] = useState(false);
   const toast = useToast();
+  const { confirm, dialog } = useConfirm();
   useEffect(() => {
     if (part !== "updates") return;
     appcareApi.previous().then(setPrevious).catch(logQuietly("SettingsPage"));
+    appcareApi.updatePending().then(setPending).catch(logQuietly("SettingsPage"));
+    appcareApi.autoReturn().then(setAutoReturn).catch(logQuietly("SettingsPage"));
+    api.isAdmin().then(setTech, () => setTech(false));
   }, [part]);
+
+  // «Repararlo»: con modo técnico, se repara; sin él, se ofrece pasar a modo técnico (reinicia AdminOps).
+  const repairAutoReturn = async () => {
+    if (!tech) {
+      const ok = await confirm({
+        title: "Pasar a modo técnico",
+        body: "Para repararlo hace falta ser administrador. AdminOps se reinicia con permisos de administrador (Windows pide la contraseña de un administrador). Lo que esté en marcha se corta.",
+        confirmLabel: "Pasar a modo técnico",
+      });
+      if (ok) await api.relaunchAsAdmin().catch((e) => toast("error", String(e)));
+      return;
+    }
+    try {
+      setAutoReturn(await appcareApi.autoReturnRepair());
+      toast("ok", "Vuelta automática reparada: el instalador rehace el resto en la próxima actualización.");
+    } catch (e) {
+      toast("error", String(e));
+    }
+  };
 
   const goBack = async () => {
     if (!previous) return;
@@ -99,18 +128,21 @@ export function DataCare({ s, set, part }: SettingsProps & { part: "data" | "upd
 
   // Descarga la versión nueva y la instala sola: el instalador cierra AdminOps,
   // actualiza conservando los datos y la vuelve a abrir.
-  const install = async () => {
+  const install = async (onClose = false) => {
     setInstalling(true);
     try {
-      const r = await appcareApi.installUpdate();
+      const r = await appcareApi.installUpdate(onClose);
       setReady(null);
+      if (r.how === "later") setPending(ready?.latest ?? "nueva");
       // Qué se comprobó: la huella SHA-256 contra lo publicado, una o dos veces.
       const check =
         r.verified === "none"
           ? " Esta versión no publica huella para comprobar el archivo: solo se comprobó el tamaño."
           : ` Huella SHA-256 comprobada${r.verified === "both" ? " con dos fuentes" : ""}: ${r.sha256.slice(0, 12)}…`;
       setUpdate(
-        (r.how === "installer"
+        (r.how === "later"
+          ? "Descargada y comprobada. Se instalará cuando cierres AdminOps: se abrirá el instalador (Windows pide permiso de administrador) y AdminOps vuelve a abrirse sola al terminar."
+          : r.how === "installer"
           ? "Descargada. Se está instalando: AdminOps se cierra en un momento y vuelve a abrirse sola al terminar. Tus datos se conservan."
           : r.how === "portable"
             ? "Descargada. AdminOps se cierra para cambiar de versión y vuelve a abrirse sola en unos segundos. Tus datos se conservan."
@@ -221,13 +253,23 @@ export function DataCare({ s, set, part }: SettingsProps & { part: "data" | "upd
         >
           <Toggle checked={s.checkUpdates} onChange={(v) => set({ checkUpdates: v })} />
         </Row>
+        {ready?.installable && (
+          <div className="pb-2">
+            <UpdateNotes info={ready} />
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <Button kind="ghost" onClick={checkNow} disabled={installing}>
             Buscar ahora
           </Button>
           {ready?.installable && (
-            <Button onClick={() => void install()} disabled={installing}>
-              Descargar e instalar la {ready.latest}
+            <Button onClick={() => void install()} disabled={installing} title={`Descargar e instalar la ${ready.latest}`}>
+              Actualizar ahora
+            </Button>
+          )}
+          {ready?.installable && !ready.portable && (
+            <Button kind="secondary" onClick={() => void install(true)} disabled={installing} title="Se descarga y se comprueba ya; el instalador se abre cuando cierres AdminOps">
+              Al cerrar AdminOps
             </Button>
           )}
           {ready && !ready.installable && (
@@ -238,6 +280,21 @@ export function DataCare({ s, set, part }: SettingsProps & { part: "data" | "upd
           {update && <span className="min-w-0 flex-1 text-xs text-dim">{update}</span>}
         </div>
         <TaskStatus task="update" active={installing} fallback="Descargando la versión nueva…" className="mt-2" />
+        {pending && (
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-dim">
+            <span>La {pending} está descargada y se instalará cuando cierres AdminOps.</span>
+            <button
+              type="button"
+              className="text-neon hover:underline"
+              onClick={() => {
+                void appcareApi.updatePendingCancel().catch(logQuietly("SettingsPage"));
+                setPending(null);
+              }}
+            >
+              No instalarla
+            </button>
+          </div>
+        )}
         {previous && (
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3">
             <div className="min-w-0 flex-1">
@@ -256,6 +313,16 @@ export function DataCare({ s, set, part }: SettingsProps & { part: "data" | "upd
             </Button>
           </div>
         )}
+        {autoReturn && (
+          <div className="mt-3 border-t border-line pt-3">
+            <Row title="Vuelta automática" sub="Si una versión nueva no abre, el instalador vuelve solo a la anterior. Para eso guarda sus copias en una carpeta de los administradores.">
+              <span className={`text-sm ${autoReturn.active ? "text-ok" : "text-warn"}`}>{autoReturn.active ? "Activa" : "No activa en este equipo"}</span>
+              {autoReturn.canRepair && <Button kind="secondary" onClick={repairAutoReturn}>{tech ? "Repararlo" : "Pasar a modo técnico para repararlo"}</Button>}
+            </Row>
+            {!autoReturn.active && <p className="pt-1 text-xs text-dim">{autoReturn.reason}</p>}
+          </div>
+        )}
+        {dialog}
       </Card>
       )}
     </>

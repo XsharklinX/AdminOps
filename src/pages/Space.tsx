@@ -22,6 +22,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { InlineCommand } from "../components/ActionCommand";
 import { useConfirm, useToast } from "../components/feedback";
+import { SpaceFill } from "../components/SpaceFill";
 import { Button, Card, Explain, Notice, smallBtn } from "../components/ui";
 import { api, appApi, logQuietly, measureApi, toolsApi, tweaksApi, type Duplicates, type Measure, type Freeable, type SpaceEntry, type SpaceFolder, type SpaceView } from "../lib/api";
 import { bytes, ago, friendlyPath } from "../lib/format";
@@ -206,7 +207,7 @@ export function Space({ onNavigate }: { onNavigate?: (p: PageId, focus?: string 
               {folders === 1 ? "Incluye una carpeta entera" : `Incluye ${folders} carpetas enteras`}, con todo lo que hay dentro.
             </Notice>
           )}
-          <p className="text-[12px] text-mute">Lo que sea demasiado grande para la papelera, Windows lo borra del todo.</p>
+          <p className="text-[12px] text-mute">Lo que no quepa en la papelera no se manda: se queda donde está y AdminOps te dice cuál es.</p>
         </div>
       ),
       confirmLabel: "Enviar a la papelera",
@@ -215,10 +216,15 @@ export function Space({ onNavigate }: { onNavigate?: (p: PageId, focus?: string 
     if (!ok) return;
     setRecycling(true);
     try {
-      const freed = await toolsApi.spaceRecycle(list);
-      toast("ok", `${list.length} elemento(s) a la papelera · ${bytes(freed)} liberados.`);
-      // El análisis ya está al día en el equipo: aquí solo se quita de las listas.
-      const gone = (e: SpaceEntry) => list.some((p) => e.path === p || e.path.startsWith(`${p}\\`));
+      const r = await toolsApi.spaceRecycle(list);
+      const freed = r.freed;
+      // Lo que no cabe en la papelera se borraría para siempre: no se manda y se dice cuál es.
+      // Si el envío falló a medias, lo que ya se fue se quita igual de las listas y se enseña el error.
+      if (r.error) toast("error", r.error);
+      if (r.tooBig.length > 0) toast("error", `No se pudo todo. No cabe en la papelera: bórralo a mano si estás seguro (${r.tooBig.join(", ")})`);
+      else if (!r.error) toast("ok", `${r.gone.length} elemento(s) a la papelera · ${bytes(freed)} liberados.`);
+      // El análisis ya está al día en el equipo: aquí solo se quita de las listas lo que ya no está.
+      const gone = (e: SpaceEntry) => r.gone.some((p) => e.path === p || e.path.startsWith(`${p}\\`));
       setScan((s) => s && { ...s, size: Math.max(0, s.size - freed), largestFiles: s.largestFiles.filter((e) => !gone(e)), oldFiles: s.oldFiles.filter((e) => !gone(e)) });
       setHereFiles((f) => f && f.filter((e) => !gone(e)));
       setKindFiles((f) => f && f.filter((e) => !gone(e)));
@@ -396,6 +402,13 @@ export function Space({ onNavigate }: { onNavigate?: (p: PageId, focus?: string 
           </p>
         )}
       </Card>
+
+      <SpaceFill
+        onFreed={() => {
+          loadFreeable();
+          loadDrives();
+        }}
+      />
 
       {scan && folder && (
         <>

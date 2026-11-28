@@ -45,7 +45,7 @@ const ipNum = (ip: string) => ip.split(".").reduce((a, o) => a * 256 + Number(o)
 
 const KINDS: Record<string, { label: string; icon: LucideIcon }> = {
   router: { label: "Router", icon: RouterIcon },
-  pc: { label: "Ordenador", icon: Monitor },
+  pc: { label: "Equipo", icon: Monitor },
   laptop: { label: "Portátil", icon: Laptop },
   phone: { label: "Móvil", icon: Smartphone },
   tablet: { label: "Tablet", icon: Tablet },
@@ -503,7 +503,7 @@ export function Devices() {
               { id: "actions", header: "", align: "right", headClass: "w-24", stopClick: true, cell: (d) => actions(d) },
             ]}
           />
-          <Explain short="Haz clic en un dispositivo para ver todo lo que se sabe de él." className="mt-3">
+          <Explain short="Pulsa un dispositivo para ver todo lo que se sabe de él." className="mt-3">
             Los móviles y algunos equipos no responden al ping pero aparecen igualmente. Ponle nombre a los tuyos para reconocer rápido uno desconocido.
           </Explain>
           {clients.length > 0 && (

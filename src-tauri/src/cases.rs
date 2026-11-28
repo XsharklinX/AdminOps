@@ -433,7 +433,7 @@ mod tests {
     use super::*;
 
     fn entry(t: u64, title: &str, ok: bool, message: Option<&str>) -> Entry {
-        Entry { id: t, timestamp: t, op: Op::Run, tweak_id: None, title: title.into(), ok, message: message.map(String::from), backups: Vec::new(), reverted: false, undoable: false, measure: None }
+        Entry { id: t, timestamp: t, op: Op::Run, tweak_id: None, title: title.into(), ok, message: message.map(String::from), backups: Vec::new(), reverted: false, undoable: false, measure: None, windows_undid: None, user_sid: None }
     }
 
     fn caso() -> Case {

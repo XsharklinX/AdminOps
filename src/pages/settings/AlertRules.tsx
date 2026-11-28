@@ -62,7 +62,7 @@ export function AlertRules() {
       <div className="space-y-3 p-4">
         <p className="text-xs leading-relaxed text-dim">
           «Si pasa esto, avísame.» AdminOps mira las reglas cada minuto con la aplicación abierta (aunque esté minimizada) y avisa <b className="text-ink">una vez</b> cuando se cumplen; no vuelve a avisar hasta que dejen de cumplirse y vuelvan a ocurrir. Los avisos van a la
-          campana, a «Hoy» y al diario.
+          campana, a «Hoy» y al Historial.
         </p>
         {rules.length === 0 && <p className="rounded-md border border-line bg-panel-2 px-3 py-2 text-xs text-mute">Todavía no hay reglas. Empieza con una plantilla o añade la tuya.</p>}
         <ul className="space-y-3">

@@ -109,8 +109,8 @@ pub fn warranty_url(manufacturer: &str, serial: &str) -> Option<String> {
     })
 }
 
-#[tauri::command(async)]
-pub fn machine_sheet() -> Result<Sheet, String> {
+/// Lee la ficha del equipo ahora mismo (tarda unos segundos).
+pub fn read_sheet() -> Result<Sheet, String> {
     let out = crate::pspool::query(SCRIPT, Some(Duration::from_secs(60)), "Ficha del equipo")?;
     let mut s: Sheet = serde_json::from_str(out.trim()).map_err(|e| format!("Respuesta inesperada: {e}"))?;
     s.chassis = chassis(&s.chassis, &s.model);
@@ -120,6 +120,101 @@ pub fn machine_sheet() -> Result<Sheet, String> {
     }
     s.mac = s.mac.replace('-', ":");
     Ok(s)
+}
+
+// ---------- Caché: la ficha al instante ----------
+
+/// Lo guardado en disco: la ficha, cuándo se leyó y de qué equipo y de qué arranque de Windows era.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SheetCache {
+    pub sheet: Sheet,
+    /// Segundos epoch de la lectura.
+    pub at: u64,
+    pub host: String,
+    /// Segundos epoch del arranque de Windows al leerla.
+    pub boot: u64,
+}
+
+/// Lo que recibe la pantalla: la última ficha y cuándo se leyó.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedSheet {
+    pub sheet: Sheet,
+    pub at: u64,
+    /// Lo fijo (modelo, serie, procesador, memoria, Windows…) se descartó porque el equipo cambió de nombre o Windows arrancó de nuevo.
+    pub fixed_dropped: bool,
+}
+
+/// Un arranque «distinto» si difiere más de esto (la hora de arranque calculada baila un poco).
+const BOOT_TOLERANCE_SECS: u64 = 120;
+
+fn cache_file(app: &tauri::AppHandle) -> std::path::PathBuf {
+    crate::paths::machine_data_dir(app).join("ficha-equipo.json")
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Deja vacío lo que no cambia mientras el equipo es el mismo y no se reinicia.
+fn clear_fixed(s: &mut Sheet) {
+    s.manufacturer.clear();
+    s.model.clear();
+    s.serial.clear();
+    s.chassis.clear();
+    s.cpu.clear();
+    s.cores = 0;
+    s.ram_gb = 0.0;
+    s.os.clear();
+    s.os_version.clear();
+    s.installed.clear();
+    s.bios.clear();
+    s.warranty_url = None;
+}
+
+/// Lo guardado visto desde el equipo y el arranque de ahora: lo fijo se descarta si cambió el nombre o Windows arrancó de nuevo;
+/// lo demás se enseña tal cual, con la hora en que se leyó.
+pub fn view_cache(cache: SheetCache, host: &str, boot: u64) -> CachedSheet {
+    let renamed = !cache.host.eq_ignore_ascii_case(host);
+    let rebooted = cache.boot.abs_diff(boot) > BOOT_TOLERANCE_SECS;
+    let mut sheet = cache.sheet;
+    let fixed_dropped = renamed || rebooted;
+    if fixed_dropped {
+        clear_fixed(&mut sheet);
+    }
+    if renamed {
+        sheet.host = host.to_string();
+    }
+    CachedSheet { sheet, at: cache.at, fixed_dropped }
+}
+
+fn this_host() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_default()
+}
+
+fn save_cache(app: &tauri::AppHandle, sheet: &Sheet) {
+    let cache = SheetCache { sheet: sheet.clone(), at: now_secs(), host: this_host(), boot: sysinfo::System::boot_time() };
+    // Sin caché no pasa nada: la próxima vez se lee entera.
+    let _ = crate::paths::write_json(&cache_file(app), &cache);
+}
+
+/// La ficha leída ahora (y guardada para la próxima vez).
+#[tauri::command(async)]
+pub fn machine_sheet(app: tauri::AppHandle) -> Result<Sheet, String> {
+    let s = read_sheet()?;
+    save_cache(&app, &s);
+    Ok(s)
+}
+
+/// La última ficha guardada, al instante; `None` si nunca se leyó.
+#[tauri::command(async)]
+pub fn machine_sheet_cached(app: tauri::AppHandle) -> Option<CachedSheet> {
+    let cache: SheetCache = crate::paths::read_json(&cache_file(&app));
+    if cache.at == 0 || cache.host.is_empty() {
+        return None;
+    }
+    Some(view_cache(cache, &this_host(), sysinfo::System::boot_time()))
 }
 
 /// Abre la web de garantía (solo las de fabricantes conocidos).
@@ -161,6 +256,50 @@ mod tests {
         assert!(open_warranty("https://evil.com/x".into()).is_err());
     }
 
+    fn cached(host: &str, boot: u64) -> SheetCache {
+        SheetCache {
+            sheet: Sheet { host: host.into(), manufacturer: "Dell".into(), model: "OptiPlex".into(), serial: "ABC1234".into(), cpu: "i5".into(), cores: 4, ram_gb: 16.0, os: "Windows 11".into(), ip: "10.0.0.5".into(), user: "ana".into(), ..Default::default() },
+            at: 1000,
+            host: host.into(),
+            boot,
+        }
+    }
+
+    #[test]
+    fn cache_keeps_everything_on_the_same_machine_and_boot() {
+        let v = view_cache(cached("EQ-01", 5000), "eq-01", 5030);
+        assert!(!v.fixed_dropped);
+        assert_eq!(v.sheet.serial, "ABC1234");
+        assert_eq!(v.sheet.ram_gb, 16.0);
+        assert_eq!(v.at, 1000);
+    }
+
+    #[test]
+    fn cache_drops_the_fixed_part_after_a_reboot_but_keeps_the_rest() {
+        let v = view_cache(cached("EQ-01", 5000), "EQ-01", 90_000);
+        assert!(v.fixed_dropped);
+        assert!(v.sheet.serial.is_empty() && v.sheet.model.is_empty() && v.sheet.cpu.is_empty() && v.sheet.cores == 0 && v.sheet.ram_gb == 0.0);
+        assert_eq!(v.sheet.ip, "10.0.0.5");
+        assert_eq!(v.sheet.user, "ana");
+    }
+
+    #[test]
+    fn cache_drops_the_fixed_part_when_the_machine_is_renamed() {
+        let v = view_cache(cached("EQ-01", 5000), "EQ-02", 5000);
+        assert!(v.fixed_dropped);
+        assert_eq!(v.sheet.host, "EQ-02");
+        assert!(v.sheet.manufacturer.is_empty());
+    }
+
+    #[test]
+    fn cache_survives_a_json_round_trip() {
+        let c = cached("EQ-01", 5000);
+        let back: SheetCache = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back.host, "EQ-01");
+        assert_eq!(back.sheet.model, "OptiPlex");
+        assert_eq!(back.boot, 5000);
+    }
+
     #[test]
     fn chassis_names() {
         assert_eq!(chassis("10", "Latitude"), "Portátil");
@@ -172,6 +311,6 @@ mod tests {
     #[test]
     #[ignore]
     fn sheet_real() {
-        println!("{:#?}", machine_sheet().unwrap());
+        println!("{:#?}", read_sheet().unwrap());
     }
 }

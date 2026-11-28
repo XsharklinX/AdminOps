@@ -10,6 +10,8 @@ import { tempColor, useSensors } from "../hooks/useSensors";
 import { logQuietly, api, diagApi, toolboxApi, tweaksApi, type JournalEntry, type SystemInfo } from "../lib/api";
 import { getPrefs, usePrefs } from "../lib/prefs";
 import { UserHome } from "../components/UserHome";
+import { LastCrashNotice } from "../components/LastCrashNotice";
+import { AvStaleCard } from "../components/AvStaleCard";
 import { summarize as summarizeForText, summaryText, type UserInput } from "../lib/userHome";
 import { bytes, duration, loadColor, rate, ago } from "../lib/format";
 import { FirstSteps } from "../components/FirstSteps";
@@ -82,7 +84,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function Dashboard({ onNavigate }: { onNavigate: (page: PageId, focus?: string | null) => void }) {
+export function Dashboard({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigate: (page: PageId, focus?: string | null) => void }) {
   const { metrics: m, history, error } = useLiveMetrics(getPrefs().refreshMs);
   const { sensors } = useSensors(5000);
   const machine = useMachineState();
@@ -386,6 +388,9 @@ export function Dashboard({ onNavigate }: { onNavigate: (page: PageId, focus?: s
 
   return (
     <div className="mx-auto flex max-w-(--page-max) flex-col gap-5 px-8 py-6">
+      <LastCrashNotice />
+      {/* Antivirus caducado con Defender apagado: no sale nada si el equipo está protegido. */}
+      <AvStaleCard isAdmin={isAdmin} onNavigate={(p) => onNavigate(p)} />
       {userMode && <UserHome input={userInput} busy={busy === "fix" ? "fix" : reviewing ? "review" : null} onFix={userFix} onTellTechnician={tellTechnician} onReview={() => void review()} />}
       {/* Veredicto */}
       <Card className={`relative isolate flex flex-wrap items-center gap-x-6 gap-y-4 overflow-hidden px-7 py-6 ${verdict.tone}`}>

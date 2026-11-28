@@ -67,11 +67,11 @@ export async function buildEntries(intent: ActionIntent, query: string): Promise
         return entry(
           `unlock:${h.sam}`,
           `Desbloquear a ${name}`,
-          h.disabled ? "Cuenta desactivada: desbloquear no la activa" : h.lockedHint ? "Tuvo un bloqueo · queda en el diario" : "Sin bloqueo conocido · queda en el diario",
+          h.disabled ? "Cuenta desactivada: desbloquear no la activa" : h.lockedHint ? "Tuvo un bloqueo · queda en el Historial" : "Sin bloqueo conocido · queda en el Historial",
           true,
           async () => {
             await peopleApi.unlock(h.sam);
-            return { ok: true, text: `Cuenta de ${name} desbloqueada · queda en el diario` };
+            return { ok: true, text: `Cuenta de ${name} desbloqueada · queda en el Historial` };
           },
           { detail: h.sam },
         );

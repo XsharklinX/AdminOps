@@ -309,7 +309,7 @@ export function DriverDrawer({
             )}
             {verdict === "ok" && (
               <Notice tone="ok">
-                {target.kind === "printer" ? target.printer.name : name} con el driver {describeDriver(result.newDriver, result.newVersion)}. Queda anotado en el diario del equipo.
+                {target.kind === "printer" ? target.printer.name : name} con el driver {describeDriver(result.newDriver, result.newVersion)}. Queda anotado en el Historial del equipo.
               </Notice>
             )}
             {verdict === "undone" && <Notice tone="warn">Deshecho: vuelve a {describeDriver(result.previousDriver, result.previousVersion)}.</Notice>}

@@ -25,7 +25,7 @@ export const SECTIONS: Partial<Record<PageId, Section[]>> = {
     { id: "connected", label: "Conectados", keywords: "dispositivos conectados administrador de dispositivos sin driver enchufado usb lector de tarjetas desconocido error codigo 28 recien conectado" },
     { id: "performance", label: "Rendimiento", keywords: "lento historial grafica procesador memoria picos va lento desde semana" },
     { id: "recorder", label: "Grabar el fallo", keywords: "grabar pantalla video grabacion fallo error aleatorio a veces se cuelga no responde se congela solo pasa cuando el usuario lo hace reproducir problema que no consigo ver captura linea de tiempo" },
-    { id: "security", label: "Seguridad", keywords: "antivirus firewall bitlocker defender nota" },
+    { id: "security", label: "Seguridad", keywords: "antivirus firewall bitlocker defender nota navegador secuestrado extensiones buscador pagina de inicio publicidad" },
     { id: "boots", label: "Arranques y cuelgues", keywords: "pantallazo azul bsod pantalla azul cuelgue reinicio apagon tarda en arrancar bugcheck minidump" },
     { id: "peripherals", label: "Probar periféricos", keywords: "teclado pixel muerto pantalla altavoz sonido microfono no me oyen camara webcam probar" },
     { id: "displays", label: "Pantallas", keywords: "monitor borroso estirado segundo monitor no detecta pantalla resolucion escala hz frecuencia hdmi displayport duplicar extender proyector" },
@@ -57,7 +57,7 @@ export const SECTIONS: Partial<Record<PageId, Section[]>> = {
   router: [
     { id: "router", label: "Red y router", keywords: "wifi router contraseña wifi conexion" },
     { id: "devices", label: "Dispositivos", keywords: "escanear red equipos conectados ip mac" },
-    { id: "speed", label: "Velocidad y diagnóstico", keywords: "test velocidad lento internet reparar red" },
+    { id: "speed", label: "Velocidad y diagnóstico", keywords: "test velocidad lento internet reparar red hora del equipo reloj fecha zona horaria carpeta compartida servidor no puedo entrar 0x80070035" },
     { id: "usage", label: "Uso de la red", keywords: "internet va lento quien usa internet consume ancho de banda subida bajada onedrive sincronizando descarga videollamada se corta come se come comiendo pausar onedrive que programa gasta internet" },
     { id: "watch", label: "Vigilante de la conexión", keywords: "cortes se corta internet intermitente se cae la conexion proveedor ping continuo" },
     { id: "tools", label: "Herramientas de red", keywords: "ping traceroute puertos dns hosts nslookup calculadora subred mascara cidr" },

@@ -26,11 +26,11 @@ fn timeout_of(t: &Tweak) -> Option<Duration> {
 /// (`$UserTemp`, `$UserHive`…) y el límite y la cancelación de la tarea.
 fn run_script(body: &str, task: Option<&Task>, timeout: Option<Duration>) -> Result<String, String> {
     let script = format!("{}{body}", crate::target_user::script_prelude());
-    let opts = match task {
-        Some(task) => task.opts(timeout),
-        None => ps::Opts { timeout, task: None },
-    };
-    ps::powershell_opts(&script, opts)
+    match task {
+        // Con tarea: PowerShell reutilizable en modo trabajo (cancelable, ver pspool).
+        Some(task) => ps::powershell_job(&script, task.opts(timeout)),
+        None => ps::powershell_opts(&script, ps::Opts { timeout, task: None }),
+    }
 }
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -150,6 +150,7 @@ pub fn restore(t: Option<&Tweak>, backups: &[Backup], task: Option<&Task>) -> Re
             }
             Backup::SmbSigning { previous } => crate::scanfolder::restore_signing(*previous),
             Backup::NetworkCategory { interface_index, previous } => crate::scanfolder::restore_network_category(*interface_index, previous),
+            Backup::FileRename { from, to } => crate::fixes::undo_rename(from, to),
         };
         if let Err(e) = r {
             errors.push(e);

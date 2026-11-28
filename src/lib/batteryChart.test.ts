@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { dayNumber, floorOf, healthOf, monthsText, monthTicks } from "./batteryChart";
+import { dayNumber, floorOf, healthOf, monthsText, monthTicks, verdictOf } from "./batteryChart";
 
 describe("la batería en el tiempo", () => {
+  it("da la frase según la capacidad", () => {
+    expect(verdictOf(80).text).toBe("Bien");
+    expect(verdictOf(79.9).tone).toBe("warn");
+    expect(verdictOf(60).text).toBe("Gastada: dura menos que nueva");
+    expect(verdictOf(59).text).toBe("Conviene cambiarla");
+  });
+
   it("calcula la capacidad sobre la de fábrica", () => {
     expect(healthOf({ full: 35_500, design: 50_000 })).toBeCloseTo(71);
     expect(healthOf({ full: 1, design: 0 })).toBe(0);

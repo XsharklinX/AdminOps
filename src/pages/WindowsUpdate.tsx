@@ -202,7 +202,7 @@ export function WindowsUpdate({ isAdmin }: { isAdmin: boolean }) {
         </div>
         <div className="mt-3 flex flex-wrap gap-2 border-t border-line/60 pt-3">
           <Button kind="ghost" onClick={repair} disabled={!isAdmin || busy !== null}>
-            {busy === "repair" ? <Loader2 size={13} className="animate-spin" /> : <Wrench size={13} />} Reparar Windows Update
+            {busy === "repair" ? <Loader2 size={13} className="animate-spin" /> : <Wrench size={13} />} Reiniciar Windows Update entero
           </Button>
           <Button kind="ghost" onClick={() => toolboxApi.launch("set-update")}>
             Abrir Windows Update

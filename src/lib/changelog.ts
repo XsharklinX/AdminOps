@@ -18,6 +18,24 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.4",
+    title: "Problemas de oficina resueltos, la barra a tu manera y una AdminOps más rápida",
+    added: [
+      "Resolver un problema entiende cómo lo dice el usuario («no me sale el internet») y trae arreglos nuevos: Outlook que no abre, Teams en blanco, OneDrive que no sincroniza, reparar Office, carpeta compartida que no abre, Windows Update atascado, navegador secuestrado, impresora predeterminada que cambia sola y hora del equipo mal.",
+      "Qué está llenando el disco, salud de la batería y aviso si el antivirus caducó y Defender está apagado.",
+      "La barra del cohete: botón para activarla desde la barra lateral, «Ocultar hasta reiniciar», opciones con clic derecho en cada herramienta, pegada al borde, atajos propios, impresora con cola y página de prueba, y teclado con vista previa.",
+      "Procesos agrupados por programa, desinstalar varios programas a la vez y «Hacer las N» en Inicio.",
+      "Ctrl+K recuerda lo que más usas, buscador en Ajustes, avisos de notas que se repiten y «Actualizar al cerrar AdminOps».",
+      "Los arreglos van más rápido: un solo PowerShell para todos.",
+    ],
+    fixed: [
+      "La barra del cohete ya no se queda apagada: si su ventana se cierra, vuelve sola.",
+      "La velocidad de internet ya no se pierde al cambiar de herramienta.",
+      "Los ajustes que Windows deshace solo se marcan en el Historial con «Volver a aplicar».",
+      "Si AdminOps se cierra de golpe, al abrirla dice dónde pasó.",
+    ],
+  },
+  {
     version: "1.5.3",
     title: "Actualizaciones que no fallan, la barra a tu medida y notas que avisan",
     added: [

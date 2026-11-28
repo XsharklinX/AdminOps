@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { contactsApi, disksApi, faultRecApi, kbdApi, printersApi, tweaksApi, type Contact, type KbdState, type PrinterInfo } from "../lib/api";
-import { barApi, type BarWireless } from "../lib/api/rocketbar";
+import { barApi, type BarWireless, type PrintJobs } from "../lib/api/rocketbar";
+import { kbdPreview } from "../lib/kbdPreview";
 import { loadUiPref, saveUiPref } from "../lib/api/uipref";
 
 /**
@@ -12,7 +13,7 @@ export const EXTRA_TOOLS: readonly ExtraTool[] = ["contacts", "printer", "screen
 export const isExtra = (t: string): t is ExtraTool => (EXTRA_TOOLS as readonly string[]).includes(t);
 
 /** Alto de cada panel (la ventana de la barra se ajusta a él). */
-export const EXTRA_H: Record<ExtraTool, number> = { contacts: 300, printer: 236, screens: 128, wifi: 168, keyboard: 250, folders: 218, restart: 206 };
+export const EXTRA_H: Record<ExtraTool, number> = { contacts: 300, printer: 300, screens: 128, wifi: 168, keyboard: 320, folders: 218, restart: 206 };
 
 const btn = "rounded-md px-2 py-[4px] text-left text-[11.5px] font-medium text-[#e8eef4] transition-colors hover:bg-[#2e3b49] disabled:opacity-50";
 const chip = "rounded-md bg-[#2e3b49] px-2 py-[3px] text-[11px] font-medium text-[#e8eef4] transition-colors hover:bg-[#3a4959] disabled:opacity-50";
@@ -131,64 +132,135 @@ function printerState(p: PrinterInfo): { text: string; tone: string } {
   return { text: "lista", tone: "#3ecf8e" };
 }
 
-/** La impresora: su estado, vaciar la cola atascada y cambiar la predeterminada. */
+/** La impresora: su estado, la página de prueba, los documentos atascados (con su cola) y cambiar la predeterminada. */
 function Printer({ base }: { base: string }) {
   const [list, setList] = useState<PrinterInfo[] | null>(null);
+  // La que se mira: la predeterminada, o la que se elija en el desplegable.
+  const [sel, setSel] = useState<string | null>(null);
+  const [queue, setQueue] = useState<PrintJobs | null>(null);
   const [busy, setBusy] = useState(false);
   const { msg, setMsg } = useMsg();
-  const load = () =>
-    printersApi.list().then(
-      (l) => setList(l.filter((p) => !p.virtual).sort((a, b) => Number(b.default) - Number(a.default)).slice(0, 4)),
-      (e) => setMsg({ text: String(e), ok: false }),
-    );
-  useEffect(() => void load(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const load = useCallback(
+    () =>
+      printersApi.list().then(
+        (l) => {
+          const v = l.filter((p) => !p.virtual).sort((a, b) => Number(b.default) - Number(a.default));
+          setList(v);
+          setSel((cur) => (cur && v.some((p) => p.name === cur) ? cur : (v.find((p) => p.default) ?? v[0])?.name ?? null));
+        },
+        (e) => setMsg({ text: String(e), ok: false }),
+      ),
+    [setMsg],
+  );
+  const loadQueue = useCallback((name: string) => barApi.printJobs(name).then(setQueue, (e) => setMsg({ text: String(e), ok: false })), [setMsg]);
+  useEffect(() => void load(), [load]);
+  useEffect(() => {
+    if (!sel) return;
+    setQueue(null);
+    void loadQueue(sel);
+  }, [sel, loadQueue]);
   const act = (p: Promise<unknown>, ok: (r: unknown) => string) => {
     setBusy(true);
     p.then(
-      (r) => {
-        setMsg({ text: ok(r), ok: true });
-        void load();
-      },
+      (r) => setMsg({ text: ok(r), ok: true }),
       (e) => setMsg({ text: String(e), ok: false }),
-    ).finally(() => setBusy(false));
+    ).finally(() => {
+      setBusy(false);
+      void load();
+      if (sel) void loadQueue(sel);
+    });
   };
-  const def = list?.find((p) => p.default) ?? null;
+  const cur = list?.find((p) => p.name === sel) ?? null;
+  const jobs = queue?.jobs ?? [];
+  // Sin administrador, los documentos de otros usuarios no se pueden cancelar.
+  const needTech = !!queue && !queue.elevated && jobs.some((j) => !j.mine);
   return (
     <div className={base} role="dialog" aria-label="La impresora">
       <div className={title}>La impresora</div>
       {list === null ? (
         <div className={muted}>Preguntando a Windows…</div>
-      ) : list.length === 0 ? (
+      ) : list.length === 0 || !cur ? (
         <div className={muted}>No hay ninguna impresora instalada.</div>
       ) : (
         <>
-          {def && (
-            <div className="mb-1 rounded-md bg-[#0e1319] px-2 py-[5px]">
-              <div className="truncate text-[11.5px] font-semibold text-[#e8eef4]">{def.name}</div>
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[#76869a]">Predeterminada</span>
-                <span style={{ color: printerState(def).tone }}>{printerState(def).text}</span>
-              </div>
-              {def.jobs > 0 && (
-                <button type="button" disabled={busy} className={`${primary} mt-1`} onClick={() => act(printersApi.clearQueue(def.name), (r) => (typeof r === "string" && r ? r : "Cola vaciada"))}>
-                  Vaciar la cola
-                </button>
-              )}
-            </div>
+          {list.length > 1 ? (
+            <select
+              value={cur.name}
+              onChange={(e) => setSel(e.target.value)}
+              aria-label="Impresora"
+              className="mb-1 w-full rounded-md border border-[#2e3b49] bg-[#0e1319] px-2 py-[4px] text-[11.5px] text-[#e8eef4] outline-none focus:border-[#5b8def]"
+            >
+              {list.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.name}
+                  {p.default ? " (predeterminada)" : ""}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="truncate text-[11.5px] font-semibold text-[#e8eef4]">{cur.name}</div>
           )}
-          {list
-            .filter((p) => !p.default)
-            .map((p) => (
-              <div key={p.name} className="flex items-center justify-between gap-2 py-[2px] text-[11.5px]">
-                <span className="min-w-0 truncate text-[#e8eef4]">{p.name}</span>
-                <span className="shrink-0 text-[10.5px]" style={{ color: printerState(p).tone }}>
-                  {printerState(p).text}
-                </span>
-                <button type="button" disabled={busy} className={`${chip} shrink-0`} onClick={() => act(printersApi.setDefault(p.name), () => `Ahora imprime en ${p.name}`)}>
-                  Usar esta
-                </button>
+          <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
+            {cur.default ? (
+              <span className="text-[#76869a]">Predeterminada</span>
+            ) : (
+              <button type="button" disabled={busy} className={chip} onClick={() => act(printersApi.setDefault(cur.name), () => `Ahora imprime en ${cur.name}`)}>
+                Usar esta
+              </button>
+            )}
+            <span style={{ color: printerState(cur).tone }}>{printerState(cur).text}</span>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            <button type="button" disabled={busy} className={chip} onClick={() => act(printersApi.testPage(cur.name), () => "Página de prueba enviada")}>
+              Página de prueba
+            </button>
+            <button
+              type="button"
+              disabled={busy || needTech || jobs.length === 0}
+              className={primary}
+              title={needTech ? "Hay documentos de otros usuarios: para vaciar la cola hace falta el administrador" : undefined}
+              onClick={() => act(printersApi.clearQueue(cur.name), (r) => (typeof r === "string" && r ? r : "Cola vaciada"))}
+            >
+              {needTech ? "Pide modo técnico" : "Vaciar la cola"}
+            </button>
+          </div>
+          <div className="mt-1.5 border-t border-[#2e3b49] pt-1">
+            <div className="text-[11px] font-semibold text-[#a8b4c0]">Documentos atascados</div>
+            {queue === null ? (
+              <div className={muted}>Mirando la cola…</div>
+            ) : jobs.length === 0 ? (
+              <div className="text-[11px] text-[#3ecf8e]">No hay ningún documento en la cola.</div>
+            ) : (
+              <div className="max-h-[104px] overflow-y-auto">
+                {jobs.map((j) => {
+                  const locked = !j.mine && !queue.elevated;
+                  return (
+                    <div key={j.id} className="flex items-center justify-between gap-2 py-[2px]">
+                      <div className="min-w-0">
+                        <div className="truncate text-[11.5px] text-[#e8eef4]" title={j.document}>
+                          {j.document || "Documento sin nombre"}
+                        </div>
+                        <div className="truncate text-[10.5px] text-[#76869a]">
+                          {j.mine ? "tú" : j.user} · {j.status}
+                          {locked && <span className="text-[#f5b84b]"> · pide modo técnico</span>}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy || locked}
+                        className={`${chip} shrink-0`}
+                        aria-label={`Cancelar ${j.document}`}
+                        title={locked ? "Es de otro usuario: para cancelarlo hace falta el administrador" : "Cancelar este documento"}
+                        onClick={() => act(barApi.cancelPrintJob(cur.name, j.id), () => "Documento cancelado")}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
-            ))}
+            )}
+          </div>
         </>
       )}
       <Msg msg={msg} />
@@ -301,6 +373,8 @@ function Keyboard({ base }: { base: string }) {
   const load = () => kbdApi.state().then(setS, (e) => setMsg({ text: String(e), ok: false }));
   useEffect(() => void load(), []); // eslint-disable-line react-hooks/exhaustive-deps
   const onlySpanish = !!s && s.rows.length > 0 && s.rows.every((r) => /^es\b/i.test(r.tag));
+  const active = s?.rows.find((r) => r.active) ?? null;
+  const [test, setTest] = useState("");
   const act = (p: Promise<string>, after?: () => void) => {
     setBusy(true);
     p.then(
@@ -324,24 +398,55 @@ function Keyboard({ base }: { base: string }) {
       ) : (
         <>
           {/* Cada teclado instalado: tocarlo lo pone ya, en todos los programas (sin quitar los demás). */}
-          <div className="max-h-[132px] overflow-y-auto">
-            {s.rows.map((r) => (
-              <button
-                key={`${r.tag}-${r.klid ?? ""}`}
-                type="button"
-                disabled={busy || r.active || !r.klid || s.otherUser}
-                className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-[3px] text-left text-[11.5px] ${r.active ? "bg-[#1b242e] text-[#e8eef4]" : "text-[#a8b4c0] hover:bg-[#1b242e] hover:text-[#e8eef4]"} disabled:cursor-default`}
-                title={r.active ? "Es el que escribe ahora" : "Escribir con este teclado"}
-                onClick={() => r.klid && act(kbdApi.use(r.langId, r.klid))}
-              >
-                <span className="min-w-0 truncate">
-                  {r.language} · {r.layout}
-                </span>
-                {r.active && <span className="shrink-0 text-[#3ecf8e]">✓</span>}
-              </button>
-            ))}
+          <div className="max-h-[150px] overflow-y-auto">
+            {s.rows.map((r) => {
+              // Las teclas que cambian respecto al español (si se conoce el teclado).
+              const hints = kbdPreview(r.klid);
+              return (
+                <div key={`${r.tag}-${r.klid ?? ""}`}>
+                  <button
+                    type="button"
+                    disabled={busy || r.active || !r.klid || s.otherUser}
+                    className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-[3px] text-left text-[11.5px] ${r.active ? "bg-[#1b242e] text-[#e8eef4]" : "text-[#a8b4c0] hover:bg-[#1b242e] hover:text-[#e8eef4]"} disabled:cursor-default`}
+                    title={r.active ? "Es el que escribe ahora" : "Escribir con este teclado"}
+                    onClick={() => r.klid && act(kbdApi.use(r.langId, r.klid))}
+                  >
+                    <span className="min-w-0 truncate">
+                      {r.language} · {r.layout}
+                    </span>
+                    {r.active && <span className="shrink-0 text-[#3ecf8e]">✓</span>}
+                  </button>
+                  {hints && (
+                    <div className="flex flex-wrap gap-x-2 px-2 pb-[3px] text-[10.5px] leading-[13px] text-[#76869a]" title="Teclas que cambian respecto al español">
+                      {hints.map((h) => (
+                        <span key={h.ch}>
+                          <b className="text-[#a8b4c0]">{h.ch}</b> {h.how}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
           {s.rows.length > 1 && <div className="mt-0.5 text-[10.5px] text-[#76869a]">También con {s.shortcut.label}</div>}
+          {/* Probar el teclado en uso antes de dejarlo. */}
+          {active && (
+            <div className="mt-1">
+              <div className="mb-[2px] text-[10.5px] text-[#76869a]">
+                Prueba aquí · {active.language} · {active.layout}
+              </div>
+              <input
+                value={test}
+                onChange={(e) => setTest(e.target.value)}
+                aria-label="Prueba aquí"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="Escribe ñ, @, ¿, ´, ç…"
+                className="w-full rounded-md border border-[#2e3b49] bg-[#0e1319] px-2 py-[4px] text-[11.5px] text-[#e8eef4] outline-none placeholder:text-[#76869a] focus:border-[#5b8def]"
+              />
+            </div>
+          )}
           <div className="mt-1 flex flex-wrap gap-1">
             {!onlySpanish && s.hasSpanish && !s.otherUser && (
               <button

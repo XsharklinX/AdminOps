@@ -1,9 +1,14 @@
 mod agenda;
+mod avstate;
+mod browseraudit;
+mod sharecheck;
+mod timecheck;
 mod bootlog;
 mod comms;
 mod desktopicons;
 mod vdesk;
 mod inuse;
+mod energy;
 mod context;
 mod perfhistory;
 mod problems;
@@ -70,6 +75,7 @@ mod toast;
 mod evtwatch;
 mod games;
 mod safestart;
+mod crashmark;
 mod ocr;
 mod discovery;
 mod quicknote;
@@ -116,6 +122,7 @@ mod power;
 mod remote;
 mod rocket;
 mod rocketplus;
+mod rocketguard;
 mod usbpolicy;
 mod camfix;
 mod lostwin;
@@ -162,6 +169,7 @@ mod filelocks;
 mod errlens;
 mod testuser;
 mod culprit;
+mod autoreturn;
 
 use tauri::Manager;
 
@@ -172,6 +180,8 @@ pub fn run() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         log::error!("Fallo interno: {info}");
+        // Y a la marca «en marcha», para explicar el cierre de golpe la próxima vez (ver crashmark.rs).
+        crashmark::note_panic(&info.to_string());
         default_hook(info);
     }));
     // Modo prueba: `adminops.exe --roundtrip informe.json [--only id1,id2]`.
@@ -209,6 +219,8 @@ pub fn run() {
             std::process::exit(0);
         }
         rocketplus::mark_rocket_only();
+        // Si el arranque de este usuario apunta a un AdminOps que ya no está, se quita.
+        rocketplus::drop_stale_startup();
     }
     let orphans = if rocket_only { 0 } else { boottime::step("Navegador de sesiones anteriores", webview_orphans::kill_orphans) };
     if orphans > 0 {
@@ -311,6 +323,10 @@ pub fn run() {
                 elevation::is_elevated(),
                 paths::is_portable()
             );
+            // Elevada: las carpetas de intercambio con el usuario de la sesión que quedaron de otras veces (en segundo plano).
+            if elevation::is_elevated() {
+                std::thread::spawn(shellopen::clean_orphan_exchange_dirs);
+            }
             if let Ok(n) = std::env::var("ADMINOPS_ORPHANS") {
                 log::warn!("Cerrados {n} procesos del navegador interno que seguían vivos de una sesión anterior");
             }
@@ -322,6 +338,11 @@ pub fn run() {
             if rocketplus::rocket_only() {
                 // Apagado (o dentro de la app) en Ajustes: el del inicio de sesión no se queda.
                 if workflow::settings(app.handle()).rocket != "desktop" {
+                    std::process::exit(0);
+                }
+                // «Ocultar hasta reiniciar» en este arranque y este inicio de sesión: tampoco se abre.
+                if rocketguard::hidden_now(app.handle()) {
+                    log::info!("Solo el cohete: la barra está oculta hasta reiniciar; no se abre.");
                     std::process::exit(0);
                 }
                 // Solo el cohete: sin ventana principal ni nada en segundo plano. Primero el cohete y luego
@@ -336,6 +357,7 @@ pub fn run() {
                 rocketplus::start_hotkey(app.handle().clone());
                 rocketbar::start_hotkey(app.handle().clone());
                 rocketplus::start_brain(app.handle().clone());
+                rocketguard::start(app.handle().clone());
                 rocketplus::watch_full(app.handle().clone());
                 // Avisos de las notas también con AdminOps cerrada (solo avisa si la entera no está abierta).
                 notebook::start(app.handle().clone());
@@ -405,6 +427,8 @@ pub fn run() {
             rocketplus::start_hotkey(app.handle().clone());
                 rocketbar::start_hotkey(app.handle().clone());
             rocketplus::start_brain(app.handle().clone());
+            // Vigilante de la ventana del cohete (la reabre si se cierra sola).
+            rocketguard::start(app.handle().clone());
             // Lo que se enchufa y se quita (Hardware → Conectados). También a salvo: su ventana oculta
             // es la que avisa a Pantallas de que cambió un monitor.
             connected::start(app.handle().clone());
@@ -419,6 +443,8 @@ pub fn run() {
             if std::env::args().any(|a| a == "--auditoria") {
                 audit::set(true);
             }
+            // Cierre de golpe explicado: la marca «en marcha» de esta sesión (ver crashmark.rs).
+            crashmark::begin(app.handle());
             // Limpieza de datos antiguos, si está activada (en segundo plano).
             let handle = app.handle().clone();
             std::thread::spawn(move || {
@@ -446,6 +472,11 @@ pub fn run() {
             rocketbar::bar_profile,
             kbdlang::kbd_use,
             inuse::device_in_use,
+            energy::energy_state,
+            rocketbar::bar_hotkey_status,
+            rocketbar::bar_hotkeys_suspend,
+            rocketbar::bar_print_jobs,
+            rocketbar::bar_cancel_print_job,
             rocketbar::bar_ticket_extras,
             appcare::selfcheck_after_update,
             usbpolicy::usb_hidden,
@@ -462,6 +493,7 @@ pub fn run() {
             tweaks::run_action,
             tweaks::fix_finding,
             tweaks::get_journal,
+            tweaks::recheck_applied,
             tweaks::create_restore_point,
             tweaks::list_restore_points,
             tweaks::open_system_restore,
@@ -543,6 +575,7 @@ pub fn run() {
             camfix::cam_allow,
             camfix::cam_enable,
             rocket::rocket_bar,
+            rocket::rocket_memory_level,
             rocketbar::bar_fixes,
             rocketbar::bar_open_comm,
             rocketbar::bar_quick_assist,
@@ -561,6 +594,7 @@ pub fn run() {
             notebook::notes_index,
             notebook::notes_save,
             notebook::notes_delete,
+            notebook::notes_image,
             uipref::ui_pref_get,
             uipref::ui_pref_set,
             faultrec::faultrec_attach_case,
@@ -571,6 +605,9 @@ pub fn run() {
             webnotif::web_notifications_remove,
             rocket::rocket_set_mode,
             rocket::rocket_open_main,
+            rocketguard::rocket_status,
+            rocketguard::rocket_hide_until_restart,
+            rocketguard::rocket_show_bar,
             power::power_state,
             power::power_profiles,
             power::power_set,
@@ -809,6 +846,10 @@ pub fn run() {
             space::scan_space,
             space::cancel_space_scan,
             space::space_freeable,
+            space::fill::space_fill_map,
+            space::fill::space_fill_candidates,
+            space::fill::space_fill_review,
+            space::fill::space_fill_delete,
             space::space_recycle,
             space::space_folder,
             space::space_files,
@@ -870,6 +911,18 @@ pub fn run() {
             maintenance::set_maintenance_schedule,
             keys::try_shortcut,
             security::security_audit,
+            avstate::av_stale_check,
+            avstate::av_remove_stale,
+            avstate::av_enable_defender,
+            sharecheck::share_check,
+            sharecheck::share_forget_credential,
+            sharecheck::share_close_connections,
+            sharecheck::share_private_network,
+            timecheck::time_check,
+            browseraudit::browser_audit,
+            browseraudit::browser_remove_extension,
+            browseraudit::browser_open_reset,
+            printers::printer_default_pinned,
             security::bitlocker_status,
             security::bitlocker_keys,
             security::bitlocker_export,
@@ -992,6 +1045,8 @@ pub fn run() {
             appcare::data_cleanup,
             appcare::check_update,
             appcare::install_update,
+            appcare::update_pending,
+            appcare::update_pending_cancel,
             appcare::open_release_page,
             winwatch::list_windows_alerts,
             troubleshoot::troubleshoot_check,
@@ -1111,6 +1166,7 @@ pub fn run() {
             askpc::ask_pc,
             stations::station_action,
             sheet::machine_sheet,
+            sheet::machine_sheet_cached,
             sheet::open_warranty,
             appbackup::backup_app_data,
             appbackup::restore_app_data,
@@ -1138,11 +1194,16 @@ pub fn run() {
             testuser::delete_test_user,
             culprit::bisect_note,
             appcare::previous_version,
+            autoreturn::auto_return_status,
+            autoreturn::auto_return_repair,
             appcare::rollback_previous,
             safestart::safe_start_info,
             safestart::session_page,
             safestart::safe_start_leave,
             safestart::safe_start_report,
+            crashmark::last_crash,
+            crashmark::last_crash_report,
+            crashmark::last_crash_dismiss,
         ]))
         .build(context)
         .expect("error while building tauri application")
@@ -1152,6 +1213,9 @@ pub fn run() {
                 // Salió bien: la próxima vez arranca normal (ver safestart.rs). Lo primero: si Windows
                 // o un instalador matan el proceso mientras se cierra lo demás, ya no cuenta como fallo.
                 safestart::end_clean();
+                crashmark::end_clean();
+                // «Al cerrar AdminOps»: la actualización que se dejó descargada se instala ahora.
+                appcare::run_pending_on_exit();
                 // «Salir» (botón, menú del reloj) no destruye la ventana: el cohete se queda también así.
                 rocketplus::leave_rocket_behind(app);
                 displays::restore_pending_on_exit(app);

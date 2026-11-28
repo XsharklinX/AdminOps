@@ -457,7 +457,7 @@ function CloseDialog({ current, onClose, onClosed }: { current: Case; onClose: (
             </div>
           </div>
           <p className="mt-2 text-[11px] text-mute">
-            Sale del diario: cada línea es algo que se hizo de verdad en AdminOps. Puedes retocarla antes de pegarla.
+            Sale del Historial: cada línea es algo que se hizo de verdad en AdminOps. Puedes retocarla antes de pegarla.
             {WEB_TICKETS && " Para «Pegar en Tickets», deja antes seleccionado en el portal el campo donde va la resolución."}
           </p>
         </>

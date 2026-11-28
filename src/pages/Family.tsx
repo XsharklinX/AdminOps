@@ -331,7 +331,7 @@ function Schedule() {
             </div>
           )}
           <div className="mt-3 flex items-center justify-between gap-3">
-            <p className="text-[11px] text-mute">Haz clic o arrastra sobre las horas. Solo cuentas locales; tu propia cuenta no se puede limitar.</p>
+            <p className="text-[11px] text-mute">Pulsa o arrastra sobre las horas. Solo cuentas locales; tu propia cuenta no se puede limitar.</p>
             <Button onClick={save} disabled={!user || !dirty}>
               <Save size={14} /> Guardar horario
             </Button>

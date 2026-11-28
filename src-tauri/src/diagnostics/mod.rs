@@ -618,7 +618,7 @@ fn evaluate(d: &Diagnostics) -> Vec<Finding> {
             );
         }
         let update_actions =
-            || vec![tool("Windows Update", Tool::WindowsUpdate), fix("Reparar Windows Update", "repair.windows-update", false)];
+            || vec![tool("Windows Update", Tool::WindowsUpdate), fix("Reiniciar Windows Update entero", "repair.windows-update", false)];
         match s.last_update.as_deref().and_then(days_since) {
             Some(days) if days >= 90 => f.push(
                 finding(Bad, "Seguridad", format!("Última actualización hace {days} días"), Some("Revisar Windows Update.".into()))

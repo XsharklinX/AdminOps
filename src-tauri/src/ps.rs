@@ -90,9 +90,21 @@ pub(crate) fn kill_tree(pid: u32) {
         .status();
 }
 
+/// ¿Está `pid` anotado en alguna tarea? Un proceso de trabajos que sigue anotado no se devuelve a la lista de libres
+/// (lo podría matar un «Cancelar» de su tarea anterior cuando ya trabaja para otra).
+pub(crate) fn is_tracked(pid: u32) -> bool {
+    RUNNING.lock().unwrap_or_else(|e| e.into_inner()).values().any(|v| v.contains(&pid))
+}
+
 /// Cancela todo lo que se esté ejecutando bajo `task`. Devuelve si había algo.
+///
+/// Todo bajo el mismo cerrojo de `RUNNING`: la marca de cancelada, la lista de procesos y su cierre. Así un proceso
+/// solo se mata si en ese momento sigue anotado a ESTA tarea (un proceso de trabajos que acaba de terminar se quita
+/// con `untrack`, que espera a este cerrojo, y ya no puede pasar a otra tarea a mitad del cierre), y una tarea que
+/// se anota después ve la marca (`pspool::job_finished` vuelve a mirarla tras `track`).
 pub fn cancel(task: &str) -> bool {
-    let pids = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).get(task).cloned().unwrap_or_default();
+    let running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+    let pids = running.get(task).cloned().unwrap_or_default();
     if pids.is_empty() {
         // Sin procesos: se marca si la tarea está en marcha (su bucle lo ve y para).
         if !LIVE.lock().unwrap_or_else(|e| e.into_inner()).contains_key(task) {
@@ -107,6 +119,7 @@ pub fn cancel(task: &str) -> bool {
     for pid in pids {
         kill_tree(pid);
     }
+    drop(running);
     true
 }
 
@@ -130,12 +143,28 @@ fn run(cmd: Command, label: &str, detail: &str, opts: Opts) -> Result<String, St
     run_with_input(cmd, label, detail, opts, None)
 }
 
-fn run_with_input(mut cmd: Command, label: &str, detail: &str, opts: Opts, input: Option<String>) -> Result<String, String> {
+fn run_with_input(cmd: Command, label: &str, detail: &str, opts: Opts, input: Option<String>) -> Result<String, String> {
     if let Some(t) = opts.task {
         if is_cancelled(t) {
             return Err(CANCELLED_MSG.into());
         }
     }
+    let start = Instant::now();
+    let finished = run_to_end(cmd, label, opts, input)?;
+    outcome(label, detail, opts, start, finished)
+}
+
+/// Cómo terminó un proceso (o un trabajo del PowerShell reutilizable, ver pspool):
+/// el texto que ve la interfaz sale de `outcome` en los dos casos.
+pub(crate) struct Finished {
+    pub timed_out: bool,
+    /// `(éxito, código)`; `None` si no se pudo saber.
+    pub status: Option<(bool, Option<i32>)>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+fn run_to_end(mut cmd: Command, label: &str, opts: Opts, input: Option<String>) -> Result<Finished, String> {
     cmd.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
     let start = Instant::now();
     let mut child = cmd.spawn().map_err(|e| format!("No se pudo iniciar {label}: {e}"))?;
@@ -189,6 +218,13 @@ fn run_with_input(mut cmd: Command, label: &str, detail: &str, opts: Opts, input
     }
     let stdout = String::from_utf8_lossy(&out_h.join().unwrap_or_default()).trim().to_string();
     let stderr = String::from_utf8_lossy(&err_h.join().unwrap_or_default()).trim().to_string();
+    Ok(Finished { timed_out, status: status.map(|s| (s.success(), s.code())), stdout, stderr })
+}
+
+/// Resultado para la interfaz: cancelado, tiempo agotado, salida o el error limpio
+/// (lo de stderr o, si está vacío, lo de stdout; sin nada, «Código de salida …»).
+pub(crate) fn outcome(label: &str, detail: &str, opts: Opts, start: Instant, f: Finished) -> Result<String, String> {
+    let Finished { timed_out, status, stdout, stderr } = f;
     let ms = start.elapsed().as_millis();
 
     if opts.task.is_some_and(is_cancelled) {
@@ -201,7 +237,7 @@ fn run_with_input(mut cmd: Command, label: &str, detail: &str, opts: Opts, input
         return Err(format!("{label} tardó más de {secs} s y se detuvo."));
     }
     match status {
-        Some(s) if s.success() => {
+        Some((true, _)) => {
             if ms > 3000 {
                 log::info!("{label} ok en {ms} ms: {detail}");
             } else {
@@ -212,7 +248,7 @@ fn run_with_input(mut cmd: Command, label: &str, detail: &str, opts: Opts, input
         s => {
             let raw = if stderr.is_empty() { stdout } else { stderr };
             let msg = clean_error(&raw);
-            let msg = if msg.is_empty() { format!("Código de salida {:?}", s.and_then(|s| s.code())) } else { msg };
+            let msg = if msg.is_empty() { format!("Código de salida {:?}", s.and_then(|(_, code)| code)) } else { msg };
             log::warn!("{label} falló en {ms} ms: {detail} → {msg}");
             Err(msg)
         }
@@ -236,15 +272,52 @@ pub fn powershell_opts(script: &str, opts: Opts) -> Result<String, String> {
     if opts.task.is_none() && std::env::var_os("ADMINOPS_NO_PS_POOL").is_none() {
         return crate::pspool::query(script, opts.timeout, &summary(script));
     }
-    let full = format!(
+    powershell_process(script, opts)
+}
+
+/// Lo que recibe un PowerShell de un solo uso (y cada trabajo del modo trabajo de pspool).
+pub(crate) fn job_script(script: &str) -> String {
+    format!(
         "$ProgressPreference='SilentlyContinue';$ErrorActionPreference='Stop';\
          [Console]::OutputEncoding=[Text.Encoding]::UTF8;\n{script}"
-    );
+    )
+}
+
+fn process_command() -> Command {
     let mut cmd = hidden("powershell.exe");
     // -ExecutionPolicy Bypass (solo este proceso): con la directiva por defecto de
     // Windows ni siquiera cargan los módulos del sistema (discos, red…).
     cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", STDIN_BOOTSTRAP]);
-    run_with_input(cmd, "PowerShell", &summary(script), opts, Some(full))
+    cmd
+}
+
+/// Un PowerShell propio para este script: cancelable sin afectar a nadie más.
+pub(crate) fn powershell_process(script: &str, opts: Opts) -> Result<String, String> {
+    run_with_input(process_command(), "PowerShell", &summary(script), opts, Some(job_script(script)))
+}
+
+/// Scripts del catálogo con tarea (aplicar, deshacer, ejecutar): van a un PowerShell
+/// reutilizable, un trabajo a la vez (ver pspool, «modo trabajo»), con el mismo
+/// resultado que un proceso propio y sin pagar su arranque cada vez. «Cancelar» y el
+/// límite de tiempo terminan ese proceso, como antes. `ADMINOPS_PS_PER_JOB=1` vuelve a
+/// un proceso por trabajo; si el modo trabajo no puede arrancar, también.
+pub fn powershell_job(script: &str, opts: Opts) -> Result<String, String> {
+    if opts.task.is_none() {
+        return powershell_opts(script, opts);
+    }
+    if std::env::var("ADMINOPS_PS_PER_JOB").is_ok_and(|v| v.trim() == "1") {
+        return powershell_process(script, opts);
+    }
+    match crate::pspool::job(&job_script(script), opts, &summary(script)) {
+        Some(result) => result,
+        None => powershell_process(script, opts),
+    }
+}
+
+/// Lo mismo que `powershell_process` pero sin interpretar el resultado (para comparar los modos).
+#[cfg(test)]
+pub(crate) fn process_finished(script: &str, opts: Opts) -> Result<Finished, String> {
+    run_to_end(process_command(), "PowerShell", opts, Some(job_script(script)))
 }
 
 pub use crate::psquote::{ps_comment, ps_escape, ps_literal};

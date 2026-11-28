@@ -318,6 +318,8 @@ pub struct UpdateInfo {
     size: u64,
     /// Hay alguna versión publicada en GitHub. Sin ninguna, no hay nada que comparar.
     published: bool,
+    /// Es la versión portable (se actualiza con el .zip): «Al cerrar AdminOps» no está disponible.
+    portable: bool,
 }
 
 fn parse_version(v: &str) -> Vec<u32> {
@@ -398,7 +400,7 @@ pub async fn check_update(app: tauri::AppHandle) -> Result<UpdateInfo, String> {
         Ok(r) => r,
         // Sin ninguna versión publicada no hay error que contar: se dice tal cual.
         Err(e) if e.starts_with("Todavía no hay") => {
-            return Ok(UpdateInfo { latest: current.clone(), current, newer: false, url: String::new(), notes: String::new(), installable: false, size: 0, published: false });
+            return Ok(UpdateInfo { latest: current.clone(), current, newer: false, url: String::new(), notes: String::new(), installable: false, size: 0, published: false, portable: portable_zip() });
         }
         Err(e) => return Err(e),
     };
@@ -411,6 +413,7 @@ pub async fn check_update(app: tauri::AppHandle) -> Result<UpdateInfo, String> {
         installable: asset.is_some(),
         size: asset.map_or(0, |a| a.size),
         published: true,
+        portable: portable_zip(),
         latest,
         current,
         url,
@@ -731,20 +734,29 @@ pub fn rollback_previous(app: tauri::AppHandle, accept_data: bool) -> Result<Str
 /// desde la ventana de «Versión nueva»): el instalador se abre con `--actualizar`, actualiza
 /// conservando los datos y vuelve a abrir AdminOps; el portable se cambia solo al cerrarse.
 /// Devuelve "installer", "portable" o "portable-manual" (no se pudo solo: se enseña el .zip).
+///
+/// `on_close`: descarga y comprueba ya, pero no abre el instalador: queda pendiente y se abre (con `--actualizar`) cuando
+/// se cierra AdminOps. Devuelve "later". Solo en la versión instalada.
 #[tauri::command]
-pub async fn install_update(app: tauri::AppHandle) -> Result<InstallOutcome, String> {
+pub async fn install_update(app: tauri::AppHandle, on_close: Option<bool>) -> Result<InstallOutcome, String> {
     use futures_util::StreamExt;
     use sha2::Digest;
     use std::io::Write;
     let current = app.package_info().version.to_string();
     // Una sola actualización a la vez (Ajustes y la ventana de «Versión nueva» usan el mismo archivo).
     let _busy = UpdateBusy::take().ok_or("Ya se está descargando la actualización.")?;
+    let on_close = on_close.unwrap_or(false);
+    // Una instalación pendiente de antes se suelta (y su archivo, que estaba bloqueado): esta la sustituye.
+    clear_pending();
     let r = latest_release(&app, &current).await?;
     if parse_version(&r.tag_name) <= parse_version(&current) {
         return Err(format!("Ya tienes la última versión ({current})."));
     }
     let latest = r.tag_name.trim_start_matches(['v', 'V']).to_string();
     let zip = portable_zip();
+    if zip && on_close {
+        return Err("«Al cerrar AdminOps» solo está en la versión instalada. Usa «Actualizar ahora».".into());
+    }
     let asset = pick_asset(&r.assets, &latest, zip).ok_or("Esa versión no tiene un archivo que AdminOps pueda instalar aquí. Descárgala desde su página.")?;
 
     let task = crate::task::Task::new(&app, "update").named(format!("Actualizar AdminOps a la {latest}"));
@@ -844,6 +856,17 @@ pub async fn install_update(app: tauri::AppHandle) -> Result<InstallOutcome, Str
         // El instalador pide administrador (instala en Archivos de programa): en modo usuario sale el aviso de Windows.
         // `--anterior`: dónde está la copia de la versión de ahora, por si la nueva no abre y el instalador tiene que volver.
         let args = format!("--actualizar --anterior \"{}\"", previous_dir(&app).display());
+        if on_close {
+            // El archivo queda abierto y bloqueado desde que se comprueba hasta que se abre al cerrar AdminOps: nadie lo puede cambiar.
+            let locked = open_locked(&out)?;
+            if sha256_of(&locked)? != sha256 {
+                drop(locked);
+                return Err(fail(&out, "El archivo descargado cambió antes de dejarlo pendiente. No se instala.".into()));
+            }
+            log::info!("Actualización {latest}: se instalará al cerrar AdminOps");
+            set_pending(PendingInstall { version: latest.clone(), path: out.clone(), args, sha256: sha256.clone(), locked });
+            return Ok(outcome("later"));
+        }
         crate::shellopen::run_installer(&out.display().to_string(), &args)?;
         close_when_installer_runs(app.clone(), asset.name.clone());
         Ok(outcome("installer"))
@@ -965,9 +988,76 @@ fn close_when_installer_runs_holding(app: tauri::AppHandle, installer: String, h
     });
 }
 
-/// ¿Se está instalando una actualización? (Al cerrarse por ella no se deja el cohete abierto.)
+/// Una actualización descargada y comprobada que se instala al cerrar AdminOps («Al cerrar AdminOps»).
+struct PendingInstall {
+    version: String,
+    path: PathBuf,
+    args: String,
+    /// La huella que se comprobó al descargarla.
+    sha256: String,
+    /// El archivo, abierto y bloqueado (solo lectura para los demás) hasta que se usa.
+    locked: std::fs::File,
+}
+
+static PENDING: std::sync::Mutex<Option<PendingInstall>> = std::sync::Mutex::new(None);
+
+fn set_pending(p: PendingInstall) {
+    *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some(p);
+}
+
+fn clear_pending() {
+    *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// ¿Hay una actualización esperando a que se cierre AdminOps?
+fn has_pending() -> bool {
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+}
+
+/// La versión que se instalará al cerrar AdminOps, si hay una pendiente.
+#[tauri::command]
+pub fn update_pending() -> Option<String> {
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|p| p.version.clone())
+}
+
+/// «No instalarla»: se descarta la pendiente (el archivo descargado se deja en su carpeta temporal).
+#[tauri::command]
+pub fn update_pending_cancel() {
+    clear_pending();
+}
+
+/// Al salir de AdminOps (cerrar la ventana principal o «Salir»): si hay una actualización pendiente, abre su instalador con
+/// `--actualizar`. No lo hace en «solo el cohete» ni al relanzarse en otro modo (esos cierres no son un cierre de verdad).
+pub fn run_pending_on_exit() {
+    if crate::rocketplus::rocket_only() || crate::rocketplus::skipping_behind() {
+        return;
+    }
+    let Some(p) = PENDING.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
+    // Una última comprobación: lo que se abre es exactamente lo que se verificó al dejarla pendiente.
+    let ok = p.path.is_file() && {
+        use std::io::{Seek, SeekFrom};
+        let mut f = &p.locked;
+        f.seek(SeekFrom::Start(0)).is_ok() && sha256_of(&p.locked).is_ok_and(|h| h == p.sha256)
+    };
+    if !ok {
+        log::warn!("Actualización {}: el archivo ya no está o cambió; no se instala al cerrar", p.version);
+        return;
+    }
+    log::info!("Actualización {}: se abre el instalador al cerrar AdminOps", p.version);
+    // Ya no está pendiente (se sacó arriba), pero se está actualizando: `leave_rocket_behind`, que va después en la
+    // salida, no debe dejar un cohete que el instalador mataría. Se marca antes de abrirlo y no se suelta (el proceso
+    // se está cerrando); si no se pudo abrir, se suelta y el cohete se queda como siempre.
+    UPDATING.store(true, std::sync::atomic::Ordering::Release);
+    if let Err(e) = crate::shellopen::run_installer(&p.path.display().to_string(), &p.args) {
+        UPDATING.store(false, std::sync::atomic::Ordering::Release);
+        log::warn!("Actualización {}: no se pudo abrir el instalador al cerrar: {e}", p.version);
+    }
+}
+
+/// ¿Se está instalando una actualización, o hay una esperando a que se cierre AdminOps? (Al cerrarse por ella no se deja
+/// el cohete abierto.)
 pub fn updating() -> bool {
-    UPDATING.load(std::sync::atomic::Ordering::Acquire)
+    UPDATING.load(std::sync::atomic::Ordering::Acquire) || has_pending()
 }
 
 /// Candado de `install_update`: se suelta al terminar, salga bien o mal.

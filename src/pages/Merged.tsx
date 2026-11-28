@@ -281,7 +281,7 @@ const NET: PageTab<NetTab>[] = [
     id: "speed",
     label: "Velocidad y diagnóstico",
     icon: <Gauge size={14} />,
-    help: "Test de velocidad, estado de la conexión, reparar la red y controlar la Wi-Fi.",
+    help: "Test de velocidad, estado de la conexión, reparar la red, la hora del equipo, la carpeta compartida que no abre y controlar la Wi-Fi.",
   },
   {
     id: "usage",
@@ -885,7 +885,7 @@ const MACHINE: PageTab<MachineTab>[] = [
     id: "security",
     label: "Seguridad",
     icon: <ShieldCheck size={14} />,
-    help: "Nota de seguridad, antivirus, BitLocker, cuentas, lo que arranca solo y las extensiones del navegador.",
+    help: "Nota de seguridad, antivirus, BitLocker, cuentas, lo que arranca solo, las extensiones del navegador y el navegador secuestrado.",
   },
   {
     id: "boots",

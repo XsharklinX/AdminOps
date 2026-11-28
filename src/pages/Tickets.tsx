@@ -748,7 +748,7 @@ function Empty({ kind, onAdd }: { kind: PortalKind; onAdd: (preset?: Portal) => 
         </div>
         <p className="mt-6 flex items-start gap-2 text-left text-xs text-mute">
           <ShieldCheck size={14} className="mt-0.5 shrink-0 text-neon" />
-          La sesión queda guardada en este equipo, así que no hay que volver a entrar ni repetir la verificación del móvil cada vez. En el PC de un cliente, marca «sesión privada» al editarlo y no quedará nada al salir.
+          La sesión queda guardada en este equipo, así que no hay que volver a entrar ni repetir la verificación del móvil cada vez. En el equipo de un cliente, marca «sesión privada» al editarlo y no quedará nada al salir.
         </p>
       </div>
     );
@@ -772,7 +772,7 @@ function Empty({ kind, onAdd }: { kind: PortalKind; onAdd: (preset?: Portal) => 
         </div>
         <p className="mt-6 flex items-start gap-2 text-left text-xs text-mute">
           <ShieldCheck size={14} className="mt-0.5 shrink-0 text-neon" />
-          La sesión queda guardada, así que no hay que volver a entrar cada vez. En el PC de un cliente, marca «sesión privada» al editarlo y no quedará nada al salir. Para
+          La sesión queda guardada, así que no hay que volver a entrar cada vez. En el equipo de un cliente, marca «sesión privada» al editarlo y no quedará nada al salir. Para
           hablar en una reunión, Windows pedirá permiso de micrófono y cámara la primera vez.
         </p>
       </div>
@@ -926,7 +926,7 @@ function PortalEditor({ kind, initial, onClose, onSaved }: { kind: PortalKind; i
             !!p.private,
             (v) => setP({ ...p, private: v }),
             "Sesión privada: cerrar la sesión al salir de AdminOps",
-            "No se guarda nada en este equipo: para el PC de un cliente. En el tuyo déjalo apagado, o tendrás que iniciar sesión y repetir la verificación del móvil cada vez que abras AdminOps.",
+            "No se guarda nada en este equipo: pensado para el de un cliente. En el tuyo déjalo apagado, o tendrás que iniciar sesión y repetir la verificación del móvil cada vez que abras AdminOps.",
           )}
           {!ms &&
             check(

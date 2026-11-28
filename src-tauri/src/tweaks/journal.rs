@@ -77,6 +77,9 @@ pub enum Backup {
     /// La red que se puso como privada. Deshacer = volver a su categoría.
     #[serde(rename_all = "camelCase")]
     NetworkCategory { interface_index: u32, previous: String },
+    /// Un archivo o carpeta que se renombró (OneDrive, el .ost de Outlook). Deshacer = devolverle su nombre.
+    #[serde(rename_all = "camelCase")]
+    FileRename { from: String, to: String },
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -111,6 +114,13 @@ pub struct Entry {
     /// diarios de antes no lo tienen: se leen igual.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measure: Option<crate::measure::Measure>,
+    /// Para `Apply` de un ajuste: cuándo se vio (segundos Unix) que ya no estaba aplicado sin que nadie lo deshiciera
+    /// (Windows o una actualización lo cambiaron de vuelta). Los diarios de antes no lo tienen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub windows_undid: Option<u64>,
+    /// SID del usuario de la sesión cuando se hizo (para ajustes de HKCU). Los diarios de antes no lo tienen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_sid: Option<String>,
 }
 
 pub struct Journal {
@@ -150,6 +160,14 @@ impl Journal {
             && !e.backups.is_empty()
             && !e.backups.iter().any(|b| matches!(b, Backup::Appx { store_id: None, .. }));
         let id = e.id;
+        // Al aplicar de nuevo un ajuste, la marca de las anteriores ya no tiene sentido.
+        if e.op == Op::Apply && e.ok {
+            if let Some(t) = &e.tweak_id {
+                for old in self.entries.iter_mut().filter(|o| o.tweak_id.as_deref() == Some(t.as_str())) {
+                    old.windows_undid = None;
+                }
+            }
+        }
         self.entries.push(e);
         if self.entries.len() > MAX_ENTRIES {
             let extra = self.entries.len() - MAX_ENTRIES;
@@ -194,6 +212,50 @@ impl Journal {
         removed
     }
 
+    /// Los ajustes aplicados por AdminOps que siguen sin deshacer: (id de la entrada, id del ajuste). Solo la última
+    /// aplicación de cada ajuste (las anteriores las tapa la nueva).
+    pub fn applied_tweaks(&self) -> Vec<(u64, String)> {
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for t in self.entries.iter().rev().filter_map(|e| e.tweak_id.as_deref()) {
+            if seen.insert(t.to_string()) {
+                if let Some(e) = self.pending_apply(t) {
+                    out.push((e.id, t.to_string()));
+                }
+            }
+        }
+        out
+    }
+
+    /// El usuario de la sesión con el que se hizo esa entrada, si se apuntó.
+    pub fn user_sid_of(&self, id: u64) -> Option<String> {
+        self.entries.iter().find(|e| e.id == id).and_then(|e| e.user_sid.clone())
+    }
+
+    /// Pone o quita la marca «Windows lo cambió de vuelta». `true` si cambió algo.
+    pub fn set_windows_undid(&mut self, id: u64, at: Option<u64>) -> bool {
+        let Some(e) = self.entries.iter_mut().find(|e| e.id == id) else { return false };
+        if e.windows_undid.is_some() == at.is_some() {
+            return false;
+        }
+        e.windows_undid = at;
+        self.save();
+        true
+    }
+
+    /// Quita la marca a las entradas que ya no son la última aplicación de su ajuste.
+    pub fn clear_stale_marks(&mut self, keep: &[u64]) -> bool {
+        let mut changed = false;
+        for e in self.entries.iter_mut().filter(|e| e.windows_undid.is_some() && !keep.contains(&e.id)) {
+            e.windows_undid = None;
+            changed = true;
+        }
+        if changed {
+            self.save();
+        }
+        changed
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -212,5 +274,7 @@ pub fn entry(op: Op, tweak_id: Option<&str>, title: &str) -> Entry {
         reverted: false,
         undoable: false,
         measure: None,
+        windows_undid: None,
+        user_sid: crate::target_user::get().map(|t| t.sid.clone()),
     }
 }

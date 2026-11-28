@@ -11,7 +11,86 @@ local sí); un solo técnico; sin datos personales en la interfaz; textos en esp
 con lint, typecheck, pruebas de Rust y de interfaz, y `npm run test:exe` + `npm run test:perf` con un
 .exe de depuración. Antes de cambiar algo visual que no esté ya en la maqueta, enseñar el antes y el después.
 
-## PARA RETOMAR (28 nov) · 1.5.3 LISTA PARA COMPILAR, sin commit
+## Tanda «lo que sigue» (elegida el 28 nov) · catálogo https://claude.ai/artifact/4mNea2rPBRdbJVhVv6eLLt
+Fuente: adminops-sigue.html + ideas16.js en el scratchpad de la sesión 4862ee06. Las maquetas son lo aprobado.
+Número de versión: lo decide David.
+**SÍ (43):** A1 velocidad no se pierde al cambiar de herramienta · A3 equipos sin vuelta automática: lo dice y lo repara ·
+A4 desinstalar quita el cohete de todos los usuarios · A5 avisos de notas con el cuaderno bloqueado · A6 ajustes que
+Windows deshace solo · A8 el modo técnico dice con qué cuenta · M1 Ctrl+K recuerda lo más usado · M2 Resolver entiende
+frases del usuario · M3 avisos de notas que se repiten · M7 clic derecho en una herramienta · M8 barra pegada al borde ·
+M11 procesos agrupados por programa · M12 desinstalar varios a la vez · M13 «Hacer todo» en Inicio · M14 impresora de la
+barra con prueba y cola · M15 «Optimizar rápido» dice lo que ganó · M16 buscar en Ajustes · M17 actualizar al cerrar ·
+M18 atajos propios · M21 teclado con vista previa · N1 Outlook no abre · N2 Teams en blanco · N3 OneDrive no sincroniza ·
+N4 impresora predeterminada cambia sola · N6 carpeta compartida · N7 qué llena el disco · N8 reparar Office · N9 Windows
+Update atascado · N10 navegador secuestrado · N11 batería · N12 antivirus caducado y Defender apagado · N14 hora mal ·
+O1 cohete con menos memoria escondido · O2 un solo PowerShell · O3 vigilantes descansan · O4 datos del equipo al instante ·
+O5 imágenes de notas aparte · O6 listas largas sin tirones · Q1 prueba del .exe con pantalla despierta · Q2 scripts
+probados en cada build · Q3 ningún arreglo de admin sigue enlaces · Q4 cierre de golpe explicado · Q5 glosario.
+**NO (13, no volver a proponer):** A2, A7, M4, M5, M6, M9, M10, M19, M20, N5, N13, O7, O8.
+Fases (marcar HECHO):
+ F1 calidad y base: Q1, Q3, Q2, Q4, Q5. · HECHA el 28 nov sin commit, en verde (clippy, cargo test 935, tsc, eslint,
+    vitest 504). Q1 exe.mjs keepAwake + espera si la sesión está bloqueada; Q2 tweaks/script_checks.rs (sintaxis de 62
+    scripts + 4 limpiezas en perfil falso con trampa de enlaces; build-release.ps1 lo corre antes de compilar); Q3 prueba
+    no_script_follows_links (arreglados cleanup.user-temp, windows-temp, recycle-bin, browser-cache y repair.icon-cache;
+    excepción «# enlaces: motivo»); Q4 crashmark.rs + LastCrashNotice en Inicio; Q5 docs/GLOSARIO.md + src/lib/glossary.test.ts
+    («diario» → «Historial» en la interfaz, «PC/ordenador» → «equipo», «Haz clic» → «Pulsa»). Sin probar en el .exe.
+ F2 la barra: A1, M7, M8, M14, M15, M18, M21, O1, O3. · HECHA el 28 nov sin commit, en verde (clippy, cargo test 943,
+    tsc, eslint, vitest 517). A1 lib/rocketSpeed.ts (medición fuera del panel, anillo, Parar real); M7 menú por herramienta
+    (clic derecho, pulsación 500 ms, tecla Menú); M8 ajuste aparte rocket_edge/rocketEdge (tira 4 px, EDGE_W) + fila en
+    Ajustes; M15 rocketGains (espacio y memoria antes → después); O1 rocket_memory_level (ICoreWebView2_19) tras 30 s
+    escondida; M14 impresora con desplegable, prueba, cola y documentos (bar_print_jobs, bar_cancel_print_job); M21
+    lib/kbdPreview.ts (9 teclados, revisados); M18 rocketKeys + lib/barKeys.ts (valida AltGr, avisa si otro programa la usa);
+    O3 energy.rs (×3 con batería, pausa con pantalla apagada o sesión bloqueada). Sin probar en pantalla: tamaño real de la
+    tira de 4 px, alturas EXTRA_H (impresora 300, teclado 320), memoria del cohete medida, despertares medidos.
+ F3 la app: A3, A4, A5, A6, A8, M1, M2, M3, M16, M17. · HECHA el 28 nov sin commit, en verde (clippy, cargo test 957,
+    tsc, eslint, vitest 552). A3 autoreturn.rs + fila en Ajustes → Versión con «Repararlo»; A4 hooks.nsh recorre HKU +
+    rocketplus::drop_stale_startup; A6 journal windows_undid + recheck_applied (cada 10 min como mucho) en Historial; A8
+    TargetUser.own_name en TopBar; M17 install_update(on_close) + update_pending, botones en UpdateDialog y DataCare (la X
+    con «minimizar al cerrar» no cuenta: solo «Salir»); M3 remind_repeat + remind_dom (el 31 vuelve tras febrero; arreglado
+    por mí); A5 avisos.json sin texto para avisar con el cuaderno bloqueado; M1 lib/paletteUse.ts (uipref paletteUse); M2
+    lib/solutionSearch.ts (sinónimos, una falta por palabra, 30 soluciones con `say`); M16 scripts/gen-settings-rows.mjs →
+    rows.generated.ts (volver a ejecutarlo al añadir filas; rows.test.ts lo exige). El aviso del cohete sigue solo con
+    «Actualizar ahora». Sin probar en pantalla.
+ F4 equipo y programas: M11, M12, M13, N7, N11, N12, O4, O5, O6. · HECHA el 28 nov sin commit, en verde (clippy, cargo
+    test 981, tsc, eslint, vitest 563). M11 Procesos «Cerrar el programa» (filtro «De todos»); M12 lib/uninstallQueue.ts +
+    reboot en programs.rs; M13 «Hacer las N» en ActionPlan (lib/planRun.ts); O4 sheet.rs ficha-equipo.json +
+    lib/useMachineSheet.ts; O6 aria-rowcount/rowindex + content-visibility en Historial; N7 space/fill.rs + SpaceFill.tsx +
+    cleanup.teams-cache y cleanup.windows-old (Descargas va a la papelera); N11 BatteryCard con veredicto; N12 avstate.rs +
+    AvStaleCard (Seguridad, Inicio y campana); O5 notas-imagenes/<sha256> cifradas con el cuaderno. PENDIENTE de mirar en
+    pantalla: SpaceFill convive con «Qué puedes liberar» (Windows.old, Descargas y papelera salen en las dos).
+ F5 problemas de oficina: N1, N2, N3, N4, N6, N8, N9, N10, N14. · HECHA el 28 nov sin commit, en verde (clippy, cargo
+    test 1008, tsc, eslint, vitest 573). N4 repair.default-printer-fixed + printer_default_pinned (set_default_printer ya no
+    escribe en el HKCU del técnico); N6 sharecheck.rs + ShareCheckCard (Red); N9 repair.windows-update reescrito («Reiniciar
+    Windows Update entero»); N10 browseraudit.rs + BrowserHijackCard (Seguridad; quitar = borrar Extensions\<id>, la tienda
+    puede reinstalarla); N14 timecheck.rs + TimeCheckCard (por botón; en outbound.rs). N1 Outlook, N2 Teams, N3 OneDrive y
+    N8 Office: soluciones y arreglos del otro oficial (ver git diff de solutionsCatalog.ts, fixes/, tweaks/). Sin probar en
+    pantalla ni los arreglos de administrador.
+ F6 O2 un solo PowerShell (Opus; toca el motor de ajustes) · cierre: revisión Opus, versión, build cuando la pida.
+    · O2 HECHA el 28 nov sin commit, en verde (clippy, cargo test 1016, tsc, vitest 573): pspool.rs modo «trabajo»
+    (ps::powershell_job desde engine::run_script con tarea; procesos propios, un trabajo cada uno, 60 s sin uso; Cancelar
+    mata ese host; ADMINOPS_PS_PER_JOB=1 vuelve a uno por trabajo). 10 run: ~0,44 s frente a ~2,5 s. `exit N` cierra el
+    host compartido y se relanza (decidido). Riesgos anotados: programas que leen stdin esperan hasta el tope; carrera
+    estrecha al cancelar justo al terminar.
+    SIGUIENTE: revisión Opus de toda la tanda → arreglar → versión, changelog y notas → build cuando la pida.
+ Extra pedido por David (28 nov): botón «Barra del cohete» en la barra lateral (encima de Herramientas) y la barra ya no
+    se apaga sola: rocketguard.rs (rocket_status, «Ocultar hasta reiniciar» con arranque + sesión + LogonTime, vigilante
+    que reabre como mucho 3 veces en 10 min, ProcessFailed de WebView2, origen de cada cambio), menú del cohete con
+    «Ocultar hasta reiniciar» / «No mostrarlo nunca». Sin ver en pantalla: PANEL_H.menu 292 y el botón de 76 px.
+ REVISIÓN OPUS de la tanda: 4 rondas, TODO arreglado (28 nov). Lo gordo: papelera que borraba para siempre lo que no
+    cabía (space/recycle.rs común a Espacio y SpaceFill), Descargas como enlace, Cancelar en pspool, sharecheck y papelera
+    en modo técnico como el usuario (shellopen::run_script_as_user con carpeta de intercambio %ProgramData%\AdminOps-
+    usuario-<guid> en shellopen/exchange.rs: SDDL propio, OWNER RIGHTS, lectura por handle con tope 4 MB, limpieza de
+    huérfanas solo con la DACL exacta y la carpeta bloqueada), «Al cerrar AdminOps» dejaba el cohete, Bitdefender tomado
+    por Defender, hooks.nsh (ProfileList + reg load con reintentos, solo valores de $INSTDIR), nombres HMAC de imágenes
+    cifradas (y renombrado al activar/quitar el cifrado), crashmark por PID, foreach de ConvertFrom-Json en PS 5.1.
+    En verde: clippy, cargo test 1054, tsc, eslint, vitest 577. Sin probar elevado: exchange en ProgramData
+    (`cargo test --lib exchange -- --ignored` en terminal de administrador), tarea como el usuario, hooks.nsh compilado.
+    Versión 1.5.4 (elegida por David) puesta con setversion; changelog.ts y docs/notas-1.5.4.md (ES 371, EN 346).
+    Siguiente: build cuando la pida (antes, revisión corta para el guardia) → commit + publish:release.
+
+## PARA RETOMAR (28 nov) · 1.5.3 PUBLICADA: commit 0a72cd5, https://github.com/XsharklinX/AdminOps/releases/tag/v1.5.3
+- Prueba del .exe: la 1.ª pasada falló (pantalla apagada pasada la medianoche); repetida con test:exe: todo bien.
+- Falta: que David haga la prueba obligatoria en PC real (abajo) y pruebe la vuelta automática.
 - Tanda 1.5.3 entera hecha (14 ideas + arreglo de la actualización + barra en Ajustes + doble toque, teclado, paneles)
   y M3/M4 (notas con aviso y plantillas), A1 (vuelta sola a la anterior), Q2 (barra en exe.mjs).
 - Cuatro rondas de revisión Opus. Todo lo encontrado, arreglado. Lo último de la 4.ª (rdp-cache borra solo

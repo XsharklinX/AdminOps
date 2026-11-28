@@ -28,6 +28,10 @@ const MAGIC: &[u8; 4] = b"AOD1";
 const WRAP: &[u8; 4] = b"AOW1";
 const ITERATIONS: u32 = 210_000;
 
+/// Carpeta (junto a `notas.json`) con las imágenes de las notas, un archivo por imagen: se cifran todos con la
+/// misma clave que las notas.
+pub const IMAGES_DIR: &str = "notas-imagenes";
+
 /// Los archivos que se cifran (por nombre).
 pub const PROTECTED: &[&str] = &[
     "clients.json",
@@ -52,7 +56,9 @@ pub const PROTECTED: &[&str] = &[
 pub const LOCKED_MSG: &str = "Los datos de AdminOps están cifrados: desbloquea AdminOps con tu PIN o contraseña (o con la clave de rescate) para guardarlos.";
 
 pub fn is_protected(path: &Path) -> bool {
-    path.file_name().and_then(|n| n.to_str()).is_some_and(|n| PROTECTED.iter().any(|p| p.eq_ignore_ascii_case(n)))
+    let named = path.file_name().and_then(|n| n.to_str()).is_some_and(|n| PROTECTED.iter().any(|p| p.eq_ignore_ascii_case(n)));
+    // Las imágenes de las notas: todo lo que hay dentro de su carpeta.
+    named || path.parent().and_then(|d| d.file_name()).and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case(IMAGES_DIR))
 }
 
 pub fn is_sealed(bytes: &[u8]) -> bool {
@@ -220,10 +226,64 @@ pub fn for_write(path: &Path, plain: Vec<u8>) -> Result<Vec<u8>, String> {
     seal(&k, &plain)
 }
 
+/// HMAC-SHA256 (RFC 2104) con `sha2`, sin más dependencias. Clave de 32 bytes (menor que el bloque de 64).
+fn hmac_sha256(key: &[u8; 32], data: &[u8]) -> [u8; 32] {
+    use sha2::Digest;
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for (i, b) in key.iter().enumerate() {
+        ipad[i] ^= b;
+        opad[i] ^= b;
+    }
+    let mut inner = sha2::Sha256::new();
+    inner.update(ipad);
+    inner.update(data);
+    let inner = inner.finalize();
+    let mut outer = sha2::Sha256::new();
+    outer.update(opad);
+    outer.update(inner);
+    outer.finalize().into()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// El nombre (64 cifras hexadecimales) del archivo de una imagen de las notas. Sin cifrado, el sha256 del contenido
+/// (la misma imagen, un solo archivo). Con el cuaderno cifrado, el sha256 en claro diría qué imagen es a quien la
+/// tenga (una captura conocida se reconoce por su huella): va un HMAC-SHA256 con la clave de datos (sigue juntando
+/// las iguales) o, si la clave no está a mano, un número al azar.
+pub fn image_name(plain: &[u8]) -> String {
+    use sha2::Digest;
+    let sealing = !PLAIN.load(Ordering::SeqCst) && enabled();
+    if !sealing {
+        return hex(&sha2::Sha256::digest(plain));
+    }
+    match key() {
+        Some(k) => {
+            let mut data = b"adminops-notas-imagenes\0".to_vec();
+            data.extend_from_slice(plain);
+            hex(&hmac_sha256(&k, &data))
+        }
+        None => {
+            use aes_gcm::aead::rand_core::RngCore;
+            let mut r = [0u8; 32];
+            OsRng.fill_bytes(&mut r);
+            hex(&r)
+        }
+    }
+}
+
 // ---------- Activar, desactivar, desbloquear ----------
 
 fn protected_files(dir: &Path) -> Vec<PathBuf> {
-    PROTECTED.iter().map(|n| dir.join(n)).filter(|p| p.is_file()).collect()
+    let mut out: Vec<PathBuf> = PROTECTED.iter().map(|n| dir.join(n)).filter(|p| p.is_file()).collect();
+    if let Ok(rd) = std::fs::read_dir(dir.join(IMAGES_DIR)) {
+        let mut imgs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && p.extension().is_some_and(|e| e != "tmp")).collect();
+        imgs.sort();
+        out.extend(imgs);
+    }
+    out
 }
 
 /// Cifra (o descifra) cada archivo protegido que ya existe.
@@ -319,6 +379,13 @@ pub fn enable(secret: &str, iterations: u32) -> Result<String, String> {
     *KEY.lock().unwrap_or_else(|e| e.into_inner()) = Some(k);
     set_enabled(true);
     convert(&dir, true)?;
+    // Las imágenes de las notas guardadas sin cifrado se llaman por el sha256 de su contenido (delata qué imagen es):
+    // pasan al nombre con HMAC. Si no se puede, siguen funcionando con el de antes (no se pierde nada).
+    match crate::notebook::rename_images_for_crypt(&dir) {
+        Ok(n) if n > 0 => log::info!("Cifrado de datos: {n} imagen(es) de las notas con nombre nuevo"),
+        Ok(_) => {}
+        Err(e) => log::warn!("Cifrado de datos: las imágenes de las notas conservan su nombre: {e}"),
+    }
     Ok(recovery)
 }
 
@@ -334,6 +401,14 @@ pub fn disable(secret: &str) -> Result<usize, String> {
     // Primero se vuelve todo a claro; solo entonces se quita la configuración. Si se corta, sigue activado y consistente.
     PLAIN.store(true, Ordering::SeqCst);
     let n = convert(&dir, false);
+    if n.is_ok() {
+        // Y las imágenes de las notas vuelven al nombre sin clave (el sha256 del contenido), con todo ya en claro.
+        match crate::notebook::rename_images_for_crypt(&dir) {
+            Ok(r) if r > 0 => log::info!("Cifrado de datos quitado: {r} imagen(es) de las notas con nombre nuevo"),
+            Ok(_) => {}
+            Err(e) => log::warn!("Cifrado de datos quitado: las imágenes de las notas conservan su nombre: {e}"),
+        }
+    }
     PLAIN.store(false, Ordering::SeqCst);
     let n = n?;
     save(&Config::default())?;
@@ -409,6 +484,14 @@ mod tests {
     /// Las pruebas que tocan la clave en memoria (una sola para todo el programa) no corren a la vez.
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
+    /// RFC 4231, caso 2 (clave «Jefe»: rellenarla con ceros hasta 32 bytes no cambia el HMAC).
+    #[test]
+    fn hmac_sha256_da_el_del_rfc() {
+        let mut k = [0u8; 32];
+        k[..4].copy_from_slice(b"Jefe");
+        assert_eq!(hex(&hmac_sha256(&k, b"what do ya want for nothing?")), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+    }
+
     /// Pocas vueltas para que las pruebas vayan deprisa; el valor real es ITERATIONS.
     const FAST: u32 = 1000;
 
@@ -466,7 +549,7 @@ mod tests {
             assert!(is_protected(&Path::new("datos").join(n)), "{n}");
         }
         // Lo que hace falta antes de desbloquear, y lo que no es del técnico, queda en claro.
-        for n in ["settings.json", "applock.json", "preferencias.json", "window.json", "portals.json", "datacrypt.json", "journal.json", "lugar.json", "session.json", "errors.json", "outbound.json"] {
+        for n in ["settings.json", "applock.json", "preferencias.json", "window.json", "portals.json", "datacrypt.json", "journal.json", "avisos.json", "lugar.json", "session.json", "errors.json", "outbound.json"] {
             assert!(!is_protected(Path::new(n)), "{n}");
         }
     }
@@ -497,6 +580,29 @@ mod tests {
         *KEY.lock().unwrap() = Some(k);
         assert_eq!(convert(&dir, false).unwrap(), 1);
         assert_eq!(std::fs::read(dir.join("clients.json")).unwrap(), br#"[{"name":"Farmacia Central"}]"#);
+        *KEY.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Las imágenes de las notas (una carpeta de archivos) se cifran y se descifran junto a los datos.
+    #[test]
+    fn note_images_are_sealed_with_the_data() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("adminops-datacrypt-img-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(IMAGES_DIR)).unwrap();
+        let img = dir.join(IMAGES_DIR).join(format!("{}.png", "ab".repeat(32)));
+        std::fs::write(&img, b"PNG captura de la impresora").unwrap();
+        assert!(is_protected(&img));
+        assert!(is_protected(&Path::new("datos").join(IMAGES_DIR).join("x.png")));
+        assert!(!is_protected(&dir.join("otra").join("x.png")));
+        *KEY.lock().unwrap() = Some([7u8; 32]);
+        assert_eq!(convert(&dir, true).unwrap(), 1);
+        let on_disk = std::fs::read(&img).unwrap();
+        assert!(is_sealed(&on_disk) && !String::from_utf8_lossy(&on_disk).contains("impresora"));
+        assert_eq!(read(on_disk).unwrap(), b"PNG captura de la impresora");
+        assert_eq!(convert(&dir, false).unwrap(), 1);
+        assert_eq!(std::fs::read(&img).unwrap(), b"PNG captura de la impresora");
         *KEY.lock().unwrap() = None;
         let _ = std::fs::remove_dir_all(&dir);
     }

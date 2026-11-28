@@ -465,6 +465,8 @@ pub struct UninstallResult {
     removed: bool,
     message: String,
     leftovers: Vec<Leftover>,
+    /// El desinstalador pidió reiniciar el equipo para terminar.
+    reboot: bool,
 }
 
 /// Programa, argumentos y si va en silencio.
@@ -541,7 +543,7 @@ pub fn uninstall_program(app: tauri::AppHandle, id: String, silent: bool, tweaks
         vec![]
     };
     remember(&id, &leftovers);
-    Ok(UninstallResult { removed, message, leftovers })
+    Ok(UninstallResult { removed, message, leftovers, reboot: removed && matches!(code, 3010 | 1641) })
 }
 
 /// Restos de un programa sin desinstalarlo (p. ej. una entrada huérfana).

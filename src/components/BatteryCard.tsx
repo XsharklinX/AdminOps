@@ -1,7 +1,7 @@
 import { BatteryMedium, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { hwApi, type BatteryHistory } from "../lib/api";
-import { dayNumber, floorOf, healthOf, monthsText, monthTicks } from "../lib/batteryChart";
+import { dayNumber, floorOf, healthOf, monthsText, monthTicks, verdictOf } from "../lib/batteryChart";
 import { Card } from "./ui";
 
 const W = 1000;
@@ -51,7 +51,28 @@ export function BatteryCard({ className = "" }: { className?: string }) {
           {(() => {
             const health = healthOf(data);
             const tone = health >= 80 ? "text-ok" : health >= 60 ? "text-warn" : "text-bad";
+            const verdict = verdictOf(health);
             return (
+              <>
+              <div className="mb-3">
+                <div className="mb-1 flex items-baseline justify-between gap-2 text-sm">
+                  <span className={`font-medium ${tone}`}>{verdict.text}</span>
+                  <span className="tabular text-[11px] text-mute">{Math.round(health)} % de la capacidad de fábrica</span>
+                </div>
+                <div
+                  className="h-2 w-full overflow-hidden rounded-full bg-line"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(Math.min(100, health))}
+                  aria-label="Capacidad de la batería respecto a la de fábrica"
+                >
+                  <div
+                    className={`h-full rounded-full ${health >= 80 ? "bg-ok" : health >= 60 ? "bg-warn" : "bg-bad"}`}
+                    style={{ width: `${Math.max(2, Math.min(100, health))}%` }}
+                  />
+                </div>
+              </div>
               <div className="mb-3 grid grid-cols-2 gap-3 md:grid-cols-4">
                 <Stat label="Capacidad hoy" value={<span className={tone}>{Math.round(health)} %</span>} sub="de la de fábrica" />
                 <Stat
@@ -66,6 +87,7 @@ export function BatteryCard({ className = "" }: { className?: string }) {
                 />
                 <Stat label="Ciclos de carga" value={data.cycles ?? "—"} sub={data.cycles == null ? "El fabricante no lo da" : "cargas completas"} />
               </div>
+              </>
             );
           })()}
           {chart ? (

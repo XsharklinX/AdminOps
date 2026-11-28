@@ -1,14 +1,15 @@
 // Ajustes: Inicio y ventana, Avisos, Datos y copias, y piezas de Seguridad y Portales y red.
 import { AlertRules } from "./AlertRules";
 import { CheckCircle2, Download, HardDrive, Sparkles, Upload } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { NAV, DISABLED_PAGES } from "../../components/Sidebar";
 import { useToast } from "../../components/feedback";
 import { ViewCommand } from "../../components/ActionCommand";
 import { Button, Card, Explain, inputClass, resetIntros, Toggle } from "../../components/ui";
 import { openOnboarding } from "../../lib/navigate";
 import { api, appcareApi, configApi, logQuietly, rocketApi, type Settings, storageApi, type StorageInfo } from "../../lib/api";
-import { barApi, BAR_TOOLS, TOOL_LABEL, USER_TOOLS, type BarTool } from "../../lib/api/rocketbar";
+import { barApi, BAR_TOOLS, DEFAULT_TOOLS, TOOL_LABEL, USER_TOOLS, type BarTool } from "../../lib/api/rocketbar";
+import { checkCombo, comboFromEvent, effectiveKeys, FACTORY_KEYS, KEY_IDS, withKey, type KeyId } from "../../lib/barKeys";
 import { exportPrefs, importPrefs, setPrefs, usePrefs } from "../../lib/prefs";
 import { DataSafety } from "./DataSafety";
 import { AutoBackup } from "./AutoBackup";
@@ -121,6 +122,9 @@ export function StartWindow({ s, set }: SettingsProps) {
                 <option value="l">Grande</option>
               </select>
             </Row>
+            <Row title="Pegada al borde" sub="Con la barra escondida queda una tira fina en el borde; la barra sale al acercar el ratón, como la barra de tareas oculta.">
+              <Toggle checked={!!s.rocketEdge} onChange={(v) => set({ rocketEdge: v })} />
+            </Row>
             <Row
               title="Que despegue solo cuando haga falta"
               sub="Si la memoria pasa del 90 % durante dos minutos, o el equipo lleva un rato sin usarse con la memoria alta, el cohete optimiza solo y lo dice en la burbuja. Nunca con una presentación, un vídeo a pantalla completa o el micrófono en uso; como mucho una vez cada media hora."
@@ -134,12 +138,7 @@ export function StartWindow({ s, set }: SettingsProps) {
             {(s.rocket ?? "desktop") === "desktop" && <UserBar />}
           </>
         )}
-        <Row
-          title="Atajos de la barra"
-          sub="Ctrl+Alt+T saca o esconde la barra. Ctrl+Alt+Mayús+1…9 abre la herramienta de ese puesto. Con el lápiz de la barra se eligen y ordenan tus herramientas; tocar dos veces una herramienta cierra su panel."
-        >
-          <span className="text-xs text-mute">Ctrl+Alt+T · Ctrl+Alt+Mayús+1…9</span>
-        </Row>
+        <BarShortcuts s={s} set={set} />
       </Card>
       <Card title="Demostración">
         <Row title="Modo demostración" sub="Llena AdminOps con clientes, contactos e inventario de ejemplo, sin tocar los tuyos ni guardar nada. Para enseñarlo a un cliente o a un compañero, o para grabar vídeos.">
@@ -147,6 +146,122 @@ export function StartWindow({ s, set }: SettingsProps) {
         </Row>
       </Card>
     </div>
+  );
+}
+
+/**
+ * Atajos de la barra: sacarla y abrir la herramienta de cada puesto. Se cambian pulsando la combinación nueva; lo que
+ * Windows no deja registrar (porque lo tiene otro programa) se dice en su fila. Se guardan en los ajustes y la barra los
+ * registra de nuevo al guardar (rocketbar.rs).
+ */
+function BarShortcuts({ s, set }: SettingsProps) {
+  const [capturing, setCapturing] = useState<KeyId | null>(null);
+  const [warn, setWarn] = useState<{ id: KeyId; text: string } | null>(null);
+  // Lo que dijo Windows: false = lo tiene otro programa.
+  const [taken, setTaken] = useState<Record<string, boolean>>({});
+  const keys = effectiveKeys(s.rocketKeys);
+  const custom = Object.keys(s.rocketKeys ?? {}).length > 0;
+  const tools = (s.rocketTools ?? DEFAULT_TOOLS).filter((t): t is BarTool => (BAR_TOOLS as readonly string[]).includes(t));
+  const label = (id: KeyId) => (id === "bar" ? "Sacar o esconder la barra" : `Herramienta ${id}${tools[Number(id) - 1] ? ` · ${TOOL_LABEL[tools[Number(id) - 1]]}` : ""}`);
+  // Tras guardar (los ajustes se guardan solos al momento), se le pregunta a la barra cómo quedó cada atajo.
+  const saved = JSON.stringify(s.rocketKeys ?? {});
+  useEffect(() => {
+    let alive = true;
+    const ask = () =>
+      barApi.hotkeyStatus().then(
+        (l) => alive && setTaken(Object.fromEntries(l.map((h) => [h.id, !h.ok]))),
+        () => {},
+      );
+    const t = window.setTimeout(() => void ask(), 1400);
+    return () => {
+      alive = false;
+      window.clearTimeout(t);
+    };
+  }, [saved]);
+  // Mientras se captura, los atajos de la barra se sueltan (Windows se come una combinación que ya tiene registrada
+  // AdminOps); se reactivan al terminar, cancelar o desmontar.
+  const isCapturing = capturing !== null;
+  useEffect(() => {
+    if (!isCapturing) return;
+    void barApi.hotkeysSuspend(true).catch(() => {});
+    return () => {
+      void barApi.hotkeysSuspend(false).catch(() => {});
+    };
+  }, [isCapturing]);
+  const onKey = (id: KeyId, e: KeyboardEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+      setCapturing(null);
+      setWarn(null);
+      return;
+    }
+    const c = comboFromEvent(e.nativeEvent);
+    if (!c) return; // solo modificadores: se espera la tecla
+    if ("error" in c) {
+      setWarn({ id, text: c.error });
+      return;
+    }
+    const problem = c.text === FACTORY_KEYS[id] ? null : checkCombo(c.text);
+    if (problem) {
+      setWarn({ id, text: problem });
+      return;
+    }
+    const other = KEY_IDS.find((k) => k !== id && keys[k] === c.text);
+    if (other) {
+      setWarn({ id, text: `${c.text} ya la tiene «${label(other)}».` });
+      return;
+    }
+    setCapturing(null);
+    setWarn(null);
+    setTaken((t) => ({ ...t, [id]: false }));
+    set({ rocketKeys: withKey(s.rocketKeys, id, c.text) });
+  };
+  return (
+    <>
+      <Row
+        title="Atajos de la barra"
+        sub="Sacan o esconden la barra y abren la herramienta de cada puesto desde cualquier programa. Pulsa un atajo y luego la combinación nueva; Esc cancela. Con el lápiz de la barra se eligen y ordenan tus herramientas; tocar dos veces una herramienta cierra su panel."
+      >
+        {custom && (
+          <Button
+            kind="ghost"
+            size="sm"
+            onClick={() => {
+              setCapturing(null);
+              setWarn(null);
+              setTaken({});
+              set({ rocketKeys: {} });
+            }}
+          >
+            Restablecer
+          </Button>
+        )}
+      </Row>
+      <div className="mt-1 space-y-1">
+        {KEY_IDS.map((id) => (
+          <div key={id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm">
+            <span className="min-w-0 flex-1 truncate text-dim">{label(id)}</span>
+            <button
+              type="button"
+              autoFocus={capturing === id}
+              aria-label={`${label(id)}: ${keys[id]}. Pulsa para cambiarlo`}
+              onClick={() => {
+                setCapturing(id);
+                setWarn(null);
+              }}
+              onKeyDown={capturing === id ? (e) => onKey(id, e) : undefined}
+              onBlur={() => capturing === id && setCapturing(null)}
+              className={`min-w-[10.5rem] rounded-md border px-2 py-1 text-xs ${capturing === id ? "border-neon/60 text-neon" : "border-line text-ink hover:border-neon/40"}`}
+            >
+              {capturing === id ? "Pulsa la combinación…" : keys[id]}
+            </button>
+            {warn?.id === id && <span className="basis-full text-xs text-warn">{warn.text}</span>}
+            {warn?.id !== id && taken[id] && <span className="basis-full text-xs text-bad">{keys[id]} ya la usa otro programa.</span>}
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 

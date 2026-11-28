@@ -29,6 +29,8 @@ export function Printers({ isAdmin }: { isAdmin: boolean }) {
   const [inv, setInv] = useState<VendorPrinterInventory | null>(null);
   const [invError, setInvError] = useState<string | null>(null);
   const [drawer, setDrawer] = useState<DriverTarget | null>(null);
+  // «Permitir que Windows administre mi impresora predeterminada» apagado: la predeterminada no cambia sola.
+  const [pinned, setPinned] = useState<boolean | null>(null);
   const [batch, setBatch] = useState<VendorKey | null>(null);
   const loadInv = useCallback(async () => {
     try {
@@ -42,6 +44,7 @@ export function Printers({ isAdmin }: { isAdmin: boolean }) {
     setFailed(null);
     setLoading(true);
     void loadInv();
+    printersApi.defaultPinned().then(setPinned).catch(() => setPinned(null));
     try {
       setList(await printersApi.list());
     } catch (e) {
@@ -276,6 +279,25 @@ export function Printers({ isAdmin }: { isAdmin: boolean }) {
         />
       )}
 
+      {pinned === false && real.length > 1 && (
+        <div className="mb-3">
+          <Notice tone="warn">
+            <span className="block">Windows puede cambiar la impresora predeterminada solo, a la última que se usa. Si en esta oficina cambia sin que nadie lo pida, apágalo.</span>
+            <span className="mt-2 block">
+              <Button
+                kind="ghost"
+                size="sm"
+                disabled={busy !== null}
+                onClick={() =>
+                  run("pin-default", "La impresora predeterminada ya no cambia sola.", () => tweaksApi.apply("repair.default-printer-fixed", true).then(() => {}))
+                }
+              >
+                Que no cambie sola
+              </Button>
+            </span>
+          </Notice>
+        </div>
+      )}
       <div className="overflow-x-auto rounded-2xl border border-line/70 bg-panel shadow-elev-1">{table(real, "No hay impresoras físicas instaladas.")}</div>
 
       <NetworkPrinters isAdmin={isAdmin} />

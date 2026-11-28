@@ -387,9 +387,11 @@ export function DataTable<T>({
       </div>
     )}
     {onRowClick && <SlideMark within={wrap} selector={focusKey !== null ? 'tr[data-focused="true"]' : 'tr[data-selected="true"]'} />}
-    <table className={`w-full ${size === "xs" ? "text-xs" : "text-[13px]"}`}>
+    {/* Con la lista ventaneada, el lector de pantalla sabe cuántas filas hay y cuál es cada una (la cabecera es la 1). */}
+    <table className={`w-full ${size === "xs" ? "text-xs" : "text-[13px]"}`} aria-rowcount={virtual ? sorted.length + 1 : undefined}>
       <thead data-no-ctx className={sticky ? "sticky top-0 z-10 bg-panel shadow-[0_1px_0_var(--color-line)]" : undefined}>
         <tr
+          aria-rowindex={virtual ? 1 : undefined}
           className="text-[11px] text-mute"
           onContextMenu={(e) => {
             e.preventDefault();
@@ -478,6 +480,7 @@ export function DataTable<T>({
           return (
             <Fragment key={rowKey(row, i)}>
               <tr
+                aria-rowindex={virtual ? i + 2 : undefined}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 tabIndex={onRowClick ? 0 : undefined}
                 data-focused={focusKey === rowKey(row, i) ? "true" : undefined}

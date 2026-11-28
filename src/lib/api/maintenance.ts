@@ -32,7 +32,7 @@ export interface Leftover {
 
 export const programsApi = {
   list: () => invoke<InstalledProgram[]>("list_programs"),
-  uninstall: (id: string, silent: boolean) => invoke<{ removed: boolean; message: string; leftovers: Leftover[] }>("uninstall_program", { id, silent }),
+  uninstall: (id: string, silent: boolean) => invoke<{ removed: boolean; message: string; leftovers: Leftover[]; reboot: boolean }>("uninstall_program", { id, silent }),
   removeLeftovers: (id: string, paths: string[]) => invoke<number>("remove_leftovers", { id, paths }),
   removeOrphan: (id: string) => invoke<void>("remove_orphan_entry", { id }),
   scanLeftovers: (id: string) => invoke<Leftover[]>("scan_leftovers", { id }),
@@ -173,7 +173,33 @@ export interface SuspiciousItem {
   id: string | null;
 }
 
+/** Un antivirus de terceros que ya no protege, y con qué programa instalado se quita. */
+export interface StaleAv {
+  name: string;
+  state: "off" | "on" | "snoozed" | "expired";
+  programs: { id: string; name: string }[];
+}
+export interface AvStaleInfo {
+  /** Hay un antivirus caducado o apagado y nadie protege. */
+  issue: boolean;
+  stale: StaleAv[];
+  defenderOn: boolean;
+}
+export interface AvRemoveResult {
+  removed: boolean;
+  message: string;
+  reboot: boolean;
+  /** Defender se encendió solo al quitar el otro. */
+  defenderOn: boolean;
+}
+
 export const securityApi = {
+  /** ¿Hay un antivirus caducado o apagado con Defender sin proteger? Solo lee. */
+  avStale: () => invoke<AvStaleInfo>("av_stale_check"),
+  /** Quita el antivirus caducado y mira si Defender se enciende solo. */
+  avRemove: (programId: string) => invoke<AvRemoveResult>("av_remove_stale", { programId }),
+  /** Enciende Defender (pide Modo técnico). */
+  avEnableDefender: () => invoke<string>("av_enable_defender"),
   audit: () => invoke<SecurityAudit>("security_audit"),
   bitlocker: () => invoke<BitlockerVolume[]>("bitlocker_status"),
   keys: () => invoke<{ drive: string; id: string; key: string }[]>("bitlocker_keys"),

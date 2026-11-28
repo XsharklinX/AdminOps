@@ -32,7 +32,7 @@ describe("errores comprensibles", () => {
   });
 });
 
-import { explainError, supportDetails } from "./errors";
+import { explainError, shareOpenError, supportDetails } from "./errors";
 
 describe("errores que ayudan", () => {
   it("explica el porqué y propone qué hacer", () => {
@@ -82,5 +82,40 @@ describe("el diccionario de errores de Windows", () => {
     expect(explainError(humanError("x", "os error 740")).fix).toBe("admin");
     // Un mensaje de AdminOps sobre su propia actualización no lleva a Windows Update.
     expect(explainError("No se pudo comprobar si hay una actualización de AdminOps").fix).not.toBe("update");
+  });
+});
+
+describe("carpetas compartidas y hora del equipo", () => {
+  it("explica los errores de Windows de las carpetas compartidas", () => {
+    expect(humanError("x", "0x80070035")).toMatch(/No se encuentra ese equipo o carpeta/);
+    expect(humanError("x", "The network name cannot be found. (os error 67)")).toMatch(/ninguna carpeta compartida con ese nombre/);
+    expect(humanError("x", "Error no especificado 0x80004005")).toMatch(/carpeta compartida/);
+    expect(humanError("x", "Multiple connections to a server (os error 1219)")).toMatch(/otro usuario/);
+    expect(humanError("x", "The network path was not found. (os error 53)")).toMatch(/No se encuentra ese equipo/);
+  });
+
+  it("los errores de carpeta compartida llevan a la tarjeta que los comprueba", () => {
+    expect(explainError(humanError("x", "0x80070035")).fix).toBe("share");
+    expect(explainError(humanError("x", "os error 67")).fix).toBe("share");
+    expect(explainError(humanError("x", "0x80004005")).fix).toBe("share");
+  });
+
+  it("el código de Windows al abrir la carpeta se dice en claro", () => {
+    expect(shareOpenError(5, "Acceso denegado. (os error 5)")).toMatch(/no te deja entrar.*\(error 5\)/);
+    expect(shareOpenError(58, "x")).toMatch(/SMB1/);
+    expect(shareOpenError(1219, "Multiple connections to a server (os error 1219)")).toMatch(/otro usuario/);
+    expect(shareOpenError(null, "The operation timed out")).toMatch(/tardó demasiado/);
+  });
+
+  it("la hora mal explica certificados y dominio, y manda a comprobar la hora", () => {
+    expect(humanError("x", "0x800B0101")).toMatch(/fecha y la hora/);
+    expect(humanError("x", "The time difference between the client and server is too great (os error 1398)")).toMatch(/hora de este equipo/);
+    expect(explainError(humanError("x", "0x800B0101")).fix).toBe("time");
+  });
+
+  it("los errores de Windows Update llevan al arreglo que reinicia todo", () => {
+    const e = explainError(humanError("x", "0x8024402c"));
+    expect(e.fix).toBe("update");
+    expect(e.tries.join(" ")).toMatch(/Reiniciar Windows Update entero/);
   });
 });

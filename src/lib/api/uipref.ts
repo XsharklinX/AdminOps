@@ -2,7 +2,7 @@
 // al pasar de modo técnico a modo usuario (cada modo tiene su propia carpeta de WebView2).
 import { invoke } from "./core";
 
-export type UiPrefKey = "noteTemplates" | "kbdUndo";
+export type UiPrefKey = "noteTemplates" | "kbdUndo" | "paletteUse";
 
 /**
  * Lo guardado para `key`. Si el archivo no lo tiene pero este localStorage sí (de antes), lo pasa al archivo y lo borra

@@ -102,6 +102,65 @@ export interface Freeable {
   safe: boolean;
 }
 
+/** Una carpeta del mapa «¿Qué está llenando el disco?». */
+export interface FillItem {
+  name: string;
+  size: number;
+  /** No dio tiempo a medirla entera: es «al menos» esto. */
+  partial: boolean;
+  /** Es la suma de las carpetas pequeñas. */
+  other: boolean;
+}
+export interface FillGroup {
+  total: number;
+  items: FillItem[];
+}
+export interface FillMap {
+  user: FillGroup;
+  system: FillGroup;
+  seconds: number;
+  partial: boolean;
+}
+/** Algo que se puede borrar para liberar espacio. */
+export interface FillCandidate {
+  key: string;
+  name: string;
+  detail: string;
+  size: number;
+  /** Limpieza del catálogo que lo vacía; sin ella es una lista para revisar antes. */
+  tweak: string | null;
+  count: number;
+  partial: boolean;
+}
+export interface FillDeleteOutcome {
+  /** Bytes de lo que ya no está en Descargas. */
+  freed: number;
+  /** Elementos que se mandaron a la papelera. */
+  sent: number;
+  /** Nombres de lo que no se mandó porque no cabe en la papelera (se borraría para siempre). */
+  tooBig: string[];
+  /** El envío falló (a medias o del todo): por qué. Lo contado en `sent` sí se fue. */
+  error?: string | null;
+}
+export interface SpaceRecycleOutcome {
+  /** Bytes de lo que ya no está en el disco. */
+  freed: number;
+  /** Rutas de lo marcado que ya no está en el disco. */
+  gone: string[];
+  /** Nombres de lo que no se mandó porque no cabe en la papelera (se borraría para siempre). */
+  tooBig: string[];
+  /** El envío falló (a medias o del todo): por qué. Lo de `gone` sí se fue. */
+  error?: string | null;
+}
+export interface FillReviewItem {
+  path: string;
+  name: string;
+  size: number;
+  /** Segundos desde 1970. */
+  modified: number;
+  dir: boolean;
+}
+
 export interface SpaceEntry {
   name: string;
   path: string;
@@ -190,7 +249,15 @@ export const toolsApi = {
   revealInExplorer: (path: string) => invoke<void>("reveal_in_explorer", { path }),
   /** Dónde se puede recuperar espacio en este equipo, medido de verdad. */
   spaceFreeable: () => invoke<Freeable[]>("space_freeable"),
-  /** Manda a la papelera lo marcado en el análisis; devuelve los bytes liberados. */
-  spaceRecycle: (paths: string[]) => invoke<number>("space_recycle", { paths }),
+  /** El mapa de las carpetas grandes del usuario y del sistema (con tope de tiempo). */
+  spaceFillMap: () => invoke<FillMap>("space_fill_map"),
+  /** Lo que se puede borrar para liberar espacio, medido de verdad. */
+  spaceFillCandidates: () => invoke<FillCandidate[]>("space_fill_candidates"),
+  /** La lista de «old-downloads» u «old-installers» para revisar antes de borrar. */
+  spaceFillReview: (key: string) => invoke<FillReviewItem[]>("space_fill_review", { key }),
+  /** Manda a la papelera lo marcado de Descargas (solo lo que cabe en ella); devuelve lo que se fue y lo que no cabía. */
+  spaceFillDelete: (paths: string[]) => invoke<FillDeleteOutcome>("space_fill_delete", { paths }),
+  /** Manda a la papelera lo marcado en el análisis (solo lo que cabe en ella); devuelve lo que se fue y lo que no cabía. */
+  spaceRecycle: (paths: string[]) => invoke<SpaceRecycleOutcome>("space_recycle", { paths }),
   backupDrivers: () => invoke<string>("backup_drivers"),
 };
