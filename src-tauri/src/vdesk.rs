@@ -1,4 +1,4 @@
-//! La barra del cohete en todos los escritorios virtuales (Win+Tab).
+//! La barra de uso rápido en todos los escritorios virtuales (Win+Tab).
 //!
 //! Windows deja cada ventana en el escritorio donde se creó. Con la API documentada (IVirtualDesktopManager) se mira si
 //! la ventana del cohete está en el escritorio que se ve; si no, se lleva al de la ventana que está delante. Solo vale

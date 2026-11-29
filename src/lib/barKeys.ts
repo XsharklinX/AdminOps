@@ -1,4 +1,4 @@
-// Atajos propios de la barra del cohete (Ajustes → General). La última palabra la tiene Rust (rocketbar.rs: check_combo);
+// Atajos propios de la barra de uso rápido (Ajustes → General). La última palabra la tiene Rust (rocketbar.rs: check_combo);
 // esto avisa al momento, antes de guardar.
 
 export const KEY_IDS = ["bar", "1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;

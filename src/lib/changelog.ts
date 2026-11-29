@@ -23,13 +23,15 @@ export const RELEASES: Release[] = [
     added: [
       "Resolver un problema entiende cómo lo dice el usuario («no me sale el internet») y trae arreglos nuevos: Outlook que no abre, Teams en blanco, OneDrive que no sincroniza, reparar Office, carpeta compartida que no abre, Windows Update atascado, navegador secuestrado, impresora predeterminada que cambia sola y hora del equipo mal.",
       "Qué está llenando el disco, salud de la batería y aviso si el antivirus caducó y Defender está apagado.",
-      "La barra del cohete: botón para activarla desde la barra lateral, «Ocultar hasta reiniciar», opciones con clic derecho en cada herramienta, pegada al borde, atajos propios, impresora con cola y página de prueba, y teclado con vista previa.",
+      "La barra de uso rápido (antes «barra del cohete»): botón para activarla desde la barra lateral, «Ocultar hasta reiniciar», opciones con clic derecho en cada herramienta, pegada al borde, atajos propios, impresora con cola y página de prueba, y teclado con vista previa.",
       "Procesos agrupados por programa, desinstalar varios programas a la vez y «Hacer las N» en Inicio.",
       "Ctrl+K recuerda lo que más usas, buscador en Ajustes, avisos de notas que se repiten y «Actualizar al cerrar AdminOps».",
       "Los arreglos van más rápido: un solo PowerShell para todos.",
     ],
     fixed: [
-      "La barra del cohete ya no se queda apagada: si su ventana se cierra, vuelve sola.",
+      "La barra de uso rápido ya no se queda apagada: si su ventana se cierra, vuelve sola.",
+      "Espacio vuelve a ir rápido: «Qué está llenando el disco» sale del último análisis en vez de medir el disco otra vez.",
+      "La barra de arriba ya no corta datos en pantallas estrechas: lo que no cabe va a «+N» y se ve al pulsarlo.",
       "La velocidad de internet ya no se pierde al cambiar de herramienta.",
       "Los ajustes que Windows deshace solo se marcan en el Historial con «Volver a aplicar».",
       "Si AdminOps se cierra de golpe, al abrirla dice dónde pasó.",

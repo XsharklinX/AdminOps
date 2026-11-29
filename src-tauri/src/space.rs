@@ -3,7 +3,7 @@
 use rayon::prelude::*;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::Emitter;
@@ -21,6 +21,50 @@ const CLOUD_ONLY: u32 = 0x1000 | 0x0004_0000 | 0x0040_0000;
 
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static LAST: Mutex<Option<Scan>> = Mutex::new(None);
+/// Cuándo se guardó `LAST` (segundos desde 1970).
+static LAST_AT: AtomicU64 = AtomicU64::new(0);
+/// Análisis completos en marcha: mientras haya alguno, el mapa de «¿Qué está llenando el disco?» no recorre nada.
+static FULL_SCANS: AtomicUsize = AtomicUsize::new(0);
+/// Lo que mide «Qué puedes liberar» lo tiene cogido todo su recorrido; los candidatos de «¿Qué está llenando el
+/// disco?» solo lo intentan (`try_lock`) para no medir las mismas carpetas a la vez.
+static MEASURE_LOCK: Mutex<()> = Mutex::new(());
+/// Lo último que midió «Qué puedes liberar» (clave y tamaño) y cuándo.
+static FREEABLE_CACHE: Mutex<Option<FreeableSizes>> = Mutex::new(None);
+/// Cuándo se midió y el tamaño de cada sitio (por clave).
+type FreeableSizes = (Instant, Vec<(&'static str, u64)>);
+/// Hasta cuándo vale lo cacheado de «Qué puedes liberar».
+const FREEABLE_CACHE_TTL: Duration = Duration::from_secs(5 * 60);
+
+/// Marca un análisis completo en marcha mientras vive.
+struct FullScanGuard;
+
+impl FullScanGuard {
+    fn new() -> Self {
+        FULL_SCANS.fetch_add(1, Ordering::SeqCst);
+        FullScanGuard
+    }
+}
+
+impl Drop for FullScanGuard {
+    fn drop(&mut self) {
+        FULL_SCANS.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// ¿Hay un análisis completo en marcha?
+fn full_scan_running() -> bool {
+    FULL_SCANS.load(Ordering::SeqCst) > 0
+}
+
+/// Tamaño de `key` según lo último que midió «Qué puedes liberar», si es reciente.
+fn freeable_cached(key: &str) -> Option<u64> {
+    let cache = FREEABLE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let (at, list) = cache.as_ref()?;
+    if at.elapsed() > FREEABLE_CACHE_TTL {
+        return None;
+    }
+    list.iter().find(|(k, _)| *k == key).map(|(_, s)| *s)
+}
 
 /// Tipos de archivo, para ver de qué está lleno un disco. El último es «otros».
 const KINDS: [&str; 9] = ["video", "image", "audio", "doc", "mail", "archive", "disk", "program", "other"];
@@ -376,6 +420,7 @@ pub fn scan_space(app: tauri::AppHandle, path: String) -> Result<SpaceView, Stri
     if !root.is_dir() {
         return Err(format!("No existe la carpeta {path}"));
     }
+    let _scanning = FullScanGuard::new();
     CANCEL.store(false, Ordering::SeqCst);
     let counters = Arc::new(Counters::default());
     let done = Arc::new(AtomicBool::new(false));
@@ -428,6 +473,7 @@ pub fn scan_space(app: tauri::AppHandle, path: String) -> Result<SpaceView, Stri
         },
     };
     *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(Scan { root, tree, tops });
+    LAST_AT.store(now(), Ordering::SeqCst);
     Ok(view)
 }
 
@@ -454,6 +500,8 @@ fn file_size(p: &Path) -> u64 {
 /// verdad (no se estima) y en paralelo, porque son carpetas grandes.
 #[tauri::command(async)]
 pub fn space_freeable() -> Vec<Freeable> {
+    // Todo el recorrido con el candado cogido: los candidatos de fill.rs no miden lo mismo a la vez.
+    let _measuring = MEASURE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let windows = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
     let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
     let user = crate::target_user::user_dirs();
@@ -507,6 +555,7 @@ pub fn space_freeable() -> Vec<Freeable> {
         });
     }
     out.sort_unstable_by_key(|f| std::cmp::Reverse(f.size));
+    *FREEABLE_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), out.iter().map(|x| (x.key, x.size)).collect()));
     out
 }
 

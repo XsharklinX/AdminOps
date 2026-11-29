@@ -15,7 +15,7 @@
 //      ratón de verdad (no simulado dentro de la página): si algo invisible
 //      tapa la ventana, el clic no llega y la prueba falla;
 //   5. grabar 5 s con «Grabar el fallo» y comprobar que el vídeo se guarda;
-//   5b. la barra del cohete (ventana «rocket»): cada herramienta con su botón, «El teclado» y
+//   5b. la barra de uso rápido (ventana «rocket»): cada herramienta con su botón, «El teclado» y
 //       «La impresora» (solo leen) abren su panel, caben en la ventana y Esc los cierra (se salta con aviso si el
 //       cohete no se puede encender o su ventana no aparece por CDP; --no-rocket lo omite);
 //   6. cerrar la ventana y comprobar que no quedan procesos (ni AdminOps ni WebView2).
@@ -519,7 +519,7 @@ if ($o -eq ${pid}) { [C]::mouse_event(2,0,0,0,[IntPtr]::Zero); [C]::mouse_event(
   return { pid: Number(p), cls: cls ?? "" };
 }
 
-// ── 7b. La barra del cohete (ventana «rocket») ─────────────────────────────
+// ── 7b. La barra de uso rápido (ventana «rocket») ─────────────────────────────
 // El cohete es otra ventana de WebView2 (rocket.rs, etiqueta «rocket»). Comparte la carpeta de datos y los
 // argumentos del navegador con la principal, así que el mismo puerto de depuración la expone como una página más;
 // se reconoce por `window.__ADMINOPS_ROCKET__` (su script de inicio). La prueba lo enciende en modo escritorio

@@ -125,7 +125,8 @@ export function TasksIndicator({ onNavigate }: { onNavigate?: (page: PageId, sec
         title="Tareas en segundo plano"
       >
         {list.length ? <Loader2 size={13} className="animate-spin" /> : <ListChecks size={13} />}
-        {list.length ? `${list.length} ${list.length === 1 ? "tarea" : "tareas"}` : "Tareas"}
+        {list.length ? `${list.length}` : null}
+        {list.length ? <span className="group-data-[narrow=true]/top:hidden">{list.length === 1 ? "tarea" : "tareas"}</span> : <span className="group-data-[narrow=true]/top:hidden">Tareas</span>}
       </button>
       {open && (
         <div className="absolute top-full right-0 z-40 mt-2 w-96 rounded-xl border border-line-2 bg-panel p-3 shadow-elev-3">

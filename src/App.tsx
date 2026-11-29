@@ -371,7 +371,7 @@ export default function App() {
       if (payload === "alerts") setAlertSignal((n) => n + 1);
       // Al pulsar el aviso de un dispositivo recién conectado que no funciona.
       if (payload === "connected") navigate("machine", "connected");
-      // «Ver todas las notas» desde la barra del cohete.
+      // «Ver todas las notas» desde la barra de uso rápido.
       if (payload === "notebook") navigate("knowledge", "notebook");
       if (payload === "quick-scan") window.dispatchEvent(new Event(TRAY_QUICK_SCAN));
       if (payload === "portable-exit") window.dispatchEvent(new Event("adminops:portable-exit"));

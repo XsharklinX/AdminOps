@@ -1,4 +1,4 @@
-// «Notas»: la ventanita que sale con Ctrl+Alt+N o el botón de la barra del cohete; se guarda en el cuaderno.
+// «Notas»: la ventanita que sale con Ctrl+Alt+N o el botón de la barra de uso rápido; se guarda en el cuaderno.
 //
 // Suena el teléfono mientras estás con otra cosa: quién llama, desde qué equipo
 // y qué le pasa, y con un clic se convierte en un caso (que empieza a apuntar lo

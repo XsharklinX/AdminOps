@@ -65,7 +65,7 @@ export interface RocketChange {
   what: RocketMode | "hidden" | "reopened";
 }
 
-/** El estado de la barra del cohete (`rocket_status`). */
+/** El estado de la barra de uso rápido (`rocket_status`). */
 export interface RocketStatus {
   mode: RocketMode;
   /** La ventanita del escritorio existe y su WebView está vivo. */

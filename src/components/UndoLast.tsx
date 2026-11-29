@@ -70,7 +70,7 @@ export function UndoLast() {
       title={`Deshacer «${last.title}» (Ctrl+Z)`}
     >
       {busy ? <Loader2 size={13} className="animate-spin" /> : <Undo2 size={13} />}
-      <span className="truncate">Deshacer</span>
+      <span className="truncate group-data-[narrow=true]/top:hidden">Deshacer</span>
     </button>
   );
 }

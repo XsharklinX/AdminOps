@@ -59,9 +59,9 @@ const CARD_OF_FN: Record<string, string> = {
   TechOnOpen: "Al abrir AdminOps",
   Autostart: "Al abrir AdminOps",
   TrayFixes: "La ventana",
-  BarShortcuts: "La barra del cohete",
-  UserBar: "La barra del cohete",
-  RocketStartup: "La barra del cohete",
+  BarShortcuts: "La barra de uso rápido",
+  UserBar: "La barra de uso rápido",
+  RocketStartup: "La barra de uso rápido",
 };
 
 export type RowTuple = readonly [section: string, card: string, title: string, sub: string];

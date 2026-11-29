@@ -11,7 +11,8 @@ const RULES: [RegExp, string][] = [
   [/\b(ordenador|computadora)\b/i, "«equipo»"],
   [/\b(el|un|este|tu|su) PC\b/, "«equipo» (salvo nombres de Windows entre «»)"],
   [/\bhaz clic\b|\bclica\b|\bcliquea\b/i, "«pulsa»"],
-  [/\btoolbar\b/i, "«la barra del cohete»"],
+  [/\btoolbar\b/i, "«la barra de uso rápido»"],
+  [/\bbarras? del cohete\b/i, "«la barra de uso rápido»"],
   [/\bmodo (admin|administrador)\b/i, "«Modo técnico»"],
 ];
 

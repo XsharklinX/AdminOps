@@ -86,7 +86,39 @@ Fases (marcar HECHO):
     En verde: clippy, cargo test 1054, tsc, eslint, vitest 577. Sin probar elevado: exchange en ProgramData
     (`cargo test --lib exchange -- --ignored` en terminal de administrador), tarea como el usuario, hooks.nsh compilado.
     Versión 1.5.4 (elegida por David) puesta con setversion; changelog.ts y docs/notas-1.5.4.md (ES 371, EN 346).
-    Siguiente: build cuando la pida (antes, revisión corta para el guardia) → commit + publish:release.
+    1.5.4 PUBLICADA el 28 nov: commit d03c644, https://github.com/XsharklinX/AdminOps/releases/tag/v1.5.4. Prueba del .exe
+    bien (99+99 pantallas, cohete 13/13); presupuesto actualizado (Space.js 31 → 42 KB por SpaceFill). setversion ya pone
+    la insignia de los README. Falta: que David la pruebe en PCs reales (lo de modo técnico como el usuario, el
+    desinstalador y la barra que se reabre sola solo se ven ahí).
+
+## TRAS LA 1.5.4 (28 nov, sin commit)
+- David: «barra del cohete» es un nombre absurdo → ahora «la barra de uso rápido» en toda la app (no «Barra de herramientas»:
+  choca con la sección «Herramientas»); glosario y su prueba lo vigilan. El botón flotante sigue siendo «el cohete».
+- David: Espacio va lentísimo desde la 1.5.4 (SpaceFill mide al abrir y compite con el análisis y con «Qué puedes
+  liberar»). ARREGLADO sin commit: space_fill_map(measure) derivado del último análisis de C:\ (status derived/measured/
+  waiting/none), FULL_SCANS para no competir, pool propio max(2, núcleos/2), candidatos con tope 1 s + space_fill_measure al
+  marcar, MEASURE_LOCK con space_freeable (caché 5 min). Banco fill_bench (#[ignore]). En verde (cargo test 1056, vitest 577).
+  En esta máquina no se reproduce la lentitud (no hay Windows.old grande): falta que David lo vea en la suya.
+  Dudas del oficial (aceptadas): el mapa derivado solo sale si el último análisis es de C:\ entero (de una subcarpeta → «none»);
+  carpetas <1 MB cuentan 0 en el derivado; mientras deriva solo se ve el spinner.
+- David: la barra de arriba corta datos en monitores estrechos y no hay cómo verlos. ARREGLADO sin commit (TopBar.tsx):
+  datos en orden de importancia (nombre, avisos, Internet, disco, modo, dominio); lo que no cabe entero va a «+N» (lista
+  al pulsar); bajo 1240 px el buscador queda en la lupa; bajo 1120 px fuera el nombre de AdminOps y los textos de
+  «Nuevo caso», «Deshacer» y «Tareas» (group-data-[narrow=true]/top). Fixtures de tests/ui con machine_context e
+  internet_probe. Comprobado con capturas en Edge a 1600/1280/1180/1100/1000 px: sin desborde, «+N» abre bien. tsc,
+  eslint, vitest 577 en verde.
+- 29 nov: DECISIÓN de David: sale como **1.5.4 otra vez** (mismo número). Ojo: los equipos con la 1.5.4 primera no se
+  actualizan solos (check_update solo ofrece versiones mayores): instalar a mano. Revisión Opus del diff tras d03c644:
+  sin graves; arreglado todo: «Liberar» ya no se bloquea por lo que espera al análisis (y lo dice en la fila), aviso de
+  mapa atrasado tras liberar, «C:/» vale como «C:\», Descargas grande sale aunque no diera tiempo («Revisar la lista
+  entera»), «+N» con aria-label/haspopup, y fuera del repo los datos reales de la institución (fixtures, Tickets,
+  ROADMAP, PRUEBAS). En verde: tsc, eslint, vitest 577, clippy, cargo test 1056. Changelog 1.5.4 y notas (ES 419, EN 399)
+  puestos. Carpeta vieja en release/v1.5.4-primera. Build lanzada (log build154b.log en el scratchpad de la sesión
+  7a59d349); después: commit + push, `gh release delete v1.5.4 --cleanup-tag -y` y publish:release.
+- (antes) preguntado a David si saca 1.5.5 con esto o espera a juntar más. Si pide build: revisión
+  Opus corta del diff posterior a d03c644 (nombre + Espacio), versión que diga él (setversion), changelog.ts +
+  docs/notas-<ver>.md (ES/EN ≤500), `$env:SHARKCOST_PEDIDA=1; npm run build:release`, luego commit + publish:release.
+  Si Space.js pasa el presupuesto: budget --update y renombrar la carpeta -NO-DISTRIBUIR.
 
 ## PARA RETOMAR (28 nov) · 1.5.3 PUBLICADA: commit 0a72cd5, https://github.com/XsharklinX/AdminOps/releases/tag/v1.5.3
 - Prueba del .exe: la 1.ª pasada falló (pantalla apagada pasada la medianoche); repetida con test:exe: todo bien.

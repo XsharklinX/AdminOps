@@ -520,7 +520,7 @@ function BadgeTag({ b }: { b: Badge }) {
  */
 const DOT_TONE = { ok: "bg-ok", warn: "bg-warn", bad: "bg-bad", mute: "bg-mute" } as const;
 
-/** El estado de la barra del cohete: al abrir, al llegar un aviso del programa y cada 30 s. */
+/** El estado de la barra de uso rápido: al abrir, al llegar un aviso del programa y cada 30 s. */
 function useRocketStatus(): RocketStatus | null {
   const [status, setStatus] = useState<RocketStatus | null>(null);
   useEffect(() => {
@@ -684,7 +684,7 @@ export function Sidebar({
       return;
     }
     rocketApi.setMode("desktop", "lateral").then(
-      () => toast("ok", "La barra del cohete vuelve al escritorio"),
+      () => toast("ok", "La barra de uso rápido vuelve al escritorio"),
       (e) => toast("error", String(e)),
     );
   };
@@ -725,7 +725,7 @@ export function Sidebar({
         );
       })}
       <div className="flex-1" />
-      {fixedButton("Barra del cohete", Rocket, false, onRocket, rocketState.title, rocketState.tone)}
+      {fixedButton("Barra de uso rápido", Rocket, false, onRocket, rocketState.title, rocketState.tone)}
       {allowedInMode("tools", prefs.mode) && fixedButton("Herramientas", Wrench, active === "tools", () => onNavigate("tools"), "Herramientas de Windows y atajos de teclado")}
       {onLock && fixedButton("Bloquear", LockIcon, false, onLock, "Bloquear AdminOps (Ctrl+L)")}
       {fixedButton("Ajustes", SettingsIcon, active === "settings", () => onNavigate("settings"), `Ajustes (Ctrl+,) · ${isAdmin ? "Modo técnico" : "Modo usuario"}`)}

@@ -4,6 +4,9 @@
 export const FIXTURES: Record<string, unknown> = {
   app_info: { version: "1.2.9", portable: true, dataDir: "D:\\AdminOps\\datos", reportsDir: "D:\\AdminOps\\informes", startPage: null },
   is_admin: true,
+  // La barra de arriba con todos sus datos (nombres largos, como en un equipo de una institución).
+  machine_context: { computerName: "OFICINA-PC-0042", join: "domain", joinName: "corp.ejemplo.local", systemDrive: "C:", freeBytes: 182e9, totalBytes: 476e9 },
+  internet_probe: { online: true, ms: 32 },
   rocket_status: { mode: "desktop", windowAlive: true, hiddenUntilRestart: false, gaveUp: false, lastChange: null },
   tech_on_open: { on: false, relaunch: false },
   lock_status: { enabled: false, kind: "", idleMinutes: 0, waitSecs: 0 },

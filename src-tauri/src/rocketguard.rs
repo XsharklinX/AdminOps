@@ -1,4 +1,4 @@
-//! Que la barra del cohete no se apague sola (ver `rocket`):
+//! Que la barra de uso rápido no se apague sola (ver `rocket`):
 //!
 //! - **Ocultar hasta reiniciar**: cierra la ventanita sin tocar el modo guardado. La marca se queda en un archivo
 //!   pequeño con la hora de arranque de Windows, la sesión y la hora del inicio de sesión del usuario; con otro
@@ -204,7 +204,7 @@ pub fn mode_changed(app: &tauri::AppHandle, prev: Option<&str>, mode: &str, orig
 /// Se oculta hasta el próximo arranque o inicio de sesión, sin tocar el modo guardado.
 pub fn hide_until_restart(app: &tauri::AppHandle, origin: Option<&str>) -> Result<(), String> {
     if crate::workflow::settings(app).rocket != "desktop" {
-        return Err("La barra del cohete no está en el escritorio.".into());
+        return Err("La barra de uso rápido no está en el escritorio.".into());
     }
     let from = clean_origin(origin);
     log::info!("Cohete: oculto hasta reiniciar, desde {from}");
@@ -255,7 +255,7 @@ pub fn rocket_hide_until_restart(app: tauri::AppHandle, origin: Option<String>) 
 #[tauri::command]
 pub fn rocket_show_bar(app: tauri::AppHandle) -> Result<(), String> {
     if !crate::rocket::force_show(&app) {
-        return Err("La barra del cohete no está en el escritorio.".into());
+        return Err("La barra de uso rápido no está en el escritorio.".into());
     }
     let _ = app.emit(crate::rocketbar::BAR_EVENT, ());
     Ok(())

@@ -1,4 +1,4 @@
-//! «Notas»: lo que se apunta con la nota rápida (Ctrl+Alt+N o el botón de la barra del cohete), guardado en un
+//! «Notas»: lo que se apunta con la nota rápida (Ctrl+Alt+N o el botón de la barra de uso rápido), guardado en un
 //! cuaderno que se ve entero en Conocimiento → Notas. Son datos de AdminOps (no cambian el equipo).
 //!
 //! Avisos: una nota puede avisar una vez o repetirse (cada día, cada semana, cada mes). Con el cuaderno cifrado y

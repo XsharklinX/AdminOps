@@ -848,6 +848,7 @@ pub fn run() {
             space::space_freeable,
             space::fill::space_fill_map,
             space::fill::space_fill_candidates,
+            space::fill::space_fill_measure,
             space::fill::space_fill_review,
             space::fill::space_fill_delete,
             space::space_recycle,

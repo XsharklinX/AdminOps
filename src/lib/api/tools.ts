@@ -115,11 +115,16 @@ export interface FillGroup {
   total: number;
   items: FillItem[];
 }
+/** De dónde sale el mapa: del último análisis, medido ahora, en espera de que acabe un análisis, o nada. */
+export type FillMapStatus = "derived" | "measured" | "waiting" | "none";
 export interface FillMap {
   user: FillGroup;
   system: FillGroup;
   seconds: number;
   partial: boolean;
+  status: FillMapStatus;
+  /** Segundos desde 1970 del análisis del que sale (solo con `derived`; 0 si no). */
+  scanAt: number;
 }
 /** Algo que se puede borrar para liberar espacio. */
 export interface FillCandidate {
@@ -131,6 +136,14 @@ export interface FillCandidate {
   tweak: string | null;
   count: number;
   partial: boolean;
+  /** Falso: no se midió todavía (tamaño 0); se mide al marcarlo. */
+  measured: boolean;
+}
+/** El tamaño exacto de una limpieza (Teams, Windows.old, papelera). `waiting`: hay un análisis en marcha y no se midió. */
+export interface FillMeasure {
+  size: number;
+  partial: boolean;
+  waiting: boolean;
 }
 export interface FillDeleteOutcome {
   /** Bytes de lo que ya no está en Descargas. */
@@ -249,10 +262,12 @@ export const toolsApi = {
   revealInExplorer: (path: string) => invoke<void>("reveal_in_explorer", { path }),
   /** Dónde se puede recuperar espacio en este equipo, medido de verdad. */
   spaceFreeable: () => invoke<Freeable[]>("space_freeable"),
-  /** El mapa de las carpetas grandes del usuario y del sistema (con tope de tiempo). */
-  spaceFillMap: () => invoke<FillMap>("space_fill_map"),
-  /** Lo que se puede borrar para liberar espacio, medido de verdad. */
+  /** El mapa de las carpetas grandes: `measure` falso lo saca del último análisis; verdadero recorre el disco (con tope de tiempo). */
+  spaceFillMap: (measure: boolean) => invoke<FillMap>("space_fill_map", { measure }),
+  /** Lo que se puede borrar para liberar espacio (en menos de 2 s; lo que no da tiempo sale sin medir). */
   spaceFillCandidates: () => invoke<FillCandidate[]>("space_fill_candidates"),
+  /** El tamaño exacto de «teams-cache», «windows-old» o «recycle-bin». */
+  spaceFillMeasure: (key: string) => invoke<FillMeasure>("space_fill_measure", { key }),
   /** La lista de «old-downloads» u «old-installers» para revisar antes de borrar. */
   spaceFillReview: (key: string) => invoke<FillReviewItem[]>("space_fill_review", { key }),
   /** Manda a la papelera lo marcado de Descargas (solo lo que cabe en ella); devuelve lo que se fue y lo que no cabía. */

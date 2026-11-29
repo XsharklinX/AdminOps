@@ -92,9 +92,9 @@ pub struct Settings {
     pub rocket_auto: bool,
     /// Empezar el día ligero: una vez al día, al poco de encender, el cohete optimiza solo.
     pub rocket_morning: bool,
-    /// La barra del cohete pegada al borde: escondida deja una tira fina de color y sale al acercar el ratón.
+    /// La barra de uso rápido pegada al borde: escondida deja una tira fina de color y sale al acercar el ratón.
     pub rocket_edge: bool,
-    /// Herramientas de la barra del cohete y su orden. Sin configurar (None): todas, en su orden de fábrica.
+    /// Herramientas de la barra de uso rápido y su orden. Sin configurar (None): todas, en su orden de fábrica.
     pub rocket_tools: Option<Vec<String>>,
     /// Atajos propios de la barra: «bar» (sacarla) y «1»…«9» (la herramienta de ese puesto), como «Ctrl+Mayús+K».
     /// Lo que no está, es de fábrica (ver `rocketbar::check_keys`).

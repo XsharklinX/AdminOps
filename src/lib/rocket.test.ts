@@ -5,7 +5,7 @@ import { changeLine, changeWhen, memLevel, rocketDot, rocketGains, rocketSummary
 const NOW = new Date(2026, 10, 28, 15, 0, 0);
 const status = (over: Partial<RocketStatus>): RocketStatus => ({ mode: "desktop", windowAlive: true, hiddenUntilRestart: false, gaveUp: false, lastChange: null, ...over });
 
-describe("barra del cohete en la barra lateral", () => {
+describe("barra de uso rápido en la barra lateral", () => {
   it("la hora se dice como hoy, ayer o con fecha", () => {
     expect(changeWhen("2026-11-28T10:12:00", NOW)).toBe("hoy 10:12");
     expect(changeWhen("2026-11-27T23:05:00", NOW)).toBe("ayer 23:05");
@@ -21,7 +21,7 @@ describe("barra del cohete en la barra lateral", () => {
   it("verde activa, ámbar oculta, rojo si se cierra sola y gris el resto", () => {
     expect(rocketDot(status({}), NOW)).toMatchObject({ tone: "ok", active: true });
     expect(rocketDot(status({ hiddenUntilRestart: true, windowAlive: false }), NOW).tone).toBe("warn");
-    expect(rocketDot(status({ gaveUp: true, windowAlive: false }), NOW)).toMatchObject({ tone: "bad", title: "La barra del cohete se cierra sola: mira el registro" });
+    expect(rocketDot(status({ gaveUp: true, windowAlive: false }), NOW)).toMatchObject({ tone: "bad", title: "La barra de uso rápido se cierra sola: mira el registro" });
     expect(rocketDot(status({ windowAlive: false }), NOW)).toMatchObject({ tone: "mute", active: false });
     expect(rocketDot(null, NOW).tone).toBe("mute");
   });

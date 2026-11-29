@@ -34,7 +34,7 @@ function NoteBody({ text, onToggle }: { text: string; onToggle: (line: number) =
 }
 
 /**
- * El cuaderno de «Notas»: todo lo apuntado con la nota rápida (Ctrl+Alt+N o la barra del cohete), en una galería
+ * El cuaderno de «Notas»: todo lo apuntado con la nota rápida (Ctrl+Alt+N o la barra de uso rápido), en una galería
  * de tarjetas. Buscar, fijar arriba, abrir para editar y borrar.
  */
 export function Notebook({ openId = null, onOpened }: { openId?: string | null; onOpened?: () => void } = {}) {
@@ -274,7 +274,7 @@ export function Notebook({ openId = null, onOpened }: { openId?: string | null; 
       )}
       {notes && notes.length === 0 && !edit ? (
         <EmptyState icon={<StickyNote size={22} />} title="Aún no hay notas">
-          Apunta con «Notas» en la barra del cohete o con Ctrl+Alt+N, o pulsa «Nota nueva».
+          Apunta con «Notas» en la barra de uso rápido o con Ctrl+Alt+N, o pulsa «Nota nueva».
         </EmptyState>
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">

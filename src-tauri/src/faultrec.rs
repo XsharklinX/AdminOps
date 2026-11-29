@@ -1278,7 +1278,7 @@ pub fn faultrec_camera(app: tauri::AppHandle, on: bool) -> Result<bool, String> 
     Ok(true)
 }
 
-/// Vuelve a poner la píldora y la barra del cohete por encima de todo. La capa de dibujo, al pulsarla, sube encima
+/// Vuelve a poner la píldora y la barra de uso rápido por encima de todo. La capa de dibujo, al pulsarla, sube encima
 /// de ellas (es otra ventana «siempre encima», la última activada): se llama al empezar cada trazo para que «Parar»,
 /// «Quitar dibujo» y la barra sigan siempre a la vista y pulsables.
 #[tauri::command]
@@ -1352,7 +1352,7 @@ pub fn faultrec_draw(app: tauri::AppHandle, on: bool) -> Result<bool, String> {
     w.show().map_err(|e| e.to_string())?;
     let _ = w.set_focus();
     DRAWING.store(true, Ordering::SeqCst);
-    // La capa tapa todo el monitor: la píldora y la barra del cohete se vuelven a poner encima para poder quitarla.
+    // La capa tapa todo el monitor: la píldora y la barra de uso rápido se vuelven a poner encima para poder quitarla.
     for label in [PILL, "rocket"] {
         if let Some(p) = app.get_webview_window(label) {
             let _ = p.set_always_on_top(false);
@@ -1770,7 +1770,7 @@ fn gif_name(name: &str) -> String {
     format!("{}.gif", name.trim_end_matches(".mp4"))
 }
 
-// ---------- Al parar, desde la barra del cohete ----------
+// ---------- Al parar, desde la barra de uso rápido ----------
 
 /// «Al caso»: la grabación pasa al caso abierto (así no se borra al cerrar AdminOps y sale en el caso).
 /// Devuelve si ya estaba en él.

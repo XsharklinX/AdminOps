@@ -2,7 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { toolsApi, type SpeedResult } from "./api";
 
 /**
- * La prueba de velocidad de la barra del cohete vive aquí, no en el panel: así sigue midiendo (y guarda el resultado)
+ * La prueba de velocidad de la barra de uso rápido vive aquí, no en el panel: así sigue midiendo (y guarda el resultado)
  * aunque se cierre el panel o se abra otra herramienta, y al volver se ve por dónde va o lo que salió.
  */
 export type SpeedLive = { phase: string; mbps: number; progress: number; latencyMs: number | null };

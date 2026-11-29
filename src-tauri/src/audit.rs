@@ -314,7 +314,7 @@ const SAFE: &[&str] = &[
     // programas predeterminados: leer, la elección de la oficina (datos de AdminOps) y abrir Configuración
     "defapps_view", "defapps_set_office", "defapps_open_settings",
     "usb_state", "usb_history",
-    // escucharte (graba y reproduce, no cambia nada), la cámara (lectura) y la barra del cohete
+    // escucharte (graba y reproduce, no cambia nada), la cámara (lectura) y la barra de uso rápido
     "audio_echo", "cam_view", "rocket_bar", "rocket_memory_level", "bar_fixes", "bar_open_comm",
     // abrir Asistencia rápida; la grabación al caso (datos de AdminOps), copiarla al portapapeles y abrirla
     "bar_quick_assist", "bar_screen_clip", "bar_profile", "bar_set_user_tools", "usb_hidden", "bar_ticket_extras", "device_in_use", "selfcheck_after_update", "bar_network", "bar_save_desktop", "bar_wireless", "bar_hotkey_status", "bar_hotkeys_suspend", "bar_print_jobs", "energy_state", "bar_open_folder", "bar_lock", "bar_console", "notes_list", "notes_index", "notes_save", "notes_delete", "notes_image", "ui_pref_get", "ui_pref_set", "faultrec_attach_case", "faultrec_copy_file", "faultrec_open_file",
@@ -352,7 +352,7 @@ const SAFE: &[&str] = &[
     // software
     "list_software_updates", "ignored_updates", "cached_software_updates", "set_update_ignored",
     // space
-    "scan_space", "cancel_space_scan", "av_stale_check", "share_check", "time_check", "browser_audit", "browser_open_reset", "printer_default_pinned", "space_freeable", "space_fill_map", "space_fill_candidates", "space_fill_review", "space_folder", "space_files", "space_kind_files", "space_duplicates", "reveal_in_explorer",
+    "scan_space", "cancel_space_scan", "av_stale_check", "share_check", "time_check", "browser_audit", "browser_open_reset", "printer_default_pinned", "space_freeable", "space_fill_map", "space_fill_candidates", "space_fill_measure", "space_fill_review", "space_folder", "space_files", "space_kind_files", "space_duplicates", "reveal_in_explorer",
     // stations
     "check_stations", "check_stations_stream", "review_station",
     // ¿Qué cambió? y Pregúntale al equipo: solo leen (la foto diaria es un dato propio de AdminOps).

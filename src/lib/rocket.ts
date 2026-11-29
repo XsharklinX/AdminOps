@@ -23,15 +23,15 @@ export function changeLine(c: RocketChange, now: Date = new Date()): string {
 
 /** El punto de la barra lateral y su explicación: verde activa, ámbar oculta hasta reiniciar, rojo si se cierra sola, gris el resto. */
 export function rocketDot(s: RocketStatus | null, now: Date = new Date()): { tone: "ok" | "warn" | "bad" | "mute"; title: string; active: boolean } {
-  if (!s) return { tone: "mute", title: "Barra del cohete", active: false };
+  if (!s) return { tone: "mute", title: "Barra de uso rápido", active: false };
   const last = s.lastChange ? changeLine(s.lastChange, now) : "";
   const withLast = (text: string) => (last ? `${text}\n${last}` : text);
-  if (s.mode === "desktop" && s.gaveUp) return { tone: "bad", title: "La barra del cohete se cierra sola: mira el registro", active: false };
-  if (s.mode === "desktop" && s.hiddenUntilRestart) return { tone: "warn", title: withLast("Barra del cohete: oculta hasta reiniciar. Púlsala para volver a mostrarla en el escritorio."), active: false };
-  if (s.mode === "desktop" && s.windowAlive) return { tone: "ok", title: "Barra del cohete: activa en el escritorio. Púlsala para sacarla.", active: true };
-  if (s.mode === "desktop") return { tone: "mute", title: "Barra del cohete: abriéndose en el escritorio.", active: false };
-  if (s.mode === "app") return { tone: "mute", title: withLast("Barra del cohete: solo dentro de AdminOps. Púlsala para llevarla al escritorio."), active: false };
-  return { tone: "mute", title: withLast("Barra del cohete: apagada. Púlsala para activarla en el escritorio."), active: false };
+  if (s.mode === "desktop" && s.gaveUp) return { tone: "bad", title: "La barra de uso rápido se cierra sola: mira el registro", active: false };
+  if (s.mode === "desktop" && s.hiddenUntilRestart) return { tone: "warn", title: withLast("Barra de uso rápido: oculta hasta reiniciar. Púlsala para volver a mostrarla en el escritorio."), active: false };
+  if (s.mode === "desktop" && s.windowAlive) return { tone: "ok", title: "Barra de uso rápido: activa en el escritorio. Púlsala para sacarla.", active: true };
+  if (s.mode === "desktop") return { tone: "mute", title: "Barra de uso rápido: abriéndose en el escritorio.", active: false };
+  if (s.mode === "app") return { tone: "mute", title: withLast("Barra de uso rápido: solo dentro de AdminOps. Púlsala para llevarla al escritorio."), active: false };
+  return { tone: "mute", title: withLast("Barra de uso rápido: apagada. Púlsala para activarla en el escritorio."), active: false };
 }
 
 const MB = 1024 * 1024;

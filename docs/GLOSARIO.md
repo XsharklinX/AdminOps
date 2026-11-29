@@ -6,7 +6,7 @@ conceptos, usa este nombre. La prueba `src/lib/glossary.test.ts` avisa de los t�
 | Se dice | Qué es | No se dice |
 |---|---|---|
 | **el cohete** | El botón flotante con forma de cohete. Su acción es «Optimizar ya». | el botón flotante, el lanzador |
-| **la barra del cohete** (en textos cortos, **la barra**) | La tira de herramientas que sale del cohete. | la toolbar, la barra de herramientas |
+| **la barra de uso rápido** (en textos cortos, **la barra**) | La tira de herramientas que sale del cohete. | la barra del cohete, la toolbar, la barra de herramientas (choca con la sección «Herramientas») |
 | **el Historial** | La sección (Ctrl+H) donde queda anotado cada cambio con su valor anterior. | el diario, el registro de cambios |
 | **Deshacer** | Botón que revierte un cambio concreto del Historial. | Revertir |
 | **Volver a como estaba** | Botón que devuelve algo de varias partes (USB, energía, teclado, audio) al estado de antes. | — |

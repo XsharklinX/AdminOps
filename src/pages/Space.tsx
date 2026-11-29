@@ -67,6 +67,8 @@ export function Space({ onNavigate }: { onNavigate?: (p: PageId, focus?: string 
   // La carpeta que se está mirando dentro del análisis.
   const [folder, setFolder] = useState<SpaceFolder | null>(null);
   const [running, setRunning] = useState(false);
+  // Sube cuando empieza o acaba un análisis: el mapa de «¿Qué está llenando el disco?» lo usa para ponerse al día.
+  const [scanRev, setScanRev] = useState(0);
   const [progress, setProgress] = useState<{ files: number; bytes: number } | null>(null);
   const [freeable, setFreeable] = useState<Freeable[] | null>(null);
   const [folderView, setFolderView] = useState<"map" | "list">("map");
@@ -129,6 +131,7 @@ export function Space({ onNavigate }: { onNavigate?: (p: PageId, focus?: string 
   const start = async (target = path) => {
     setRunning(true);
     setProgress(null);
+    setScanRev((n) => n + 1);
     try {
       const v = await toolsApi.scanSpace(target);
       setScan(v);
@@ -144,6 +147,7 @@ export function Space({ onNavigate }: { onNavigate?: (p: PageId, focus?: string 
       toast(String(e).includes("cancelado") ? "info" : "error", String(e));
     } finally {
       setRunning(false);
+      setScanRev((n) => n + 1);
     }
   };
 
@@ -404,6 +408,7 @@ export function Space({ onNavigate }: { onNavigate?: (p: PageId, focus?: string 
       </Card>
 
       <SpaceFill
+        scanRev={scanRev}
         onFreed={() => {
           loadFreeable();
           loadDrives();

@@ -66,7 +66,7 @@ export function RecordIcon({ size = 18, className }: Props) {
   );
 }
 
-/** El botón de grabar: un punto rojo en su aro; verde y latiendo mientras graba (la barra del cohete y la cabecera). */
+/** El botón de grabar: un punto rojo en su aro; verde y latiendo mientras graba (la barra de uso rápido y la cabecera). */
 export function RecDot({ size = 18, recording = false, className }: Props & { recording?: boolean }) {
   const c = recording ? "#3ecf8e" : "#f2706b";
   return (

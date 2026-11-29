@@ -33,7 +33,7 @@ export function NewCaseButton({ hidden }: { hidden: boolean }) {
       className="mr-1 flex h-8 items-center gap-1.5 rounded-lg bg-neon px-3 text-xs font-semibold text-on-neon shadow-sm transition-[filter] hover:brightness-110"
       title="Abrir un caso: lo que hagas queda apuntado y la resolución se redacta sola"
     >
-      <TicketPlus size={13} /> Nuevo caso
+      <TicketPlus size={13} /> <span className="group-data-[narrow=true]/top:hidden">Nuevo caso</span>
     </button>
   );
 }

@@ -101,8 +101,8 @@ export function StartWindow({ s, set }: SettingsProps) {
           </select>
         </Row>
       </Card>
-      {/* Todo lo de la barra del cohete en un sitio: modo, tamaño, despegue, arranque, herramientas y atajos. */}
-      <Card title="La barra del cohete">
+      {/* Todo lo de la barra de uso rápido en un sitio: modo, tamaño, despegue, arranque, herramientas y atajos. */}
+      <Card title="La barra de uso rápido">
         <Row
           title="Cohete de «Optimizar ya»"
           sub="Una burbuja con un cohete que se puede mover a cualquier sitio. Al tocarla libera memoria, borra temporales de más de un día y vacía la caché DNS, sin cerrar nada de lo que estás usando. En el escritorio se queda siempre encima, también con AdminOps minimizada, y se esconde sola con una presentación o un vídeo a pantalla completa. Clic derecho en el cohete para cambiarlo de sitio u ocultarlo."

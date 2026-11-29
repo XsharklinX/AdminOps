@@ -1,4 +1,4 @@
-//! Las herramientas opcionales de la barra del cohete (apagadas de fábrica, se encienden en «Personalizar»):
+//! Las herramientas opcionales de la barra de uso rápido (apagadas de fábrica, se encienden en «Personalizar»):
 //! pantallas, Wi-Fi y Bluetooth, mis carpetas, bloquear y reiniciar sin miedo. Contactos, la impresora y el
 //! teclado usan los comandos que ya tiene AdminOps. Todo funciona sin administrador: es lo que verá el usuario.
 

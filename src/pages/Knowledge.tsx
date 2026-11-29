@@ -59,7 +59,7 @@ const TABS: { id: Tab; label: string; icon: typeof Lightbulb; hint: string }[] =
       id: "notebook",
       label: "Notas",
       icon: StickyNote,
-      hint: "Todo lo que apuntas con «Notas» (la barra del cohete o Ctrl+Alt+N), en un cuaderno para buscar y editar.",
+      hint: "Todo lo que apuntas con «Notas» (la barra de uso rápido o Ctrl+Alt+N), en un cuaderno para buscar y editar.",
     },
     {
       id: "solutions",

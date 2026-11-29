@@ -2,25 +2,30 @@
 //! sistema, y lo que se puede borrar de ellas (Descargas viejas, instaladores, Windows.old, caché de Teams,
 //! papelera).
 //!
-//! * El mapa se mide en segundo plano, en paralelo, sin entrar en enlaces ni uniones (reparse points) ni
-//!   contar lo que solo está en la nube, y con un tope de tiempo: lo que no da tiempo a medir se marca
-//!   «al menos».
+//! * El mapa sale por defecto del último análisis (sin recorrer nada). Solo se mide si el técnico lo pide: en
+//!   segundo plano, en paralelo y con un pool de hilos propio (la mitad de los núcleos), sin entrar en enlaces
+//!   ni uniones (reparse points) ni contar lo que solo está en la nube, y con un tope de tiempo: lo que no da
+//!   tiempo a medir se marca «al menos». Mientras corre un análisis completo no recorre nada.
+//! * Los candidatos salen en cerca de 1 s: lo que no da tiempo a medir sale «sin medir» y se mide al marcarlo.
 //! * Lo borrable lo decide el Rust: la interfaz solo puede pedir rutas que este módulo vuelve a encontrar
 //!   como candidatas (nunca una ruta cualquiera), y lo de Descargas va a la papelera (solo lo que cabe en ella; si
 //!   Descargas es un enlace, no se mira).
 
 use super::recycle::{is_reparse, link_state, send_to_recycle_bin, ToRecycle};
-use super::{list_dir, now, RawEntry};
+use super::{freeable_cached, full_scan_running, list_dir, now, RawEntry, Scan, LAST, LAST_AT, MEASURE_LOCK};
 use rayon::prelude::*;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{MutexGuard, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
 
 /// Lo máximo que se tarda en medir el mapa entero.
 const MAP_BUDGET: Duration = Duration::from_secs(40);
-/// Lo máximo que se tarda en mirar Descargas.
+/// Lo máximo que se tarda en mirar Descargas al revisar su lista.
 const DOWNLOADS_BUDGET: Duration = Duration::from_secs(20);
+/// Lo que se dedica a cada candidato al abrir Espacio (después se afina al marcarlo).
+const CAND_BUDGET: Duration = Duration::from_secs(1);
 /// Descargas sin tocar desde hace más de estos días.
 const OLD_DAYS: u64 = 90;
 /// Lo que se enseña en el mapa de cada grupo antes de juntar el resto en «Otros».
@@ -30,19 +35,50 @@ const MAP_MIN_SHARE: f64 = 0.01;
 /// Archivos y carpetas que se pueden borrar de una vez.
 const MAX_DELETE: usize = 500;
 
+/// El pool de hilos de este módulo: la mitad de los núcleos (mínimo 2), para no quitarle el disco al análisis.
+fn pool() -> &'static rayon::ThreadPool {
+    static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
+    POOL.get_or_init(|| {
+        let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+        rayon::ThreadPoolBuilder::new()
+            .num_threads((cores / 2).max(2))
+            .thread_name(|i| format!("espacio-medir-{i}"))
+            .build()
+            .expect("no se pudo crear el pool de hilos de Espacio")
+    })
+}
+
 /// Tope de tiempo compartido y aviso de que algo se quedó a medias.
 struct Budget {
     deadline: Instant,
     cut: AtomicBool,
+    /// Se aparta si empieza un análisis completo (lo que se mide no vale: se descarta).
+    polite: bool,
+    yielded: AtomicBool,
 }
 
 impl Budget {
     fn new(span: Duration) -> Self {
-        Budget { deadline: Instant::now() + span, cut: AtomicBool::new(false) }
+        Budget { deadline: Instant::now() + span, cut: AtomicBool::new(false), polite: false, yielded: AtomicBool::new(false) }
     }
 
-    /// ¿Se acabó el tiempo? Si sí, lo que se esté midiendo queda marcado como incompleto.
+    /// Como `new`, pero se para en cuanto hay un análisis completo en marcha.
+    fn polite(span: Duration) -> Self {
+        Budget { polite: true, ..Budget::new(span) }
+    }
+
+    /// ¿Se paró porque empezó un análisis?
+    fn yielded(&self) -> bool {
+        self.yielded.load(Ordering::Relaxed)
+    }
+
+    /// ¿Se acabó el tiempo (o hay que dejar paso al análisis)? Si sí, lo que se esté midiendo queda incompleto.
     fn expired(&self) -> bool {
+        if self.polite && full_scan_running() {
+            self.yielded.store(true, Ordering::Relaxed);
+            self.cut.store(true, Ordering::Relaxed);
+            return true;
+        }
         if Instant::now() >= self.deadline {
             self.cut.store(true, Ordering::Relaxed);
             true
@@ -139,6 +175,24 @@ pub struct FillMap {
     pub seconds: f64,
     /// Algo no se midió entero por el tope de tiempo.
     pub partial: bool,
+    pub status: FillStatus,
+    /// Cuándo se hizo el análisis del que sale (segundos desde 1970); 0 si no sale de uno.
+    pub scan_at: u64,
+}
+
+/// De dónde sale el mapa.
+#[derive(Serialize, Default, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum FillStatus {
+    /// Sacado del último análisis, sin recorrer nada.
+    Derived,
+    /// Medido ahora recorriendo el disco.
+    Measured,
+    /// Hay un análisis en marcha: no se recorre nada hasta que acabe.
+    Waiting,
+    /// No hay análisis ni medida.
+    #[default]
+    None,
 }
 
 /// Lo que se mide de cada cosa del mapa: una o varias rutas que suman un solo nombre.
@@ -272,18 +326,102 @@ fn build_map(tasks: Vec<Task>, budget: &Budget) -> (FillGroup, FillGroup) {
     (fold(user.into_iter().map(|(_, i)| i).collect()), fold(system.into_iter().map(|(_, i)| i).collect()))
 }
 
-/// El mapa del disco: lo del usuario de la sesión y lo del sistema. Va en un hilo aparte (no bloquea la
-/// interfaz) y para a los 40 s con lo que haya medido.
+/// La unidad del sistema (`C:`), en minúsculas.
+fn system_drive_lower() -> String {
+    std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()).trim_end_matches('\\').to_ascii_lowercase()
+}
+
+/// Las partes de `path` por debajo de la raíz de la unidad del sistema (sin mayúsculas ni minúsculas), o `None` si
+/// es de otra unidad.
+fn parts_on_system_drive(path: &Path) -> Option<Vec<String>> {
+    // «C:/» escrito a mano en la caja de ruta vale lo mismo que «C:\».
+    let low = path.display().to_string().to_ascii_lowercase().replace('/', "\\");
+    let rest = low.strip_prefix(&system_drive_lower())?;
+    if !rest.is_empty() && !rest.starts_with('\\') {
+        return None;
+    }
+    Some(rest.split('\\').filter(|p| !p.is_empty()).map(String::from).collect())
+}
+
+/// ¿Es el último análisis de la unidad del sistema entera (su raíz)?
+fn scan_covers_system_drive(scan: &Scan) -> bool {
+    parts_on_system_drive(&scan.root).is_some_and(|p| p.is_empty())
+}
+
+/// Lo que mide `path` según el árbol del análisis: una carpeta guardada en él (las de menos de 1 MB no están y
+/// cuentan 0), o un archivo suelto, que se mira directamente. Un enlace cuenta 0.
+fn tree_size(scan: &Scan, path: &Path) -> u64 {
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return 0 };
+    if is_reparse(&meta) {
+        return 0;
+    }
+    if !meta.is_dir() {
+        return meta.len();
+    }
+    let Some(parts) = parts_on_system_drive(path) else { return 0 };
+    let mut node = &scan.tree;
+    for part in parts {
+        match node.children.iter().find(|c| c.name.eq_ignore_ascii_case(&part)) {
+            Some(c) => node = c,
+            None => return 0,
+        }
+    }
+    node.size
+}
+
+/// Suma de `paths` según el último análisis, si es de la unidad del sistema entera y encuentra algo.
+fn from_analysis(paths: &[PathBuf]) -> Option<u64> {
+    let last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let scan = last.as_ref().filter(|s| scan_covers_system_drive(s))?;
+    Some(paths.iter().map(|p| tree_size(scan, p)).sum::<u64>()).filter(|s| *s > 0)
+}
+
+/// El mapa sacado del último análisis: las mismas rutas que se medirían, sumadas sobre su árbol.
+fn derive_map(tasks: &[Task]) -> Option<FillMap> {
+    let last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let scan = last.as_ref().filter(|s| scan_covers_system_drive(s))?;
+    let measured: Vec<(bool, FillItem)> = tasks
+        .iter()
+        .map(|t| {
+            let size: u64 = t.paths.iter().map(|p| tree_size(scan, p)).sum();
+            (t.system, FillItem { name: t.name.clone(), size, partial: false, other: false })
+        })
+        .collect();
+    let (system, user): (Vec<_>, Vec<_>) = measured.into_iter().partition(|(s, _)| *s);
+    Some(FillMap {
+        user: fold(user.into_iter().map(|(_, i)| i).collect()),
+        system: fold(system.into_iter().map(|(_, i)| i).collect()),
+        seconds: 0.0,
+        partial: false,
+        status: FillStatus::Derived,
+        scan_at: LAST_AT.load(Ordering::SeqCst),
+    })
+}
+
+/// El mapa del disco: lo del usuario de la sesión y lo del sistema. Con `measure` falso sale del último análisis
+/// (`derived`; `none` si no hay uno de la unidad del sistema). Con `measure` verdadero recorre el disco en un hilo
+/// aparte con su propio pool y para a los 40 s con lo que haya medido (`measured`). Si hay un análisis en marcha
+/// no recorre nada y devuelve `waiting`.
 #[tauri::command(async)]
-pub fn space_fill_map() -> FillMap {
+pub fn space_fill_map(measure: bool) -> FillMap {
     let start = Instant::now();
-    let budget = Budget::new(MAP_BUDGET);
+    if full_scan_running() {
+        return FillMap { status: FillStatus::Waiting, ..Default::default() };
+    }
     let user = crate::target_user::user_dirs();
     let profile = user.as_ref().map(|u| u.profile.clone()).unwrap_or_default();
     let mut tasks = if profile.as_os_str().is_empty() { Vec::new() } else { user_tasks(&profile) };
     tasks.extend(system_tasks(&profile));
-    let (user, system) = build_map(tasks, &budget);
-    FillMap { user, system, seconds: start.elapsed().as_secs_f64(), partial: budget.was_cut() }
+    if !measure {
+        return derive_map(&tasks).unwrap_or_default();
+    }
+    let budget = Budget::polite(MAP_BUDGET);
+    let (user, system) = pool().install(|| build_map(tasks, &budget));
+    if budget.yielded() {
+        // Empezó un análisis a mitad: lo medido no vale.
+        return FillMap { status: FillStatus::Waiting, ..Default::default() };
+    }
+    FillMap { user, system, seconds: start.elapsed().as_secs_f64(), partial: budget.was_cut(), status: FillStatus::Measured, scan_at: 0 }
 }
 
 // ---------- Lo que se puede borrar ----------
@@ -301,6 +439,18 @@ pub struct Candidate {
     /// Cuántos elementos hay (solo en las listas para revisar).
     pub count: u64,
     pub partial: bool,
+    /// Falso: no dio tiempo (o no era buen momento) a medirlo; el tamaño es 0 y se mide al marcarlo.
+    pub measured: bool,
+}
+
+/// El tamaño exacto de una limpieza, al marcarla.
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct FillMeasure {
+    pub size: u64,
+    pub partial: bool,
+    /// Había un análisis en marcha: no se midió; se vuelve a pedir al acabar.
+    pub waiting: bool,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -379,33 +529,98 @@ fn teams_paths() -> Vec<PathBuf> {
     out
 }
 
-/// Qué se puede borrar y cuánto libera cada cosa. Mide de verdad (no estima).
+/// Las carpetas que vacía cada limpieza («teams-cache», «windows-old», «recycle-bin»); vacío si no hay nada de eso.
+fn cleanup_paths(key: &str) -> Vec<PathBuf> {
+    let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+    match key {
+        "teams-cache" => teams_paths(),
+        "windows-old" => Some(PathBuf::from(format!("{drive}\\Windows.old"))).filter(|p| p.is_dir()).into_iter().collect(),
+        // Solo la papelera del usuario de la sesión (`$Recycle.Bin\<SID>`): es la que vacía `cleanup.recycle-bin`.
+        "recycle-bin" => {
+            let sid = crate::target_user::get().map(|t| t.sid.as_str()).or_else(crate::target_user::own_sid);
+            sid.map(|sid| PathBuf::from(format!("{drive}\\$Recycle.Bin\\{sid}"))).filter(|p| p.is_dir()).into_iter().collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Cuánto libera una limpieza, sin pararse: primero lo barato (el último análisis; la caché de «Qué puedes
+/// liberar» para Windows.old), luego medirlo con tope de 1 s si se pudo coger el candado, y si no, sin medir.
+fn quick_cleanup(key: &'static str, can_measure: bool) -> Option<(Vec<PathBuf>, u64, bool, bool)> {
+    let paths = cleanup_paths(key);
+    if paths.is_empty() {
+        return None;
+    }
+    if let Some(size) = from_analysis(&paths) {
+        return Some((paths, size, false, true));
+    }
+    if key == "windows-old" {
+        if let Some(size) = freeable_cached(key).filter(|s| *s > 0) {
+            return Some((paths, size, false, true));
+        }
+    }
+    if can_measure {
+        let b = Budget::new(CAND_BUDGET);
+        let size: u64 = paths.par_iter().map(|p| dir_size(p, &b)).sum();
+        match (size, b.was_cut()) {
+            (0, false) => return None,
+            (0, true) => {}
+            (size, cut) => return Some((paths, size, cut, true)),
+        }
+    }
+    Some((paths, 0, true, false))
+}
+
+/// Intenta coger el candado de lo que mide «Qué puedes liberar»: `None` si ahora lo tiene ella.
+fn try_measure_lock() -> Option<MutexGuard<'static, ()>> {
+    match MEASURE_LOCK.try_lock() {
+        Ok(g) => Some(g),
+        Err(TryLockError::Poisoned(e)) => Some(e.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    }
+}
+
+fn tweak_candidate(key: &'static str, name: &str, detail: &str, tweak: &'static str, can_measure: bool) -> Option<Candidate> {
+    let (_, size, partial, measured) = quick_cleanup(key, can_measure)?;
+    Some(Candidate { key, name: name.into(), detail: detail.into(), size, tweak: Some(tweak), count: 0, partial, measured })
+}
+
+/// Qué se puede borrar y cuánto libera cada cosa. Sale en cerca de 1 s: cada candidato tiene un tope de ~1 s y
+/// van en paralelo; lo que no da tiempo sale «al menos» (`partial`), y lo que ni se intentó (porque «Qué puedes
+/// liberar» está midiendo lo mismo) sale sin medir (`measured` falso, tamaño 0) y se mide al marcarlo.
 #[tauri::command(async)]
 pub fn space_fill_candidates() -> Vec<Candidate> {
-    let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
-    let budget = Budget::new(MAP_BUDGET);
-    let mut out = Vec::new();
-
-    let dl = match downloads_dir() {
-        Ok(dl) => dl,
-        Err(why) => {
-            // Ni se lista ni se borra: se explica en su lugar.
-            out.push(Candidate { key: "downloads-link", name: "Descargas".into(), detail: why, size: 0, tweak: None, count: 0, partial: false });
-            None
-        }
-    };
-    if let Some(dl) = dl {
-        let (installers, rest) = old_downloads(&dl, now(), &Budget::new(DOWNLOADS_BUDGET));
+    let lock = try_measure_lock();
+    let can_measure = lock.is_some();
+    let downloads = || -> Vec<Candidate> {
+        let dl = match downloads_dir() {
+            Ok(dl) => dl,
+            Err(why) => {
+                // Ni se lista ni se borra: se explica en su lugar.
+                return vec![Candidate { key: "downloads-link", name: "Descargas".into(), detail: why, size: 0, tweak: None, count: 0, partial: false, measured: true }];
+            }
+        };
+        let Some(dl) = dl else { return Vec::new() };
+        let b = Budget::new(CAND_BUDGET);
+        let (installers, rest) = old_downloads(&dl, now(), &b);
+        let cut = b.was_cut();
         let sum = |v: &[ReviewItem]| v.iter().map(|i| i.size).sum::<u64>();
-        if !rest.is_empty() {
+        let mut out = Vec::new();
+        // Si no dio tiempo a mirarlo todo, la fila sale igual (aunque aún no haya nada visto): la lista se mira entera al abrirla.
+        if !rest.is_empty() || cut {
             out.push(Candidate {
                 key: "old-downloads",
                 name: "Descargas de más de 90 días".into(),
-                detail: "Lo que no se ha tocado en tres meses. Se enseña la lista para revisar antes de borrar nada; va a la papelera.".into(),
+                detail: if cut {
+                    "Lo que no se ha tocado en tres meses. Descargas es grande y aún no se ha mirado entera: abre la lista para verla toda antes de borrar; va a la papelera.".into()
+                } else {
+                    "Lo que no se ha tocado en tres meses. Se enseña la lista para revisar antes de borrar nada; va a la papelera.".into()
+                },
                 size: sum(&rest),
                 tweak: None,
                 count: rest.len() as u64,
-                partial: false,
+                partial: cut,
+                measured: true,
             });
         }
         if !installers.is_empty() {
@@ -416,57 +631,59 @@ pub fn space_fill_candidates() -> Vec<Candidate> {
                 size: sum(&installers),
                 tweak: None,
                 count: installers.len() as u64,
-                partial: false,
+                partial: cut,
+                measured: true,
             });
         }
-    }
-
-    let teams: u64 = teams_paths().iter().map(|p| dir_size(p, &budget)).sum();
-    if teams > 0 {
-        out.push(Candidate {
-            key: "teams-cache",
-            name: "Caché de Teams (nuevo y clásico)".into(),
-            detail: "Lo que Teams vuelve a descargar solo. Teams tiene que estar cerrado; puede pedir iniciar sesión otra vez.".into(),
-            size: teams,
-            tweak: Some("cleanup.teams-cache"),
-            count: 0,
-            partial: false,
-        });
-    }
-
-    let old = dir_size(&PathBuf::from(format!("{drive}\\Windows.old")), &budget);
-    if old > 0 {
-        out.push(Candidate {
-            key: "windows-old",
-            name: "Windows.old".into(),
-            detail: "La versión anterior de Windows. Al quitarla ya no se puede volver a ella. Pide administrador y tarda unos minutos.".into(),
-            size: old,
-            tweak: Some("cleanup.windows-old"),
-            count: 0,
-            partial: false,
-        });
-    }
-
-    // Solo la papelera del usuario de la sesión (`$Recycle.Bin\<SID>`): es la que vacía `cleanup.recycle-bin`.
-    let sid = crate::target_user::get().map(|t| t.sid.as_str()).or_else(crate::target_user::own_sid);
-    let bin = sid.map(|sid| dir_size(&PathBuf::from(format!("{drive}\\$Recycle.Bin\\{sid}")), &budget)).unwrap_or(0);
-    if bin > 0 {
-        out.push(Candidate {
-            key: "recycle-bin",
-            name: "Papelera de reciclaje".into(),
-            detail: "Lo que se borró y aún se podía recuperar. Al vaciarla no hay vuelta atrás.".into(),
-            size: bin,
-            tweak: Some("cleanup.recycle-bin"),
-            count: 0,
-            partial: false,
-        });
-    }
-    let cut = budget.was_cut();
-    for c in &mut out {
-        c.partial = cut && c.tweak.is_some();
-    }
+        out
+    };
+    let teams = || {
+        tweak_candidate(
+            "teams-cache",
+            "Caché de Teams (nuevo y clásico)",
+            "Lo que Teams vuelve a descargar solo. Teams tiene que estar cerrado; puede pedir iniciar sesión otra vez.",
+            "cleanup.teams-cache",
+            can_measure,
+        )
+    };
+    let old = || {
+        tweak_candidate(
+            "windows-old",
+            "Windows.old",
+            "La versión anterior de Windows. Al quitarla ya no se puede volver a ella. Pide administrador y tarda unos minutos.",
+            "cleanup.windows-old",
+            can_measure,
+        )
+    };
+    let bin = || {
+        tweak_candidate(
+            "recycle-bin",
+            "Papelera de reciclaje",
+            "Lo que se borró y aún se podía recuperar. Al vaciarla no hay vuelta atrás.",
+            "cleanup.recycle-bin",
+            can_measure,
+        )
+    };
+    let (dl, (teams, (old, bin))) = pool().install(|| rayon::join(downloads, || rayon::join(teams, || rayon::join(old, bin))));
+    drop(lock);
+    let mut out = dl;
+    out.extend([teams, old, bin].into_iter().flatten());
     out.sort_by(|a, b| b.size.cmp(&a.size));
     out
+}
+
+/// El tamaño exacto de «teams-cache», «windows-old» o «recycle-bin» (hasta 40 s, con el pool propio). Si empieza
+/// un análisis completo mientras tanto, no sigue y lo dice (`waiting`).
+#[tauri::command(async)]
+pub fn space_fill_measure(key: String) -> Result<FillMeasure, String> {
+    let key = ["teams-cache", "windows-old", "recycle-bin"].into_iter().find(|k| *k == key).ok_or("Limpieza desconocida.")?;
+    let paths = cleanup_paths(key);
+    let b = Budget::polite(MAP_BUDGET);
+    let size: u64 = pool().install(|| paths.par_iter().map(|p| dir_size(p, &b)).sum());
+    if b.yielded() {
+        return Ok(FillMeasure { size: 0, partial: true, waiting: true });
+    }
+    Ok(FillMeasure { size, partial: b.was_cut(), waiting: false })
 }
 
 /// La lista para revisar de «old-downloads» o «old-installers», de mayor a menor.
@@ -559,6 +776,29 @@ mod tests {
     }
 
     #[test]
+    fn map_waits_while_a_full_scan_runs() {
+        let guard = super::super::FullScanGuard::new();
+        assert_eq!(space_fill_map(false).status, FillStatus::Waiting);
+        assert_eq!(space_fill_map(true).status, FillStatus::Waiting);
+        let b = Budget::polite(Duration::from_secs(60));
+        assert!(b.expired() && b.yielded());
+        drop(guard);
+    }
+
+    #[test]
+    fn system_drive_paths_ignore_case() {
+        let drive = system_drive_lower();
+        let upper = drive.to_ascii_uppercase();
+        assert_eq!(parts_on_system_drive(Path::new(&format!("{upper}\\"))), Some(vec![]));
+        assert_eq!(parts_on_system_drive(Path::new(&format!("{upper}\\WINDOWS\\Temp"))), Some(vec!["windows".into(), "temp".into()]));
+        assert_eq!(parts_on_system_drive(Path::new(r"Z:\Windows")), None);
+        // Con barras normales, escrito a mano en la caja de ruta.
+        assert_eq!(parts_on_system_drive(Path::new(&format!("{upper}/"))), Some(vec![]));
+        assert_eq!(parts_on_system_drive(Path::new(&format!("{drive}/Windows/Temp"))), Some(vec!["windows".into(), "temp".into()]));
+        assert_eq!(serde_json::to_string(&FillStatus::Derived).unwrap(), "\"derived\"");
+    }
+
+    #[test]
     fn empty_group_has_no_items() {
         let g = fold(vec![item("A", 0)]);
         assert_eq!(g.total, 0);
@@ -603,6 +843,66 @@ mod tests {
         std::fs::create_dir_all(&dl).unwrap();
         assert_eq!(downloads_at(&root.join("perfil")), Ok(Some(dl.clone())));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Lo que se llamaba a «el mapa» en la medición (cambia con la firma del comando).
+    fn bench_map() -> String {
+        let t = Instant::now();
+        let m = space_fill_map(true);
+        format!("{:.1} s (parcial: {}, estado: {:?})", t.elapsed().as_secs_f64(), m.partial, m.status)
+    }
+
+    /// Cronometra lo que se pisaba al abrir Espacio: el análisis solo y con el mapa, y «Qué puedes liberar» sola
+    /// y con los candidatos. Va a la carpeta SPACE_PATH (por defecto `C:\`):
+    /// `cargo test --lib fill_bench -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn fill_bench() {
+        let path = std::env::var("SPACE_PATH").unwrap_or_else(|_| "C:\\".into());
+        let walk_time = || {
+            let t = Instant::now();
+            let (tree, _) = super::super::walk(Path::new(&path), &super::super::Counters::default());
+            (t.elapsed().as_secs_f64(), tree.files)
+        };
+        let (a1, files) = walk_time();
+        println!("ANALISIS solo (1.ª): {a1:.1} s · {files} archivos");
+
+        // Como en la app: mientras corre el análisis, el mapa lo sabe y no recorre nada.
+        let scanning = super::super::FullScanGuard::new();
+        let map_thread = std::thread::spawn(bench_map);
+        let (b, _) = walk_time();
+        drop(scanning);
+        let map_res = map_thread.join().unwrap();
+        println!("ANALISIS con el mapa a la vez: {b:.1} s · el mapa tardó {map_res}");
+
+        let (a2, _) = walk_time();
+        println!("ANALISIS solo (2.ª): {a2:.1} s");
+
+        let t = Instant::now();
+        let n = crate::space::space_freeable().len();
+        let f1 = t.elapsed().as_secs_f64();
+        println!("QUE PUEDES LIBERAR sola (1.ª): {f1:.2} s · {n} sitios");
+
+        let cand_thread = std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(30));
+            let t = Instant::now();
+            let c = space_fill_candidates();
+            (t.elapsed().as_secs_f64(), c.len())
+        });
+        let t = Instant::now();
+        crate::space::space_freeable();
+        let f2 = t.elapsed().as_secs_f64();
+        let (ct, cn) = cand_thread.join().unwrap();
+        println!("QUE PUEDES LIBERAR con los candidatos a la vez: {f2:.2} s · los candidatos tardaron {ct:.2} s ({cn})");
+
+        let t = Instant::now();
+        crate::space::space_freeable();
+        println!("QUE PUEDES LIBERAR sola (2.ª): {:.2} s", t.elapsed().as_secs_f64());
+
+        let t = Instant::now();
+        let c = space_fill_candidates();
+        println!("CANDIDATOS solos: {:.2} s ({})", t.elapsed().as_secs_f64(), c.len());
+        println!("MAPA solo: {}", bench_map());
     }
 
     #[test]

@@ -5,13 +5,15 @@ import { Check, ChevronDown, ChevronRight, Loader2, PieChart, RefreshCw, Sparkle
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useConfirm, useToast } from "./feedback";
 import { Button, Card, Notice } from "./ui";
-import { toolsApi, tweaksApi, type FillCandidate, type FillGroup, type FillMap, type FillReviewItem } from "../lib/api";
+import { toolsApi, tweaksApi, type FillCandidate, type FillGroup, type FillMap, type FillMeasure, type FillReviewItem } from "../lib/api";
 import { ago, bytes } from "../lib/format";
 import { percent as sharePercent } from "../lib/spaceView";
 import { orderCleanups, pickedSize } from "../lib/spaceFill";
 
 /** El último mapa medido (se repite al volver a la página sin medir otra vez durante un rato). */
 let cached: { at: number; map: FillMap } | null = null;
+/** Cada cuánto se pregunta si acabó el análisis que tenía el mapa en espera. */
+const POLL_MS = 2000;
 const CACHE_MS = 10 * 60_000;
 
 /** Lo que va de cada lista para revisar: sus elementos y cuáles están marcados. */
@@ -59,46 +61,134 @@ function Bar({ title, group }: { title: string; group: FillGroup }) {
   );
 }
 
-export function SpaceFill({ onFreed }: { onFreed?: () => void }) {
+export function SpaceFill({ onFreed, scanRev = 0 }: { onFreed?: () => void; /** Sube cuando empieza o acaba un análisis (Space.tsx). */ scanRev?: number }) {
   const [map, setMap] = useState<FillMap | null>(cached && Date.now() - cached.at < CACHE_MS ? cached.map : null);
   const hadMap = useRef(map !== null);
   const [mapError, setMapError] = useState<string | null>(null);
+  /** Qué se está pidiendo del mapa: sacarlo del análisis o medir el disco. */
+  const [mapBusy, setMapBusy] = useState<"derive" | "measure" | null>(null);
+  const mapReq = useRef(0);
+  const mapStatus = useRef(map?.status);
+  mapStatus.current = map?.status;
   const [cands, setCands] = useState<FillCandidate[] | null>(null);
+  const loadId = useRef(0);
+  /** El tamaño exacto de las limpiezas marcadas (Teams, Windows.old, papelera), una vez medido. */
+  const [refined, setRefined] = useState<Record<string, FillMeasure>>({});
+  const [refining, setRefining] = useState<Set<string>>(new Set());
+  /** Las que no se midieron porque había un análisis en marcha: se vuelven a pedir al acabar. */
+  const [waitingKeys, setWaitingKeys] = useState<Set<string>>(new Set());
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [reviews, setReviews] = useState<Record<string, Review | "loading">>({});
   const [open, setOpen] = useState<string | null>(null);
   const [working, setWorking] = useState<string | null>(null);
+  /** Se liberó algo después del análisis del que sale el mapa: el mapa va atrasado. */
+  const [freedSinceScan, setFreedSinceScan] = useState(false);
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
 
-  const loadMap = useCallback(() => {
-    setMap(null);
-    setMapError(null);
+  /** `measure` falso: sacarlo del último análisis; verdadero: medir el disco. `quiet`: sin quitar lo que se ve (sondeo). */
+  const loadMap = useCallback((measure: boolean, quiet = false) => {
+    const req = ++mapReq.current;
+    if (!quiet) {
+      setMapError(null);
+      setMapBusy(measure ? "measure" : "derive");
+      if (measure) {
+        setMap(null);
+        setFreedSinceScan(false);
+      }
+    }
     toolsApi
-      .spaceFillMap()
+      .spaceFillMap(measure)
       .then((m) => {
-        cached = { at: Date.now(), map: m };
+        if (req !== mapReq.current) return;
+        cached = m.status === "measured" ? { at: Date.now(), map: m } : null;
         setMap(m);
+        setMapBusy(null);
       })
-      .catch((e) => setMapError(String(e)));
+      .catch((e) => {
+        if (req !== mapReq.current) return;
+        setMapBusy(null);
+        if (!quiet) setMapError(String(e));
+      });
   }, []);
   const loadCands = useCallback(() => {
+    const id = ++loadId.current;
     setCands(null);
     setReviews({});
     setOpen(null);
+    setRefined({});
+    setRefining(new Set());
+    setWaitingKeys(new Set());
     toolsApi
       .spaceFillCandidates()
       .then((c) => {
+        if (id !== loadId.current) return;
         setCands(c);
         // Solo la caché de Teams viene marcada de entrada; lo demás lo marca el técnico.
         setChecked(new Set(c.filter((x) => x.key === "teams-cache").map((x) => x.key)));
       })
-      .catch(() => setCands([]));
+      .catch(() => id === loadId.current && setCands([]));
   }, []);
   useEffect(() => {
-    if (!hadMap.current) loadMap();
+    if (!hadMap.current) loadMap(false);
     loadCands();
   }, [loadMap, loadCands]);
+
+  // Empieza o acaba un análisis: lo medido se queda; lo demás se vuelve a sacar (o a poner en espera).
+  const firstRev = useRef(true);
+  useEffect(() => {
+    if (firstRev.current) {
+      firstRev.current = false;
+      return;
+    }
+    if (mapStatus.current !== "measured") loadMap(false, true);
+    setWaitingKeys(new Set());
+  }, [scanRev, loadMap]);
+  // El aviso de «mapa atrasado» se va solo cuando el mapa sale de otro análisis (uno cancelado no cambia nada).
+  const scanAt = map?.status === "derived" ? map.scanAt : null;
+  const lastScanAt = useRef(scanAt);
+  useEffect(() => {
+    if (scanAt === null || scanAt === lastScanAt.current) return;
+    lastScanAt.current = scanAt;
+    setFreedSinceScan(false);
+  }, [scanAt]);
+  // Lo que espera a un análisis se vuelve a pedir cada 2 s (también si el análisis empezó antes de abrir esta pantalla).
+  const anyWaiting = waitingKeys.size > 0;
+  useEffect(() => {
+    if (!anyWaiting) return;
+    const t = setInterval(() => setWaitingKeys(new Set()), POLL_MS);
+    return () => clearInterval(t);
+  }, [anyWaiting]);
+  // Con el mapa en espera, se pregunta cada 2 s si ya acabó el análisis.
+  const waitingMap = map?.status === "waiting";
+  useEffect(() => {
+    if (!waitingMap) return;
+    const t = setInterval(() => loadMap(false, true), POLL_MS);
+    return () => clearInterval(t);
+  }, [waitingMap, loadMap]);
+
+  // Al marcar Teams, Windows.old o la papelera se mide su tamaño exacto (no se mide al abrir).
+  useEffect(() => {
+    for (const c of cands ?? []) {
+      const key = c.key;
+      if (!c.tweak || !checked.has(key) || refined[key] || refining.has(key) || waitingKeys.has(key)) continue;
+      const id = loadId.current;
+      setRefining((s) => new Set(s).add(key));
+      void toolsApi
+        .spaceFillMeasure(key)
+        .catch((): FillMeasure => ({ size: c.size, partial: true, waiting: false }))
+        .then((m) => {
+          if (id !== loadId.current) return;
+          setRefining((s) => {
+            const n = new Set(s);
+            n.delete(key);
+            return n;
+          });
+          if (m.waiting) setWaitingKeys((s) => new Set(s).add(key));
+          else setRefined((r) => ({ ...r, [key]: m }));
+        });
+    }
+  }, [cands, checked, refined, refining, waitingKeys]);
 
   const review = async (c: FillCandidate) => {
     if (open === c.key) {
@@ -145,14 +235,25 @@ export function SpaceFill({ onFreed }: { onFreed?: () => void }) {
       return n;
     });
 
-  const list = cands ?? [];
+  // Una limpieza que al medirla exacta resulta vacía ya no se ofrece.
+  const list = (cands ?? []).filter((c) => !(refined[c.key] && refined[c.key].size === 0 && !refined[c.key].partial));
+  /** Lo que libera una limpieza: lo exacto si ya se midió; si no, lo que dijo al abrir. */
+  const cleanSize = (c: FillCandidate) => refined[c.key]?.size ?? c.size;
+  const cleanPartial = (c: FillCandidate) => (refined[c.key] ? refined[c.key].partial : c.partial);
+  // Mientras se afina lo marcado, «Liberar» espera: el tamaño que se confirma tiene que ser el exacto.
+  // Lo que espera a que acabe un análisis no bloquea: se libera con el tamaño que dijo al abrir.
+  // Lo nunca medido sí espera: no se lanza una limpieza (Windows.old) sin saber cuánto quita.
+  const refiningMarked = list.some((c) => c.tweak && checked.has(c.key) && !refined[c.key] && !(waitingKeys.has(c.key) && c.measured));
+  /** Lo que se dice de su tamaño en el diálogo: «≥» si es lo mínimo, «aprox.» si espera a afinarse. */
+  const sizeNote = (c: FillCandidate) =>
+    `${!refined[c.key] && waitingKeys.has(c.key) ? "aprox. " : ""}${cleanPartial(c) ? "≥ " : ""}${bytes(cleanSize(c))}`;
   const reviewOf = (key: string) => {
     const r = reviews[key];
     return r && r !== "loading" ? r : null;
   };
   /** Lo que libera cada fila con lo marcado ahora. */
   const sizeOf = (c: FillCandidate) => {
-    if (c.tweak) return checked.has(c.key) ? c.size : 0;
+    if (c.tweak) return checked.has(c.key) ? cleanSize(c) : 0;
     const r = reviewOf(c.key);
     return r ? pickedSize(r.items, r.picked) : 0;
   };
@@ -171,7 +272,7 @@ export function SpaceFill({ onFreed }: { onFreed?: () => void }) {
           <ul className="list-inside list-disc text-[13px] text-dim">
             {tweaks.map((c) => (
               <li key={c.key}>
-                {c.name} · <span className="font-mono">{bytes(c.size)}</span>
+                {c.name} · <span className="font-mono">{sizeNote(c)}</span>
               </li>
             ))}
             {downloads.map((c) => (
@@ -222,8 +323,10 @@ export function SpaceFill({ onFreed }: { onFreed?: () => void }) {
     if (failed.length) toast("error", `No se pudo todo. ${failed.join(" · ")}`);
     else toast("ok", said.join(" · ") || "Hecho.");
     cached = null;
+    if (map?.status === "derived") setFreedSinceScan(true);
     loadCands();
-    loadMap();
+    // Lo medido se vuelve a medir; lo sacado del análisis se vuelve a sacar (y dice de cuándo es).
+    loadMap(map?.status === "measured");
     onFreed?.();
   };
 
@@ -233,7 +336,11 @@ export function SpaceFill({ onFreed }: { onFreed?: () => void }) {
       icon={<PieChart size={14} />}
       className="col-span-12"
       right={
-        <button onClick={loadMap} disabled={!map && !mapError} className="flex items-center gap-1 text-[11px] text-mute hover:text-ink disabled:opacity-40">
+        <button
+          onClick={() => loadMap(true)}
+          disabled={mapBusy !== null || map?.status === "waiting" || map?.status === "none"}
+          className="flex items-center gap-1 text-[11px] text-mute hover:text-ink disabled:opacity-40"
+        >
           <RefreshCw size={11} /> Medir otra vez
         </button>
       }
@@ -243,9 +350,21 @@ export function SpaceFill({ onFreed }: { onFreed?: () => void }) {
           {mapError}
         </Notice>
       ) : !map ? (
+        mapBusy === "measure" ? (
+          <p className="flex items-center gap-2 text-sm text-mute">
+            <Loader2 size={13} className="animate-spin" /> Midiendo las carpetas grandes… tarda como mucho unos 40 segundos y puedes seguir usando AdminOps.
+          </p>
+        ) : (
+          <Loader2 size={13} className="animate-spin text-mute" />
+        )
+      ) : map.status === "waiting" ? (
         <p className="flex items-center gap-2 text-sm text-mute">
-          <Loader2 size={13} className="animate-spin" /> Midiendo las carpetas grandes… tarda como mucho unos 40 segundos y puedes seguir usando AdminOps.
+          <Loader2 size={13} className="animate-spin" /> Se calcula al terminar el análisis
         </p>
+      ) : map.status === "none" ? (
+        <Button onClick={() => loadMap(true)}>
+          <PieChart size={13} /> Medir qué llena el disco
+        </Button>
       ) : (
         <>
           <div className="grid gap-5 lg:grid-cols-2">
@@ -254,7 +373,14 @@ export function SpaceFill({ onFreed }: { onFreed?: () => void }) {
           </div>
           {map.user.total === 0 && map.system.total === 0 && <p className="text-sm text-mute">No se pudo medir ninguna carpeta.</p>}
           <p className="mt-2 text-[11px] text-mute">
-            Medido en {map.seconds.toFixed(1)} s, sin entrar en enlaces ni contar lo que solo está en la nube.
+            {map.status === "derived" ? (
+              <>
+                Sacado del último análisis ({ago(map.scanAt)}).
+                {freedSinceScan && " Aún no refleja lo que acabas de liberar: pulsa «Medir otra vez» para verlo al día."}
+              </>
+            ) : (
+              <>Medido en {map.seconds.toFixed(1)} s, sin entrar en enlaces ni contar lo que solo está en la nube.</>
+            )}
             {map.partial && " No dio tiempo a medirlo todo: lo marcado con «≥» es al menos esa cantidad."}
           </p>
         </>
@@ -306,18 +432,30 @@ export function SpaceFill({ onFreed }: { onFreed?: () => void }) {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline gap-2">
                         <span className="truncate text-sm text-ink">{c.name}</span>
-                        {!info && (
-                          <span className="ml-auto shrink-0 font-mono text-sm text-neon">
-                            {c.partial ? "≥ " : ""}
-                            {bytes(c.tweak ? c.size : rev ? sizeOf(c) : c.size)}
-                          </span>
-                        )}
+                        {!info &&
+                          (!c.tweak && c.partial && c.size === 0 && !rev ? (
+                            <span className="ml-auto shrink-0 text-[11px] text-mute">Sin medir · abre la lista</span>
+                          ) : c.tweak && !c.measured && !refined[c.key] ? (
+                            <span className="ml-auto flex shrink-0 items-center gap-1.5 text-[11px] text-mute">
+                              {refining.has(c.key) && <Loader2 size={11} className="animate-spin" />}
+                              {waitingKeys.has(c.key) && checked.has(c.key) ? "Se mide al terminar el análisis" : "Sin medir · se mide al marcarlo"}
+                            </span>
+                          ) : (
+                            <span className="ml-auto flex shrink-0 items-center gap-1.5 font-mono text-sm text-neon">
+                              {c.tweak && refining.has(c.key) && <Loader2 size={11} className="animate-spin text-mute" aria-label="Midiendo" />}
+                              {c.tweak && waitingKeys.has(c.key) && checked.has(c.key) && (
+                                <span className="font-sans text-[11px] text-mute">aprox. · se afina al terminar el análisis ·</span>
+                              )}
+                              {c.tweak ? (cleanPartial(c) ? "≥ " : "") : c.partial && !rev ? "≥ " : ""}
+                              {bytes(c.tweak ? cleanSize(c) : rev ? sizeOf(c) : c.size)}
+                            </span>
+                          ))}
                       </div>
                       <p className="text-[11px] text-mute">{c.detail}</p>
                       {!c.tweak && !info && (
                         <button onClick={() => void review(c)} className="mt-1 flex items-center gap-1 text-[11px] text-neon hover:underline">
                           {isOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-                          {isOpen ? "Cerrar la lista" : `Revisar la lista (${c.count})`}
+                          {isOpen ? "Cerrar la lista" : c.partial ? "Revisar la lista entera" : `Revisar la lista (${c.count})`}
                         </button>
                       )}
                     </div>
@@ -362,7 +500,7 @@ export function SpaceFill({ onFreed }: { onFreed?: () => void }) {
           <p className="min-w-0 flex-1 text-[11px] text-mute">
             Solo se borra lo que esté marcado. Descargas va a la papelera; la papelera y Windows.old no se pueden recuperar.
           </p>
-          <Button onClick={free} disabled={total === 0 || working !== null}>
+          <Button onClick={free} disabled={total === 0 || working !== null || refiningMarked}>
             {working ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
             {working ? `Quitando ${working}…` : `Liberar ${bytes(total)}`}
           </Button>
