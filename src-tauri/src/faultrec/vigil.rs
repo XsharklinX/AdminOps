@@ -696,6 +696,11 @@ pub fn stop(app: &tauri::AppHandle) -> WatchStatus {
     status(app)
 }
 
+/// ¿Está vigilando? Solo mira: no recoge el fallo ni apaga nada (eso lo hace `status`, que lo enseña).
+pub fn is_on() -> bool {
+    lock(&SESSION).as_ref().is_some_and(|s| !s.shared.stop.load(Ordering::SeqCst))
+}
+
 /// Cómo va Vigilar. Si la captura se paró sola (monitor desconectado), recoge el fallo y lo apaga del todo.
 pub fn status(app: &tauri::AppHandle) -> WatchStatus {
     let mut error = None;

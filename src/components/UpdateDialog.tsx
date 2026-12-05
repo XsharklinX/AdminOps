@@ -3,7 +3,13 @@
 // (sin preguntar nada) y AdminOps vuelve a abrirse al terminar.
 import { CheckCircle2, Download, Loader2, LogOut, RotateCw } from "lucide-react";
 import { useState } from "react";
-import { appApi, appcareApi, type UpdateInfo } from "../lib/api";
+import { appApi, appcareApi, type UpdateInfo, updateLabel } from "../lib/api";
+
+/** « (el 29 nov)» si se sabe cuándo se publicó; "" si no. */
+function publishedText(iso?: string): string {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? ` el ${d.toLocaleDateString("es", { day: "numeric", month: "short" }).replace(".", "")}` : "";
+}
 import { bytes } from "../lib/format";
 import { useTaskMessage } from "../hooks/useTask";
 import { Button, Modal, Notice } from "./ui";
@@ -163,11 +169,14 @@ export function UpdateDialog({ info, open, onClose }: { info: UpdateInfo; open: 
     ) : undefined;
 
   return (
-    <Modal title={`Versión ${info.latest} disponible`} onClose={close} footer={footer} width="w-[540px]">
+    <Modal title={`Versión ${updateLabel(info)} disponible`} onClose={close} footer={footer} width="w-[540px]">
       {phase === "ask" && (
         <div className="space-y-3">
           <p className="text-sm text-dim">
-            Tienes la {info.current}. Se descarga ({bytes(info.size)}), se comprueba su huella y se instala aquí mismo: AdminOps se cierra un momento y vuelve a abrirse
+            {info.revised
+              ? `Tienes la ${info.current}, pero la publicada con ese mismo número es otra: se volvió a publicar corregida${publishedText(info.publishedAt)}. `
+              : `Tienes la ${info.current}. `}
+            Se descarga ({bytes(info.size)}), se comprueba su huella y se instala aquí mismo: AdminOps se cierra un momento y vuelve a abrirse
             sola. Tus datos, casos y ajustes se conservan.
           </p>
           {lines.length === 0 && <UpdateNotes info={info} />}
@@ -217,8 +226,8 @@ export function UpdateDialog({ info, open, onClose }: { info: UpdateInfo; open: 
             <p className="text-sm text-ink">Descargada y comprobada.</p>
             <p className="text-sm text-dim">
               {portable
-                ? `AdminOps se cierra para cambiar a la ${info.latest} y vuelve a abrirse sola en unos segundos.`
-                : `Instalando la ${info.latest}. AdminOps se cierra en un momento y vuelve a abrirse sola al terminar.`}
+                ? `AdminOps se cierra para cambiar a la ${updateLabel(info)} y vuelve a abrirse sola en unos segundos.`
+                : `Instalando la ${updateLabel(info)}. AdminOps se cierra en un momento y vuelve a abrirse sola al terminar.`}
             </p>
           </div>
         </div>
@@ -230,7 +239,7 @@ export function UpdateDialog({ info, open, onClose }: { info: UpdateInfo; open: 
           <div className="space-y-1">
             <p className="text-sm text-ink">Descargada y comprobada.</p>
             <p className="text-sm text-dim">
-              La {info.latest} se instala cuando cierres AdminOps: se abrirá el instalador (Windows pide permiso de administrador) y AdminOps vuelve a abrirse sola al terminar. Si
+              La {updateLabel(info)} se instala cuando cierres AdminOps: se abrirá el instalador (Windows pide permiso de administrador) y AdminOps vuelve a abrirse sola al terminar. Si
               cierras con la X y AdminOps está configurada para minimizarse, no cuenta como cerrar: usa «Salir».
             </p>
           </div>
@@ -239,7 +248,7 @@ export function UpdateDialog({ info, open, onClose }: { info: UpdateInfo; open: 
 
       {phase === "manual" && (
         <p className="py-2 text-sm text-dim">
-          La {info.latest} está descargada en tu carpeta de Descargas (se abrió), pero esta carpeta del portable no se puede cambiar sola. Cierra AdminOps y descomprime el .zip
+          La {updateLabel(info)} está descargada en tu carpeta de Descargas (se abrió), pero esta carpeta del portable no se puede cambiar sola. Cierra AdminOps y descomprime el .zip
           encima de la carpeta del portable: tus datos se conservan.
         </p>
       )}

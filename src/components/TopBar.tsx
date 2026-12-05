@@ -5,7 +5,9 @@
 import { Search } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import logo from "../assets/logo.svg";
+import { listen } from "@tauri-apps/api/event";
 import { api, type AppInfo, type TargetUser } from "../lib/api";
+import { FAULTREC_DONE_EVENT, FAULTREC_TICK_EVENT, faultRecApi } from "../lib/api/faultrec";
 import { diskTone, gbText, type MachineState, type Tone } from "../lib/machineState";
 import { openComm } from "../lib/comms";
 import { usePrefs } from "../lib/prefs";
@@ -33,6 +35,51 @@ function Chip({ tone, children, title, onClick }: { tone: Tone; children: ReactN
       {body}
     </span>
   );
+}
+
+/**
+ * Si se está grabando la pantalla, a mano o con «Vigilar» (que guarda el último minuto sin avisar): mientras tanto,
+ * ni el texto al pasar el ratón lleva nombres de cuenta. Vigilar no manda eventos al encenderse: se mira cada 5 s.
+ */
+function useRecordingNow(): boolean {
+  // Hasta saberlo, como si se grabara: sin nombres. `capturing` solo mira (status y watchStatus se llevan los fallos
+  // que enseñan las pantallas de grabación).
+  const [on, setOn] = useState(true);
+  useEffect(() => {
+    let alive = true;
+    const check = () => faultRecApi.capturing().then((c) => alive && setOn(c), () => {});
+    void check();
+    const timer = window.setInterval(() => void check(), 5000);
+    const offs = [listen(FAULTREC_TICK_EVENT, () => setOn(true)), listen(FAULTREC_DONE_EVENT, () => void check())];
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      for (const o of offs) void o.then((f) => f(), () => {});
+    };
+  }, []);
+  return on;
+}
+
+/**
+ * La pastilla del modo técnico nunca lleva nombres de cuenta (salen en capturas y grabaciones que se envían):
+ * «Modo técnico» o, si los ajustes de usuario van a otra cuenta, «Modo técnico · otra cuenta». Los nombres
+ * solo están en el texto al pasar el ratón, y tampoco ahí mientras se graba la pantalla.
+ */
+export function techModeText(user: TargetUser | null, recording: boolean): { label: string; title: string } {
+  const other = !!user?.redirected;
+  const label = other ? "Modo técnico · otra cuenta" : "Modo técnico";
+  if (recording || !user)
+    return {
+      label,
+      title: `Modo técnico: AdminOps tiene permisos de administrador${other ? ". Los ajustes de usuario se aplican a la cuenta que tiene la sesión abierta, no a la de AdminOps" : ""} · pulsa para volver a modo usuario`,
+    };
+  const own = user.ownName ? ` y corre con la cuenta ${user.ownName}` : "";
+  const target = other
+    ? `. La sesión abierta es de ${user.name}: los ajustes de usuario (los que dependen de quien tiene la sesión) se aplican a esa cuenta, no a la de AdminOps`
+    : user.name
+      ? ` · los ajustes de usuario se aplican a ${user.name}`
+      : "";
+  return { label, title: `Modo técnico: AdminOps tiene permisos de administrador${own}${target} · pulsa para volver a modo usuario` };
 }
 
 /** Por debajo de este ancho de la barra, el buscador queda solo con la lupa. */
@@ -138,6 +185,8 @@ export function TopBar({
   const prefs = usePrefs();
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
+  const recording = useRecordingNow();
+  const tech = techModeText(targetUser, recording);
   // Cambiar de modo reinicia AdminOps: corta lo que esté en marcha (una reparación, una grabación). Se pregunta.
   const switchMode = async (toTech: boolean) => {
     const ok = await confirm(
@@ -224,15 +273,8 @@ export function TopBar({
     add(
       "mode",
       isAdmin ? (
-        <Chip
-          tone="ok"
-          title={`Modo técnico: AdminOps tiene permisos de administrador${targetUser?.ownName ? ` y corre con la cuenta ${targetUser.ownName}` : ""}${
-            targetUser?.redirected ? `. La sesión abierta es de ${targetUser.name}: los ajustes de usuario (los que dependen de quien tiene la sesión) se aplican a esa cuenta, no a la de AdminOps` : targetUser ? ` · los ajustes de usuario se aplican a ${targetUser.name}` : ""
-          } · pulsa para volver a modo usuario`}
-          onClick={() => void switchMode(false)}
-        >
-          Modo técnico{targetUser?.ownName ? ` · como ${targetUser.ownName}` : ""}
-          {targetUser?.redirected && targetUser.name ? ` · ajustes de ${targetUser.name}` : ""}
+        <Chip tone="ok" title={tech.title} onClick={() => void switchMode(false)}>
+          {tech.label}
         </Chip>
       ) : (
         <Chip tone="neutral" title="Modo usuario: sin administrador · pulsa para pasar a modo técnico (Windows pide la contraseña de un administrador)" onClick={() => void switchMode(true)}>

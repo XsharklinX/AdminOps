@@ -48,6 +48,9 @@ const BLOCKED: &[&str] = &[
     "delete_old_restore_points",
     "set_maintenance_schedule",
     "troubleshoot_fix",
+    // accesos directos rotos: cambia los .lnk; preferencias de impresión: cambia los tickets de la impresora
+    "shortcuts_retarget",
+    "print_prefs_set",
     "repair_network",
     // Discos: reparar el sistema de archivos, chkdsk /r y copiar archivos a otra carpeta
     "disk_repair",
@@ -84,7 +87,7 @@ const BLOCKED: &[&str] = &[
     "remove_orphan_entry",
     "repair_program",
     "install_pawnio",
-    "restore_drivers",
+    "restore_drivers", "driver_copy_install",
     "update_pause",
     "set_update_hidden",
     "disable_task",
@@ -244,8 +247,8 @@ const SAFE: &[&str] = &[
     "generate_report", "preview_report", "open_report", "reveal_report", "email_report", "email_report_manual",
     // domain
     "domain_status", "domain_check",
-    // drivers
-    "backup_drivers",
+    // drivers: copiarlos a una carpeta no cambia el equipo
+    "backup_drivers", "driver_copy_scan", "driver_copy_save",
     // elevation
     "is_admin", "relaunch_as_admin", "relaunch_as_user", "tech_on_open", "set_tech_on_open",
     // family
@@ -258,7 +261,7 @@ const SAFE: &[&str] = &[
     "netusage_start", "netusage_snapshot", "netusage_stop", "netusage_icon",
     // grabar el fallo: solo escribe el vídeo y las marcas en la carpeta de datos de AdminOps y no cambia nada del equipo
     // (la ventana flotante es de AdminOps y se cierra sola); en auditoría funciona igual
-    "faultrec_monitors", "faultrec_start", "faultrec_status", "faultrec_stop", "faultrec_pause", "faultrec_resume", "faultrec_mark", "faultrec_draw", "faultrec_raise_controls", "faultrec_camera", "faultrec_list", "faultrec_get", "faultrec_delete",
+    "faultrec_monitors", "faultrec_start", "faultrec_status", "faultrec_capturing", "faultrec_stop", "faultrec_pause", "faultrec_resume", "faultrec_mark", "faultrec_draw", "faultrec_raise_controls", "faultrec_camera", "faultrec_list", "faultrec_get", "faultrec_delete",
     // elegir qué grabar: la lista de ventanas es solo lectura y el selector de zona es una ventana propia de AdminOps
     "faultrec_windows", "faultrec_pick_region", "faultrec_region_done",
     // Vigilar (el último minuto en memoria) y la grabación automática: solo escriben en la carpeta de AdminOps
@@ -352,7 +355,9 @@ const SAFE: &[&str] = &[
     // software
     "list_software_updates", "ignored_updates", "cached_software_updates", "set_update_ignored",
     // space
-    "scan_space", "cancel_space_scan", "av_stale_check", "share_check", "time_check", "browser_audit", "browser_open_reset", "printer_default_pinned", "space_freeable", "space_fill_map", "space_fill_candidates", "space_fill_measure", "space_fill_review", "space_folder", "space_files", "space_kind_files", "space_duplicates", "reveal_in_explorer",
+    "scan_space", "cancel_space_scan", "av_stale_check", "share_check", "time_check", "shortcuts_broken", "shortcuts_preview", "print_prefs", "browser_audit", "browser_open_reset", "printer_default_pinned", "space_freeable", "space_fill_map", "space_fill_candidates", "space_fill_measure", "space_fill_review", "space_folder", "space_files", "space_kind_files", "space_duplicates", "reveal_in_explorer",
+    // Ctrl+K con una IP o ruta de red (ping, puerto, abrir la carpeta en el Explorador) y el archivo soltado en el cohete: solo miran
+    "quick_ping", "quick_port", "open_share", "bar_file_info",
     // stations
     "check_stations", "check_stations_stream", "review_station",
     // ¿Qué cambió? y Pregúntale al equipo: solo leen (la foto diaria es un dato propio de AdminOps).

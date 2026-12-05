@@ -18,6 +18,25 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.6.0",
+    title: "Siete problemas de oficina más, Espacio en una sola vista y la barra que entiende archivos",
+    added: [
+      "Solucionar problemas trae siete arreglos nuevos: teclado o ratón raros (teclas especiales activadas sin querer), Explorador congelado por carpetas de red caídas, avisos de Teams y Outlook que no salen, accesos directos rotos tras cambiar de servidor, búsqueda de Windows que no encuentra nada, Calculadora o Fotos que no abren, y papel, caras y color de impresión fijos por usuario o para todos.",
+      "Espacio: el mapa y lo que se puede liberar en una sola lista; al pasar por una fila se ilumina su parte del mapa. El mapa sirve también para otros discos, memorias USB y subcarpetas, y en modo técnico se mide en segundos.",
+      "Suelta un archivo en la barra de uso rápido: dice quién lo tiene abierto (y lo libera), si está solo en OneDrive y su ruta.",
+      "Ctrl+K entiende IPs y rutas de red: ping al momento, Escritorio remoto, puerto de impresora y abrir o comprobar la carpeta.",
+      "«Optimizar rápido» respeta los programas que pongas en «No tocar nunca».",
+      "Las notas encuentran también el texto que hay dentro de sus imágenes.",
+      "Historial: «Deshacer todo desde…» un momento concreto.",
+      "Drivers: copia de los drivers del equipo antes de formatear.",
+    ],
+    fixed: [
+      "Una versión corregida que sale con el mismo número ahora llega a los equipos como «revisada».",
+      "La pastilla de modo técnico ya no enseña nombres de cuenta, y nunca mientras se graba la pantalla.",
+      "AdminOps gasta menos memoria cuando está escondida en la bandeja.",
+    ],
+  },
+  {
     version: "1.5.4",
     title: "Problemas de oficina resueltos, la barra a tu manera y una AdminOps más rápida",
     added: [

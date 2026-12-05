@@ -151,6 +151,10 @@ pub fn fit(img: &Image, max: usize) -> (Image, usize) {
 
 // ---------- OCR de Windows ----------
 
+/// El error cuando no hay con qué leer (ningún idioma del usuario tiene reconocimiento de texto, o no es Windows): no
+/// dice nada de la imagen, así que quien lo recibe no debe darla por leída (se vuelve a intentar más adelante).
+pub const NO_ENGINE: &str = "Windows no tiene instalado el reconocimiento de texto de ningún idioma de este usuario (Configuración → Hora e idioma → Idioma → Opciones del idioma).";
+
 /// Palabras reconocidas con su rectángulo.
 #[cfg(windows)]
 fn recognize(img: &Image) -> Result<Vec<(String, Area)>, String> {
@@ -159,7 +163,7 @@ fn recognize(img: &Image) -> Result<Vec<(String, Area)>, String> {
     use windows::Storage::Streams::DataWriter;
 
     let fail = |e: windows::core::Error| format!("El OCR de Windows falló: {}", e.message());
-    let engine = OcrEngine::TryCreateFromUserProfileLanguages().map_err(|_| "Windows no tiene instalado el reconocimiento de texto de ningún idioma de este usuario (Configuración → Hora e idioma → Idioma → Opciones del idioma).".to_string())?;
+    let engine = OcrEngine::TryCreateFromUserProfileLanguages().map_err(|_| NO_ENGINE.to_string())?;
     let max = OcrEngine::MaxImageDimension().unwrap_or(2600) as usize;
     let (small, f) = fit(img, max);
     let writer = DataWriter::new().map_err(fail)?;
@@ -374,6 +378,62 @@ pub fn text_from_bytes(bytes: Vec<u8>) -> Result<String, String> {
     run_ocr(Err(bytes))
 }
 
+/// Las palabras que Windows lee en los bytes de una imagen, cada una con su zona en fracciones de la imagen (para
+/// buscar en las capturas de las notas y marcar dónde está lo encontrado). WinRT va en un hilo propio.
+#[cfg(windows)]
+pub fn words_from_bytes(bytes: Vec<u8>) -> Result<Vec<OcrWord>, String> {
+    std::thread::spawn(move || {
+        // SAFETY: inicializa WinRT para este hilo, que acaba aquí mismo.
+        let _ = unsafe { windows::Win32::System::WinRT::RoInitialize(windows::Win32::System::WinRT::RO_INIT_MULTITHREADED) };
+        let img = decode_image(&bytes)?;
+        let words = recognize(&img)?;
+        Ok(normalize_words(&words, img.width, img.height))
+    })
+    .join()
+    .map_err(|_| "El OCR de Windows se detuvo inesperadamente.".to_string())?
+}
+
+#[cfg(not(windows))]
+pub fn words_from_bytes(_: Vec<u8>) -> Result<Vec<OcrWord>, String> {
+    Err(NO_ENGINE.into())
+}
+
+/// Una palabra leída en una imagen, con su rectángulo en fracciones (0–1) del ancho y el alto de la imagen.
+#[derive(Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct OcrWord {
+    pub t: String,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// Píxeles → fracciones de la imagen (con 3 decimales: el JSON de la nota no crece de más).
+pub fn normalize_words(words: &[(String, Area)], width: usize, height: usize) -> Vec<OcrWord> {
+    let (fw, fh) = (width.max(1) as f32, height.max(1) as f32);
+    let r = |v: f32| (v.clamp(0.0, 1.0) * 1000.0).round() / 1000.0;
+    words
+        .iter()
+        .filter(|(t, _)| !t.trim().is_empty())
+        .map(|(t, a)| OcrWord { t: t.clone(), x: r(a.x / fw), y: r(a.y / fh), w: r(a.w / fw), h: r(a.h / fh) })
+        .collect()
+}
+
+/// El texto de las palabras, con un salto de línea donde cambia la altura (como `run_ocr`).
+pub fn words_text(words: &[OcrWord]) -> String {
+    let mut out = String::new();
+    let mut last_y = f32::MIN;
+    for w in words {
+        if !out.is_empty() {
+            out.push(if (w.y - last_y).abs() > w.h * 0.6 { '\n' } else { ' ' });
+        }
+        out.push_str(&w.t);
+        last_y = w.y;
+    }
+    out
+}
+
 /// Texto de la imagen del portapapeles.
 #[cfg(windows)]
 pub fn text_from_clipboard() -> Result<String, String> {
@@ -480,5 +540,18 @@ mod tests {
         let (s, f) = fit(&img(100, 40), 30);
         assert_eq!((s.width, s.height, f), (25, 10, 4));
         assert_eq!(fit(&img(10, 10), 30).1, 1);
+    }
+
+    #[test]
+    fn words_become_fractions_and_lines() {
+        let a = |x: f32, y: f32| Area { x, y, w: 50.0, h: 10.0 };
+        let w = normalize_words(&[("Error".into(), a(0.0, 0.0)), ("0x80070643".into(), a(60.0, 1.0)), (" ".into(), a(0.0, 0.0)), ("KB5034441".into(), a(0.0, 40.0))], 200, 100);
+        assert_eq!(w.len(), 3, "las palabras vacías no cuentan");
+        assert_eq!((w[1].x, w[1].y, w[1].w, w[1].h), (0.3, 0.01, 0.25, 0.1));
+        assert_eq!(words_text(&w), "Error 0x80070643
+KB5034441");
+        // Una imagen sin tamaño no divide por cero, y nada se sale de 0–1.
+        let z = normalize_words(&[("x".into(), Area { x: 9.0, y: -3.0, w: 1.0, h: 1.0 })], 0, 0);
+        assert_eq!((z[0].x, z[0].y), (1.0, 0.0));
     }
 }

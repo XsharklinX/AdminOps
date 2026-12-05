@@ -29,6 +29,18 @@
 //   node tests/exe/exe.mjs --exe ruta.exe     (un .exe suelto; se copia con lhm/)
 //   node tests/exe/exe.mjs --quick            (solo arranque, portal, clic, grabación y cierre)
 //   node tests/exe/exe.mjs --admin            (como administrador: Windows pregunta una vez, UAC)
+//   node tests/exe/exe.mjs --tecnico          (Q1: segunda pasada en modo técnico, sin UAC: lo abre elevado la
+//                                              tarea programada «AdminOps - prueba del exe en modo tecnico»)
+//   node tests/exe/exe.mjs --preparar-tecnico (instala esa tarea: un UAC, una vez; --quitar-tecnico la quita)
+//
+// Modo técnico (Q1): la tarea corre tests/exe/lanzar-tecnico.ps1, copiado a C:\ProgramData\AdminOps-prueba (solo lo
+// cambian los administradores), y solo abre un AdminOps.exe dentro de la carpeta adminops-exe-* de esta prueba. La
+// pasada comprueba que está elevado, recorre las mismas pantallas y secciones y falla si alguna pide «Pasar a modo
+// técnico». RIESGO ACEPTADO AL INSTALARLA: mientras exista, un programa de esta cuenta sin elevar puede ponerse como
+// AdminOps.exe en %TEMP%\adminops-exe-* y abrirse elevado sin UAC (no hay forma de comprobar un .exe sin firmar que
+// cambia en cada build); y durante la pasada, el AdminOps elevado tiene abierto el puerto de depuración en localhost.
+// Por eso es opcional y solo para el equipo de compilación. El clic de verdad se salta (Windows no deja que un proceso sin elevar haga clic en uno elevado) y el cierre
+// lo comprueba la tarea (un proceso sin elevar no ve la ruta de los elevados). Capturas en tests/exe/out-tecnico.
 //
 // Solo consulta: no pulsa nada que cambie el equipo. El .exe de release pide
 // administrador; la prueba lo abre sin pedirlo (`__COMPAT_LAYER=RunAsInvoker`,
@@ -44,10 +56,47 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const out = join(root, "tests", "exe", "out");
+const args = process.argv.slice(2);
+const tech = args.includes("--tecnico");
+const TECH_TASK = "AdminOps - prueba del exe en modo tecnico";
+const techDir = join(process.env.LOCALAPPDATA ?? tmpdir(), "AdminOps-prueba");
+const techTaskReady = () => {
+  try {
+    execFileSync("schtasks", ["/query", "/tn", TECH_TASK], { stdio: "ignore", windowsHide: true });
+    return true;
+  } catch {
+    return false;
+  }
+};
+if (args.includes("--preparar-tecnico") || args.includes("--quitar-tecnico")) {
+  const remove = args.includes("--quitar-tecnico");
+  const here = join(root, "tests", "exe");
+  const list = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(here, "preparar-tecnico.ps1"), "-Origen", join(here, "lanzar-tecnico.ps1"), "-Usuario", `${process.env.USERDOMAIN}\\${process.env.USERNAME}`, ...(remove ? ["-Quitar"] : [])];
+  const quoted = list.map((a) => `'${a.replace(/'/g, "''")}'`).join(",");
+  if (!remove) {
+    console.log("OJO: mientras la tarea exista, cualquier programa de esta cuenta puede abrir como administrador, sin aviso de");
+    console.log("Windows, un archivo llamado AdminOps.exe puesto en %TEMP%\\adminops-exe-*. Instálala solo en tu equipo de compilación.");
+  }
+  console.log("Windows va a preguntar una vez (UAC).");
+  try {
+    execFileSync("powershell", ["-NoProfile", "-Command", `Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList ${quoted}`], { stdio: "inherit" });
+  } catch {
+    console.error("No se aceptó el aviso de Windows: no cambió nada.");
+    process.exit(1);
+  }
+  const ready = techTaskReady();
+  if (remove) console.log(ready ? "✗ La tarea sigue instalada." : "✓ Tarea de modo técnico quitada.");
+  else console.log(ready ? `✓ Tarea «${TECH_TASK}» lista: la build ya prueba también el modo técnico.` : "✗ La tarea no quedó instalada.");
+  process.exit(ready === remove ? 1 : 0);
+}
+// Sin la tarea no se puede abrir elevado sin UAC: código 3, que la build cuenta como «sin probar», no como fallo.
+if (tech && !techTaskReady()) {
+  console.log(`Modo técnico: sin probar (falta la tarea; se instala una vez con «node tests/exe/exe.mjs --preparar-tecnico»).`);
+  process.exit(3);
+}
+const out = join(root, "tests", "exe", tech ? "out-tecnico" : "out");
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-const args = process.argv.slice(2);
 const opt = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const quick = args.includes("--quick");
 const asAdmin = args.includes("--admin");
@@ -182,7 +231,8 @@ if (given) {
     console.error(`No está ${zip}. Compila la versión o pasa --exe <ruta>.`);
     process.exit(2);
   }
-  execFileSync("tar", ["-xf", zip, "-C", work]);
+  // El tar de Windows: el de Git (si la prueba se lanza desde Git Bash) toma «F:» por un servidor remoto.
+  execFileSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"), ["-xf", zip, "-C", work]);
   const inner = readdirSync(work).find((d) => statSync(join(work, d)).isDirectory());
   exe = join(work, inner, "AdminOps.exe");
 }
@@ -229,7 +279,42 @@ keepAwake();
 const started = Date.now();
 let elevatedLaunch = false;
 let pid = await launch();
+// Q1: un pedido a la tarea de modo técnico (lanzar-tecnico.ps1) y su respuesta (null si no contesta a tiempo).
+async function askTech(request, timeoutMs) {
+  mkdirSync(techDir, { recursive: true });
+  const answer = join(techDir, "respuesta.txt");
+  rmSync(answer, { force: true });
+  writeFileSync(join(techDir, "pedido.json"), JSON.stringify(request));
+  try {
+    execFileSync("schtasks", ["/run", "/tn", TECH_TASK], { stdio: "ignore", windowsHide: true });
+  } catch {
+    return "error no se pudo lanzar la tarea";
+  }
+  for (let t = 0; t < timeoutMs; t += 250) {
+    if (existsSync(answer)) {
+      await sleep(150);
+      return readFileSync(answer, "utf8").trim();
+    }
+    await sleep(250);
+  }
+  return null;
+}
+async function launchTech() {
+  elevatedLaunch = true;
+  // La tarea pone ella misma la carpeta de WebView2 (work\webview2, la misma que webviewData) y los argumentos del
+  // navegador: solo se le pasa el puerto.
+  if (baseArgs !== "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection") fail("modo técnico", "additionalBrowserArgs cambió en tauri.conf.json: actualiza tests/exe/lanzar-tecnico.ps1 y repite --preparar-tecnico");
+  const r = await askTech({ accion: "abrir", carpeta: work, exe, puerto: cdpPort }, 20000);
+  const m = /^pid (\d+)$/.exec(r ?? "");
+  if (!m) {
+    console.error(`La tarea de modo técnico no abrió el .exe (${r ?? "no contestó en 20 s"}).`);
+    stopAwake();
+    process.exit(1);
+  }
+  return Number(m[1]);
+}
 async function launch() {
+  if (tech) return launchTech();
   if (asAdmin) return launchElevated();
   try {
     const child = spawn(exe, [], { env, detached: true, stdio: "ignore" });
@@ -303,6 +388,11 @@ await page.evaluate((v) => {
 await page.reload({ waitUntil: "domcontentloaded" });
 await page.waitForSelector("main", { timeout: 15000 }).catch(() => fail("arranque", "no volvió a pintar tras recargar"));
 await sleep(500);
+if (tech) {
+  const admin = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("is_admin")).catch(() => null);
+  if (admin !== true) fail("modo técnico", "el programa no se abrió como administrador");
+  else log("Modo técnico: abierto como administrador por la tarea programada (sin UAC).");
+}
 
 // ── 4. Todas las pantallas, en los dos temas ───────────────────────────────
 function pages() {
@@ -347,7 +437,9 @@ const shown = () =>
     const el = [...document.querySelectorAll("[data-page]")].find((e) => !e.hidden);
     const text = el?.innerText ?? "";
     const bg = getComputedStyle(document.body).backgroundColor;
-    return { id: el?.getAttribute("data-page") ?? "", empty: text.trim().length < 20, crashed: /Algo falló|Something went wrong/.test(text), bg, theme: document.documentElement.dataset.theme };
+    // Un botón que pide pasar a modo técnico (NeedsAdmin, ui.tsx…): en la pasada de modo técnico es un fallo.
+    const asksTech = [...(el?.querySelectorAll("button") ?? [])].some((b) => b.checkVisibility() && /Pasar a modo técnico/.test(b.textContent ?? ""));
+    return { id: el?.getAttribute("data-page") ?? "", empty: text.trim().length < 20, crashed: /Algo falló|Something went wrong/.test(text), bg, theme: document.documentElement.dataset.theme, asksTech };
   });
 const luminance = (rgb) => {
   const [r, g, b] = (rgb.match(/\d+/g) ?? ["0", "0", "0"]).map(Number);
@@ -379,6 +471,7 @@ if (!quick) {
         if (s.id !== (alias[p] ?? p)) fail(where, `se ve «${s.id}»`);
         if (s.empty) fail(where, "vacía");
         if (s.crashed) fail(where, "«Algo falló»");
+        if (tech && s.asksTech) fail(where, "pide «Pasar a modo técnico» estando ya en modo técnico");
         if (s.theme !== theme) fail(where, `el tema aplicado es «${s.theme}»`);
         if (theme === "light" && lum < 0.5) fail(where, `fondo oscuro en modo claro (${s.bg})`);
         if (fresh.length) fail(where, fresh.slice(0, 3).join(" · "));
@@ -434,6 +527,9 @@ else {
 }
 
 // ── 6. ¿Se puede pulsar? Un clic de ratón de verdad tras el portal ─────────
+// En modo técnico no: Windows no deja que un proceso sin elevar (esta prueba) haga clic en uno elevado (UIPI).
+if (tech) log("¿Se puede pulsar?: no se prueba en modo técnico (la pasada normal ya lo comprueba).");
+else {
 await go("settings");
 await sleep(800);
 const target = await page.evaluate(() => {
@@ -469,6 +565,7 @@ if (!clicked) {
   else fail("¿se puede pulsar?", `el clic no llegó a la página (bajo el ratón: «${under.cls}» de AdminOps)`);
 }
 await page.evaluate(() => document.getElementById("prueba-clic")?.remove());
+}
 
 // ── 7. Grabar el fallo: 5 s del monitor principal, sin clics ni micrófono ──
 {
@@ -620,12 +717,27 @@ await finish();
 // ── 7. Cerrar y comprobar que no queda nada ────────────────────────────────
 async function finish() {
   stopAwake();
+  // Modo técnico: se le pide a AdminOps que se cierre (taskkill sin elevar no puede con él) y la tarea mira lo que queda.
+  // (try: si el arranque falló antes de declarar `page`, ni existe)
+  try {
+    if (tech) await Promise.race([page?.evaluate(() => window.__TAURI_INTERNALS__.invoke("quit_app")).catch(() => {}), sleep(3000)]);
+  } catch {
+    /* sin página */
+  }
   try {
     await browser?.close();
   } catch {
     /* ya cerrado */
   }
-  if (pid) {
+  if (tech) {
+    const r = await askTech({ accion: "cerrar", carpeta: work }, 30000);
+    const m = /^quedaban (\d+) (\d+)$/.exec(r ?? "");
+    if (!m) fail("cierre", `la tarea de modo técnico no pudo comprobarlo (${r ?? "no contestó en 30 s"})`);
+    else {
+      if (m[1] !== "0") fail("cierre", `quedaron ${m[1]} procesos de AdminOps abiertos 10 s después de cerrar`);
+      if (m[2] !== "0") fail("cierre", `quedaron ${m[2]} procesos de WebView2 abiertos 10 s después de cerrar`);
+    }
+  } else if (pid) {
     try {
       execFileSync("taskkill", ["/PID", String(pid)], { stdio: "ignore" });
     } catch {

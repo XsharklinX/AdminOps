@@ -23,6 +23,8 @@ export interface RocketBoost {
   /** Qué se llevó: memoria por programa y temporales por carpeta. */
   apps: Freed[];
   folders: Freed[];
+  /** Los de «No tocar nunca» que estaban abiertos y se respetaron. */
+  kept?: string[];
 }
 
 export interface DeepItem {

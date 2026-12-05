@@ -12,7 +12,7 @@
 //!   Descargas es un enlace, no se mira).
 
 use super::recycle::{is_reparse, link_state, send_to_recycle_bin, ToRecycle};
-use super::{freeable_cached, full_scan_running, list_dir, now, RawEntry, Scan, LAST, LAST_AT, MEASURE_LOCK};
+use super::{freeable_cached, full_scan_running, list_dir, now, Counters, RawEntry, Scan, LAST, LAST_AT, MEASURE_LOCK};
 use rayon::prelude::*;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -178,6 +178,14 @@ pub struct FillMap {
     pub status: FillStatus,
     /// Cuándo se hizo el análisis del que sale (segundos desde 1970); 0 si no sale de uno.
     pub scan_at: u64,
+    /// "" si es el mapa de la unidad del sistema (usuario y sistema). Si el último análisis fue de otro disco, una
+    /// memoria o una subcarpeta, su ruta: entonces el mapa va en `folder` (lo que hay dentro, de mayor a menor).
+    pub scope: String,
+    pub folder: FillGroup,
+    /// Se midió leyendo la tabla de archivos del disco (MFT, modo técnico): segundos en vez de recorrer carpetas.
+    pub fast: bool,
+    /// La unidad del sistema («C:»): de ella son el mapa de usuario y sistema y lo que se puede liberar.
+    pub drive: String,
 }
 
 /// De dónde sale el mapa.
@@ -376,10 +384,8 @@ fn from_analysis(paths: &[PathBuf]) -> Option<u64> {
     Some(paths.iter().map(|p| tree_size(scan, p)).sum::<u64>()).filter(|s| *s > 0)
 }
 
-/// El mapa sacado del último análisis: las mismas rutas que se medirían, sumadas sobre su árbol.
-fn derive_map(tasks: &[Task]) -> Option<FillMap> {
-    let last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    let scan = last.as_ref().filter(|s| scan_covers_system_drive(s))?;
+/// El mapa sacado de un análisis de la unidad del sistema entera: las mismas rutas que se medirían, sumadas sobre su árbol.
+fn derive_from(scan: &Scan, tasks: &[Task]) -> (FillGroup, FillGroup) {
     let measured: Vec<(bool, FillItem)> = tasks
         .iter()
         .map(|t| {
@@ -388,14 +394,42 @@ fn derive_map(tasks: &[Task]) -> Option<FillMap> {
         })
         .collect();
     let (system, user): (Vec<_>, Vec<_>) = measured.into_iter().partition(|(s, _)| *s);
-    Some(FillMap {
-        user: fold(user.into_iter().map(|(_, i)| i).collect()),
-        system: fold(system.into_iter().map(|(_, i)| i).collect()),
-        seconds: 0.0,
-        partial: false,
-        status: FillStatus::Derived,
-        scan_at: LAST_AT.load(Ordering::SeqCst),
-    })
+    (fold(user.into_iter().map(|(_, i)| i).collect()), fold(system.into_iter().map(|(_, i)| i).collect()))
+}
+
+/// El mapa de un análisis de otro disco, una memoria o una subcarpeta: lo que hay dentro de lo analizado, con
+/// los archivos sueltos y las carpetas pequeñas (que el árbol no guarda) juntos en una sola parte.
+fn folder_group(tree: &super::Node) -> FillGroup {
+    let mut items: Vec<FillItem> = tree.children.iter().map(|c| FillItem { name: c.name.clone(), size: c.size, partial: false, other: false }).collect();
+    let loose = tree.size.saturating_sub(tree.children.iter().map(|c| c.size).sum());
+    if loose > 0 {
+        items.push(FillItem { name: "Archivos sueltos y carpetas pequeñas".into(), size: loose, partial: false, other: false });
+    }
+    fold(items)
+}
+
+/// El mapa sacado del último análisis, sea del disco que sea. `None` si no hay ninguno.
+fn derive_map(tasks: &[Task]) -> Option<FillMap> {
+    let last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let scan = last.as_ref()?;
+    let base = FillMap { status: FillStatus::Derived, scan_at: LAST_AT.load(Ordering::SeqCst), ..Default::default() };
+    if scan_covers_system_drive(scan) {
+        let (user, system) = derive_from(scan, tasks);
+        return Some(FillMap { user, system, ..base });
+    }
+    Some(FillMap { scope: scan.root.display().to_string(), folder: folder_group(&scan.tree), ..base })
+}
+
+/// En modo técnico y en NTFS, la unidad del sistema leída de su tabla de archivos (MFT) en unos segundos, sin
+/// guardarla como último análisis (lo que se esté mirando en Espacio no cambia). `None` si no se puede.
+fn fast_system_scan() -> Option<Scan> {
+    if !crate::elevation::is_elevated() {
+        return None;
+    }
+    let root = PathBuf::from(format!("{}\\", std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into())));
+    let counters = Counters { independent: true, ..Default::default() };
+    let (tree, tops) = super::mft::scan(&root, &counters)?;
+    Some(Scan { root, tree, tops })
 }
 
 /// El mapa del disco: lo del usuario de la sesión y lo del sistema. Con `measure` falso sale del último análisis
@@ -404,6 +438,10 @@ fn derive_map(tasks: &[Task]) -> Option<FillMap> {
 /// no recorre nada y devuelve `waiting`.
 #[tauri::command(async)]
 pub fn space_fill_map(measure: bool) -> FillMap {
+    FillMap { drive: std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()), ..fill_map(measure) }
+}
+
+fn fill_map(measure: bool) -> FillMap {
     let start = Instant::now();
     if full_scan_running() {
         return FillMap { status: FillStatus::Waiting, ..Default::default() };
@@ -415,13 +453,21 @@ pub fn space_fill_map(measure: bool) -> FillMap {
     if !measure {
         return derive_map(&tasks).unwrap_or_default();
     }
+    // Modo técnico: la tabla del disco de una vez, exacta y en segundos. Si no se puede, carpeta a carpeta con tope.
+    if let Some(scan) = fast_system_scan() {
+        if !full_scan_running() {
+            let (user, system) = derive_from(&scan, &tasks);
+            return FillMap { user, system, seconds: start.elapsed().as_secs_f64(), status: FillStatus::Measured, fast: true, ..Default::default() };
+        }
+        return FillMap { status: FillStatus::Waiting, ..Default::default() };
+    }
     let budget = Budget::polite(MAP_BUDGET);
     let (user, system) = pool().install(|| build_map(tasks, &budget));
     if budget.yielded() {
         // Empezó un análisis a mitad: lo medido no vale.
         return FillMap { status: FillStatus::Waiting, ..Default::default() };
     }
-    FillMap { user, system, seconds: start.elapsed().as_secs_f64(), partial: budget.was_cut(), status: FillStatus::Measured, scan_at: 0 }
+    FillMap { user, system, seconds: start.elapsed().as_secs_f64(), partial: budget.was_cut(), status: FillStatus::Measured, ..Default::default() }
 }
 
 // ---------- Lo que se puede borrar ----------
@@ -761,6 +807,23 @@ mod tests {
 
     fn item(name: &str, size: u64) -> FillItem {
         FillItem { name: name.into(), size, partial: false, other: false }
+    }
+
+    fn node(name: &str, size: u64, children: Vec<super::super::Node>) -> super::super::Node {
+        super::super::Node { name: name.into(), size, files: 1, kinds: Default::default(), modified: 0, children }
+    }
+
+    #[test]
+    fn map_of_another_disk_is_what_is_inside_it() {
+        // D:\ con dos carpetas grandes y 5 MB sueltos (archivos y carpetas pequeñas que el árbol no guarda).
+        let tree = node("D:\\", 405_000_000, vec![node("Proyectos", 300_000_000, vec![]), node("Copias", 100_000_000, vec![])]);
+        let g = folder_group(&tree);
+        assert_eq!(g.total, 405_000_000);
+        assert_eq!(g.items[0].name, "Proyectos");
+        assert_eq!(g.items[1].name, "Copias");
+        assert!(g.items.iter().any(|i| i.name == "Archivos sueltos y carpetas pequeñas" && i.size == 5_000_000));
+        // Una carpeta vacía no da mapa.
+        assert_eq!(folder_group(&node("E:\\", 0, vec![])).total, 0);
     }
 
     #[test]

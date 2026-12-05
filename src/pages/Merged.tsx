@@ -768,7 +768,7 @@ export function DiskTools({
   focus?: string | null;
   onNavigate?: (p: PageId, focus?: string | null) => void;
 }) {
-  return <Tabbed tabs={DISK_TABS} focus={focus} render={(t) => (t === "space" ? <Space onNavigate={onNavigate} /> : t === "health" ? <Disks isAdmin={isAdmin} /> : <PartitionsTab isAdmin={isAdmin} />)} />;
+  return <Tabbed tabs={DISK_TABS} focus={focus} render={(t) => (t === "space" ? <Space onNavigate={onNavigate} isAdmin={isAdmin} /> : t === "health" ? <Disks isAdmin={isAdmin} /> : <PartitionsTab isAdmin={isAdmin} />)} />;
 }
 
 type WhoTab = "people" | "clients";

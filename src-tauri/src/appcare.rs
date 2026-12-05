@@ -7,6 +7,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tauri::State;
 
+/// La huella de un adminops.exe sin el tipo de instalador que Tauri escribe dentro: el mismo código que usa el
+/// instalador, para que el programa instalado, el del portable y el compilado den la misma.
+#[path = "../../installer/src/fingerprint.rs"]
+mod exe_fingerprint;
+
 fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
 }
@@ -320,6 +325,48 @@ pub struct UpdateInfo {
     published: bool,
     /// Es la versión portable (se actualiza con el .zip): «Al cerrar AdminOps» no está disponible.
     portable: bool,
+    /// Mismo número, otro programa: la versión se volvió a publicar corregida («1.5.4 revisada»). Va con `newer`.
+    revised: bool,
+    /// Cuándo se publicó la versión de GitHub (ISO 8601, "" si no se sabe).
+    published_at: String,
+}
+
+/// La línea de `SHA256SUMS.txt` con la huella del programa (no de un archivo publicado: la de adminops.exe sin el
+/// tipo de instalador). Empieza por «#» para que las comprobaciones a mano (sha256sum -c) se la salten.
+const EXE_LINE: &str = "# huella-programa ";
+
+/// La huella del programa que trae la versión publicada, si su SHA256SUMS la lleva (desde la que viene tras la 1.5.4).
+pub fn published_exe_fingerprint(sums: &str) -> Option<String> {
+    sums.lines().find_map(|l| l.trim().strip_prefix(EXE_LINE.trim_end()).map(str::trim)).filter(|h| crate::checksums::is_sha256(h)).map(str::to_ascii_lowercase)
+}
+
+/// La huella de este adminops.exe (una vez por arranque). En desarrollo no hay: el de depuración nunca es el publicado.
+fn own_exe_fingerprint() -> Option<String> {
+    static FP: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    if cfg!(debug_assertions) {
+        return None;
+    }
+    FP.get_or_init(|| std::env::current_exe().ok().and_then(|p| std::fs::read(p).ok()).map(|b| exe_fingerprint::fingerprint(&b))).clone()
+}
+
+/// ¿La versión publicada es la misma que la instalada pero con otro programa? Solo si las dos huellas se conocen:
+/// sin la del SHA256SUMS (versiones de antes) o sin la propia (desarrollo) no se ofrece nada.
+pub fn is_revised(current: &str, latest: &str, own: Option<&str>, published: Option<&str>) -> bool {
+    parse_version(latest) == parse_version(current) && matches!((own, published), (Some(a), Some(b)) if !a.eq_ignore_ascii_case(b))
+}
+
+/// Mismo número que la instalada: ¿la publicada es una versión revisada? Baja el SHA256SUMS (unos cientos de bytes).
+async fn revised_release(client: &reqwest::Client, r: &Release, current: &str) -> bool {
+    if parse_version(&r.tag_name) != parse_version(current) {
+        return false;
+    }
+    let Some(own) = tauri::async_runtime::spawn_blocking(own_exe_fingerprint).await.ok().flatten() else { return false };
+    let published = published_sums(client, &r.assets).await.and_then(|s| published_exe_fingerprint(&s));
+    is_revised(current, r.tag_name.trim_start_matches(['v', 'V']), Some(&own), published.as_deref())
+}
+
+fn update_client(current: &str) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder().timeout(Duration::from_secs(8)).user_agent(format!("AdminOps/{current}")).build().map_err(|e| e.to_string())
 }
 
 fn parse_version(v: &str) -> Vec<u32> {
@@ -346,6 +393,8 @@ struct Release {
     body: String,
     #[serde(default)]
     assets: Vec<Asset>,
+    #[serde(default)]
+    published_at: String,
 }
 
 /// Lo que se hizo con la huella del archivo descargado.
@@ -400,16 +449,22 @@ pub async fn check_update(app: tauri::AppHandle) -> Result<UpdateInfo, String> {
         Ok(r) => r,
         // Sin ninguna versión publicada no hay error que contar: se dice tal cual.
         Err(e) if e.starts_with("Todavía no hay") => {
-            return Ok(UpdateInfo { latest: current.clone(), current, newer: false, url: String::new(), notes: String::new(), installable: false, size: 0, published: false, portable: portable_zip() });
+            return Ok(UpdateInfo { latest: current.clone(), current, newer: false, url: String::new(), notes: String::new(), installable: false, size: 0, published: false, portable: portable_zip(), revised: false, published_at: String::new() });
         }
         Err(e) => return Err(e),
     };
     let latest = r.tag_name.trim_start_matches(['v', 'V']).to_string();
     let asset = pick_asset(&r.assets, &latest, portable_zip());
     // Solo se abren enlaces de GitHub.
-    let url = if r.html_url.starts_with("https://github.com/") { r.html_url } else { "https://github.com/XsharklinX/AdminOps/releases/latest".into() };
+    let url = if r.html_url.starts_with("https://github.com/") { r.html_url.clone() } else { "https://github.com/XsharklinX/AdminOps/releases/latest".into() };
+    let revised = match update_client(&current) {
+        Ok(c) => revised_release(&c, &r, &current).await,
+        Err(_) => false,
+    };
     Ok(UpdateInfo {
-        newer: parse_version(&r.tag_name) > parse_version(&current),
+        newer: revised || parse_version(&r.tag_name) > parse_version(&current),
+        revised,
+        published_at: r.published_at.chars().take(40).collect(),
         installable: asset.is_some(),
         size: asset.map_or(0, |a| a.size),
         published: true,
@@ -749,7 +804,8 @@ pub async fn install_update(app: tauri::AppHandle, on_close: Option<bool>) -> Re
     // Una instalación pendiente de antes se suelta (y su archivo, que estaba bloqueado): esta la sustituye.
     clear_pending();
     let r = latest_release(&app, &current).await?;
-    if parse_version(&r.tag_name) <= parse_version(&current) {
+    // Una versión revisada (mismo número, otro programa) se instala como cualquier otra.
+    if parse_version(&r.tag_name) <= parse_version(&current) && !revised_release(&update_client(&current)?, &r, &current).await {
         return Err(format!("Ya tienes la última versión ({current})."));
     }
     let latest = r.tag_name.trim_start_matches(['v', 'V']).to_string();
@@ -1089,6 +1145,46 @@ pub fn open_release_page(url: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const FA: &str = "9f2c1d4e5b6a79880123456789abcdef0123456789abcdef0123456789abe41a";
+    const FB: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+
+    #[test]
+    fn revised_version_needs_both_fingerprints_and_same_number() {
+        // Mismo número, otro programa: revisada.
+        assert!(is_revised("1.5.4", "1.5.4", Some(FA), Some(FB)));
+        // Mismo programa (mayúsculas aparte): al día.
+        assert!(!is_revised("1.5.4", "1.5.4", Some(FA), Some(&FA.to_uppercase())));
+        // Sin la huella publicada (versiones de antes) o sin la propia (desarrollo): nada.
+        assert!(!is_revised("1.5.4", "1.5.4", Some(FA), None));
+        assert!(!is_revised("1.5.4", "1.5.4", None, Some(FB)));
+        // Otro número: eso ya lo decide la comparación de versiones, no esto.
+        assert!(!is_revised("1.5.4", "1.5.5", Some(FA), Some(FB)));
+        assert!(!is_revised("1.5.4", "1.5.3", Some(FA), Some(FB)));
+    }
+
+    #[test]
+    fn reads_the_program_fingerprint_line() {
+        let sums = format!("{FB}  AdminOps-1.6.0-Setup.exe
+# huella-programa {FA}
+");
+        assert_eq!(published_exe_fingerprint(&sums).as_deref(), Some(FA));
+        // La línea no estorba a las huellas de los archivos.
+        assert_eq!(crate::checksums::hash_for(&sums, "AdminOps-1.6.0-Setup.exe").as_deref(), Some(FB));
+        assert_eq!(published_exe_fingerprint(&format!("{FB}  AdminOps-1.5.4-Setup.exe
+")), None);
+        assert_eq!(published_exe_fingerprint("# huella-programa corta
+"), None);
+    }
+
+    #[test]
+    fn exe_fingerprint_ignores_the_installer_kind() {
+        // El mismo vector que scripts/exe-fingerprint.test.ts: los dos lados tienen que dar lo mismo.
+        let nss = b"MZ..__TAURI_BUNDLE_TYPE_VAR_NSS..fin";
+        let unk = b"MZ..__TAURI_BUNDLE_TYPE_VAR_UNK..fin";
+        assert_eq!(exe_fingerprint::fingerprint(nss), exe_fingerprint::fingerprint(unk));
+        assert_eq!(exe_fingerprint::fingerprint(nss), "989150d7fef559fd1bd059de69f3e837e450eea7affe926eab08b23a5f9ad2db");
+    }
 
     /// Del .zip del portable solo salen el programa y sus sensores: ni el marcador ni nada fuera de la carpeta.
     #[test]

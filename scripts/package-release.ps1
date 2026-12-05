@@ -39,9 +39,15 @@ Remove-Item (Split-Path $stage -Parent) -Recurse -Force
 
 # Huellas SHA-256 de todo lo que se publica. Se sube a la versión junto a los instaladores:
 # AdminOps las comprueba al descargar una actualización (y se pueden comprobar a mano).
-$sums = Get-ChildItem $out -File | Where-Object Name -ne 'SHA256SUMS.txt' | ForEach-Object {
+$sums = @(Get-ChildItem $out -File | Where-Object Name -ne 'SHA256SUMS.txt' | ForEach-Object {
   '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
-}
+})
+# Y la huella del programa (adminops.exe sin el tipo de instalador, scripts/exe-fingerprint.mjs): con ella, la app
+# instalada sabe si una versión vuelta a publicar con su mismo número es otro programa y la ofrece como «revisada».
+# Empieza por «#»: sha256sum -c se la salta.
+$exeFp = (node (Join-Path $root 'scripts\exe-fingerprint.mjs') $exe | Out-String).Trim()
+if ($LASTEXITCODE -or $exeFp -notmatch '^[0-9a-f]{64}$') { throw 'No se pudo calcular la huella del programa.' }
+$sums += "# huella-programa $exeFp"
 Set-Content -Path (Join-Path $out 'SHA256SUMS.txt') -Value $sums -Encoding ASCII
 
 Write-Host ""

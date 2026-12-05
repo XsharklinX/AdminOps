@@ -7,7 +7,7 @@ import { useToast } from "../../components/feedback";
 import { ViewCommand } from "../../components/ActionCommand";
 import { Button, Card, Explain, inputClass, resetIntros, Toggle } from "../../components/ui";
 import { openOnboarding } from "../../lib/navigate";
-import { api, appcareApi, configApi, logQuietly, rocketApi, type Settings, storageApi, type StorageInfo } from "../../lib/api";
+import { api, appcareApi, configApi, logQuietly, rocketApi, type Settings, storageApi, type StorageInfo, toolsApi } from "../../lib/api";
 import { barApi, BAR_TOOLS, DEFAULT_TOOLS, TOOL_LABEL, USER_TOOLS, type BarTool } from "../../lib/api/rocketbar";
 import { checkCombo, comboFromEvent, effectiveKeys, FACTORY_KEYS, KEY_IDS, withKey, type KeyId } from "../../lib/barKeys";
 import { exportPrefs, importPrefs, setPrefs, usePrefs } from "../../lib/prefs";
@@ -134,6 +134,7 @@ export function StartWindow({ s, set }: SettingsProps) {
             <Row title="Empezar el día ligero" sub="Una vez al día, al poco de encender el equipo (cuando Windows ya ha cargado lo suyo), el cohete optimiza solo y saluda con lo que liberó.">
               <Toggle checked={!!s.rocketMorning} onChange={(v) => set({ rocketMorning: v })} />
             </Row>
+            <RocketKeep s={s} set={set} />
             {(s.rocket ?? "desktop") === "desktop" && <RocketStartup />}
             {(s.rocket ?? "desktop") === "desktop" && <UserBar />}
           </>
@@ -609,6 +610,89 @@ function Autostart() {
       sub="Minimizada en la barra de tareas, sin pedir permiso de administrador cada vez. En modo portable, si mueves la carpeta, vuelve a activarlo."
     >
       <Toggle checked={!!on} disabled={on === null} onChange={(v) => toggle(v)} />
+    </Row>
+  );
+}
+
+/** Lo que se muestra de un ejecutable: «Contabilidad.exe» → «Contabilidad». */
+function exeLabel(exe: string): string {
+  return exe.replace(/\.exe$/i, "");
+}
+
+/** Programas del sistema que nunca hace falta añadir (el cohete ya no los toca) o que no son de nadie. */
+const NOT_OFFERED = new Set(["system", "idle", "registry", "memory compression", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "lsass.exe", "dwm.exe", "audiodg.exe", "services.exe", "svchost.exe", "msmpeng.exe", "conhost.exe", "fontdrvhost.exe"]);
+
+/**
+ * «No tocar nunca»: los programas a los que «Optimizar rápido» no les quita memoria (el de contabilidad, el de la
+ * caja…). Se añaden de los que están abiertos ahora o escribiendo su .exe.
+ */
+function RocketKeep({ s, set }: SettingsProps) {
+  const keep = s.rocketKeep ?? [];
+  const [open, setOpen] = useState<string[] | null>(null);
+  const [typed, setTyped] = useState("");
+  const has = (exe: string) => keep.some((k) => k.toLowerCase() === exe.toLowerCase());
+  const add = (exe: string) => {
+    const t = exe.trim();
+    if (!t) return;
+    // Con el .exe ya puesto antes de comparar: «caja» y «caja.exe» son el mismo.
+    const e = /\.exe$/i.test(t) ? t : `${t}.exe`;
+    // Si ya está, solo se vacía el campo: el chip ya se ve arriba.
+    if (!has(e)) set({ rocketKeep: [...keep, e] });
+    setTyped("");
+  };
+  const loadOpen = () =>
+    toolsApi
+      .processes()
+      .then((ps) => {
+        const names = new Map<string, string>();
+        for (const p of ps) if (p.name && !NOT_OFFERED.has(p.name.toLowerCase()) && /\.exe$/i.test(p.name)) names.set(p.name.toLowerCase(), p.name);
+        setOpen([...names.values()].sort((a, b) => a.localeCompare(b, "es", { sensitivity: "base" })));
+      })
+      .catch(() => setOpen([]));
+  return (
+    <Row
+      title="No tocar nunca"
+      sub="«Optimizar rápido» no les quita memoria a estos programas (el de contabilidad, el de la caja, uno con una sesión abierta que no debe cortarse). El resultado dice cuáles respetó."
+    >
+      <div className="flex max-w-md flex-col items-end gap-2">
+        {keep.length > 0 && (
+          <div className="flex flex-wrap justify-end gap-1.5">
+            {keep.map((k) => (
+              <span key={k} className="flex items-center gap-1 rounded-full border border-ok/40 bg-ok/10 px-2 py-0.5 text-xs text-ink">
+                {exeLabel(k)}
+                <button onClick={() => set({ rocketKeep: keep.filter((x) => x !== k) })} className="text-mute hover:text-bad" aria-label={`Quitar ${exeLabel(k)} de «No tocar nunca»`} title="Quitar">
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        <div className="flex items-center gap-2">
+          <select
+            value=""
+            onFocus={() => open === null && void loadOpen()}
+            onMouseDown={() => open === null && void loadOpen()}
+            onChange={(e) => add(e.target.value)}
+            className={selectClass}
+            aria-label="Añadir un programa abierto"
+          >
+            <option value="">{open === null ? "Añadir un programa abierto…" : open.length ? "Añadir un programa abierto…" : "No se pudieron leer los programas"}</option>
+            {(open ?? []).filter((n) => !has(n)).map((n) => (
+              <option key={n} value={n}>
+                {exeLabel(n)}
+              </option>
+            ))}
+          </select>
+          <input
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && add(typed)}
+            placeholder="o escribe Programa.exe"
+            className={`${inputClass} w-40`}
+            aria-label="Nombre del programa (.exe)"
+          />
+        </div>
+      </div>
     </Row>
   );
 }

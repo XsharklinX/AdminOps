@@ -9,6 +9,7 @@ import { goToPage } from "../lib/navigate";
 import { BatchPanel } from "../components/printers/BatchPanel";
 import { DriverDrawer, type DriverTarget } from "../components/printers/DriverDrawer";
 import { NotInstalled } from "../components/printers/NotInstalled";
+import { PrintPrefs } from "../components/printers/PrintPrefs";
 import { BrandBadge, DriverChip } from "../components/printers/Parts";
 import { batchTargets, connectionText, offersBatch, pagesText, VENDOR_NAME } from "../components/printers/logic";
 
@@ -301,6 +302,7 @@ export function Printers({ isAdmin }: { isAdmin: boolean }) {
       <div className="overflow-x-auto rounded-2xl border border-line/70 bg-panel shadow-elev-1">{table(real, "No hay impresoras físicas instaladas.")}</div>
 
       <NetworkPrinters isAdmin={isAdmin} />
+      <PrintPrefs isAdmin={isAdmin} />
 
       {virtual.length > 0 && (
         <>

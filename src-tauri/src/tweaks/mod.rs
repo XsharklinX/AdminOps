@@ -545,6 +545,17 @@ pub fn revert_entry(app: tauri::AppHandle, entry_id: u64, state: State<'_, Tweak
         }
         None => {}
     }
+    // Los accesos directos y las preferencias de impresión de un usuario se deshacen «como el usuario de la sesión»:
+    // con la sesión de otro, se le pondría a él lo de antes del primero.
+    let per_user = e.backups.iter().any(|b| matches!(b, journal::Backup::Shortcuts { .. } | journal::Backup::PrintPrefs { all: false, .. }));
+    if per_user {
+        let now = crate::target_user::get().map(|t| t.sid.as_str());
+        if let (Some(was), Some(now)) = (e.user_sid.as_deref(), now) {
+            if was != now {
+                return Err("Esto se cambió con la sesión de otra cuenta: para deshacerlo, abre AdminOps con esa cuenta en la sesión.".into());
+            }
+        }
+    }
     let task = Task::new(&app, format!("entry:{entry_id}"));
     task.step(format!("Deshaciendo {}…", e.title));
     let result = engine::restore(tweak, &e.backups, Some(&task));
@@ -560,6 +571,10 @@ fn needs_admin(backups: &[journal::Backup]) -> bool {
         journal::Backup::OneDrivePause { .. } => crate::target_user::hkcu_redirect().is_some(),
         // Archivos del propio usuario.
         journal::Backup::FileRename { .. } => false,
+        // Los accesos y las preferencias del usuario se deshacen como él (administrador solo si es otra cuenta); los del
+        // Escritorio público y las de la impresora para todos, en modo técnico.
+        journal::Backup::Shortcuts { items } => items.iter().any(|i| i.shared) || crate::target_user::hkcu_redirect().is_some(),
+        journal::Backup::PrintPrefs { all, .. } => *all || crate::target_user::hkcu_redirect().is_some(),
         _ => true,
     })
 }
@@ -617,7 +632,21 @@ pub fn run_action(app: tauri::AppHandle, id: String, state: State<'_, TweakState
 
 #[tauri::command]
 pub fn get_journal(state: State<'_, TweakState>) -> Vec<Entry> {
-    state.journal.lock().unwrap_or_else(|e| e.into_inner()).newest_first()
+    let mut list = state.journal.lock().unwrap_or_else(|e| e.into_inner()).newest_first();
+    // Las rutas de los accesos directos llevan el nombre del usuario: a la pantalla van tapadas (para deshacer se
+    // usa la entrada guardada, por su id).
+    for e in &mut list {
+        for b in &mut e.backups {
+            if let journal::Backup::Shortcuts { items } = b {
+                for it in items {
+                    it.lnk = crate::escalate::scrub(&it.lnk);
+                    it.target = crate::escalate::scrub(&it.target);
+                    it.workdir = crate::escalate::scrub(&it.workdir);
+                }
+            }
+        }
+    }
+    list
 }
 
 /// Historial y Diagnóstico: vuelve a mirar los ajustes aplicados y marca los que Windows cambió de vuelta.

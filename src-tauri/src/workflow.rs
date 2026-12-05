@@ -99,6 +99,8 @@ pub struct Settings {
     /// Atajos propios de la barra: «bar» (sacarla) y «1»…«9» (la herramienta de ese puesto), como «Ctrl+Mayús+K».
     /// Lo que no está, es de fábrica (ver `rocketbar::check_keys`).
     pub rocket_keys: std::collections::BTreeMap<String, String>,
+    /// «No tocar nunca»: programas (su .exe, como «Contabilidad.exe») a los que «Optimizar rápido» no les quita memoria.
+    pub rocket_keep: Vec<String>,
 }
 
 /// ¿Es un color #rrggbb?
@@ -262,6 +264,7 @@ impl Default for Settings {
             rocket_edge: false,
             rocket_tools: None,
             rocket_keys: Default::default(),
+            rocket_keep: vec![],
         }
     }
 }

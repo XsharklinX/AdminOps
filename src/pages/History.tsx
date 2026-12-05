@@ -25,6 +25,7 @@ import { groupByDay, JOURNAL_FILTERS, matchesJournal, type JournalFilter } from 
 import { appApi, officeApi, RP_FAILED, toCsv, tweaksApi, type JournalEntry, type RestorePoint } from "../lib/api";
 import { RestoreStorageCard } from "../components/Maintenance";
 import { Timeline } from "../components/Timeline";
+import { UndoSince } from "../components/UndoSince";
 import type { PageId } from "../components/Sidebar";
 import { useOnJournalChange } from "../lib/journalEvents";
 import { timeOfDay as time } from "../lib/format";
@@ -280,6 +281,7 @@ export function History({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigate?
                 </button>
               ))}
             </div>
+            <UndoSince entries={entries} onChanged={() => void loadJournal()} />
             {shown.length === 0 ? (
               <EmptyLine>Nada en el Historial con ese filtro.</EmptyLine>
             ) : (

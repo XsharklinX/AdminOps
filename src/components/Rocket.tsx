@@ -18,7 +18,7 @@ import {
 } from "../lib/api/rocket";
 import { logQuietly } from "../lib/api/core";
 import { bytes } from "../lib/format";
-import { BUBBLE, memLevel, PANEL_H, PANEL_W, ROCKET_MIN_MS, ROCKET_RESULT_MS, rocketGains, rocketSummary, share, shouldNudge, type PanelKind } from "../lib/rocket";
+import { BUBBLE, memLevel, PANEL_H, PANEL_W, ROCKET_MIN_MS, ROCKET_RESULT_MS, listNames, rocketGains, rocketSummary, share, shouldNudge, type PanelKind } from "../lib/rocket";
 
 /**
  * El cohete de «Optimizar ya» (rocket.rs, rocketplus.rs): una burbuja que se arrastra a cualquier sitio.
@@ -288,6 +288,7 @@ export function SidePanel({ panel, side, inApp, setPanel, act, ops }: { panel: P
               <Bars list={panel.boost.folders} />
             </>
           )}
+          {!!panel.boost.kept?.length && <div className="mt-1 text-[10.5px] text-[#3ecf8e]">Respetados: {listNames(panel.boost.kept)}</div>}
           <div className="mt-1 text-[10.5px] text-[#76869a]">{panel.boost.dns ? "Caché DNS vaciada · " : ""}sin cerrar nada</div>
         </button>
       );

@@ -58,6 +58,7 @@ export const SETTING_ROWS: readonly (readonly [string, string, string, string])[
   ["portals","Red y dominio","Dominio habitual","Se propone al unir equipos a un dominio, para no escribirlo cada vez."],
   ["start","Al abrir AdminOps","Abrir en modo técnico en este equipo","Para tu propio PC: AdminOps pide el administrador nada más abrirse, sin pasar por «Modo usuario». Solo en este equipo (y con esta cuenta): en los PC de los usuarios, también con el portable, sigue abriendo en modo usuario."],
   ["start","Al abrir AdminOps","Abrir AdminOps al iniciar Windows","Minimizada en la barra de tareas, sin pedir permiso de administrador cada vez. En modo portable, si mueves la carpeta, vuelve a activarlo."],
+  ["start","La barra de uso rápido","No tocar nunca","«Optimizar rápido» no les quita memoria a estos programas (el de contabilidad, el de la caja, uno con una sesión abierta que no debe cortarse). El resultado dice cuáles respetó."],
   ["start","La barra de uso rápido","La barra de los usuarios de este equipo","Lo que lleva la barra de quien no es administrador"],
   ["start","La barra de uso rápido","El cohete arranca con Windows","Al iniciar sesión aparece el cohete con su barra, aunque no abras AdminOps. Es de este usuario y no necesita administrador; viene puesto de fábrica. Al cerrar AdminOps, el cohete se queda siempre (también en la versión portable)."],
   ["security","Bloqueo de AdminOps","Bloqueo de AdminOps",""],

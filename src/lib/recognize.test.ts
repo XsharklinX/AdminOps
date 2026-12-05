@@ -2,6 +2,16 @@ import { describe, expect, it } from "vitest";
 import { completePhrase, parseAction, parseSteps, recognize, splitPhrase } from "./recognize";
 
 describe("reconocer lo que se escribe en Ctrl+K", () => {
+  it("rutas de red: con barras de un lado o del otro, y sin la barra del final", () => {
+    expect(recognize("\\\\servidor\\conta")).toEqual({ kind: "share", value: "\\\\servidor\\conta", sure: true });
+    expect(recognize("\\\\192.168.1.10\\escaneos\\")?.value).toBe("\\\\192.168.1.10\\escaneos");
+    expect(recognize("//servidor/conta/2026")?.value).toBe("\\\\servidor\\conta\\2026");
+    expect(recognize("\\\\servidor")?.kind).toBe("share");
+    // Una ruta local no es una ruta de red.
+    expect(recognize("C:\\Users")?.kind).not.toBe("share");
+    expect(recognize("\\\\")).toBeNull();
+  });
+
   it("equipos", () => {
     expect(recognize("PC-CONTA-03")).toEqual({ kind: "computer", value: "PC-CONTA-03", sure: true });
     expect(recognize("pc-conta-03")?.value).toBe("PC-CONTA-03");

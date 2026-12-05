@@ -78,7 +78,7 @@ export const SECTIONS: Partial<Record<PageId, Section[]>> = {
   printers: [
     { id: "printers", label: "Impresoras", keywords: "imprimir no imprime cola atascada toner escaner" },
     { id: "scanners", label: "Escáneres", keywords: "escanear no escanea ricoh epson fi scansnap paperstream epson scan wia twain escanear a carpeta configurar escaner ricoh libreta de direcciones carpeta compartida smb usuario contraseña escaneos" },
-    { id: "drivers", label: "Drivers", keywords: "driver controlador biblioteca ricoh epson actualizar impresora pendrive" },
+    { id: "drivers", label: "Drivers", keywords: "driver controlador biblioteca ricoh epson actualizar impresora pendrive copia guardar los drivers antes de formatear exportar reinstalar windows instalar desde una copia" },
     { id: "shares", label: "Carpetas compartidas", keywords: "compartir permisos unidad de red recurso no puede entrar" },
   ],
   recipes: [

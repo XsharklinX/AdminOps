@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useConfirm, useToast } from "../../components/feedback";
 import { UpdateNotes } from "../../components/UpdateDialog";
 import { Button, Card, Toggle } from "../../components/ui";
-import { api, appcareApi, type AutoReturn, type DataUsage, logQuietly, type PreviousVersion, type UpdateInfo } from "../../lib/api";
+import { api, appcareApi, type AutoReturn, type DataUsage, logQuietly, type PreviousVersion, type UpdateInfo, updateLabel } from "../../lib/api";
 import { bytes } from "../../lib/format";
 import { TaskStatus } from "../../components/TaskStatus";
 import { Row, selectClass, type SettingsProps } from "./shared";
@@ -117,8 +117,8 @@ export function DataCare({ s, set, part }: SettingsProps & { part: "data" | "upd
           : !u.newer
           ? `Tienes la última versión (${u.current}).`
           : u.installable
-            ? `Hay una versión nueva: ${u.latest} (${bytes(u.size)}).`
-            : `Hay una versión nueva: ${u.latest}, pero no trae un instalador que se pueda descargar desde aquí.`,
+            ? `Hay una versión nueva: ${updateLabel(u)} (${bytes(u.size)}).`
+            : `Hay una versión nueva: ${updateLabel(u)}, pero no trae un instalador que se pueda descargar desde aquí.`,
       );
     } catch (e) {
       setReady(null);
@@ -263,7 +263,7 @@ export function DataCare({ s, set, part }: SettingsProps & { part: "data" | "upd
             Buscar ahora
           </Button>
           {ready?.installable && (
-            <Button onClick={() => void install()} disabled={installing} title={`Descargar e instalar la ${ready.latest}`}>
+            <Button onClick={() => void install()} disabled={installing} title={`Descargar e instalar la ${updateLabel(ready)}`}>
               Actualizar ahora
             </Button>
           )}

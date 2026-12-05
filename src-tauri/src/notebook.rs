@@ -28,6 +28,22 @@ pub struct Note {
     pub remind_repeat: Option<String>,
     /// En la serie «monthly», el día del mes elegido (31): así, tras un febrero de 28 días, marzo vuelve al 31.
     pub remind_dom: Option<u32>,
+    /// El texto que el OCR de Windows leyó en cada imagen (sin internet), para que la búsqueda encuentre lo que hay
+    /// dentro de las capturas y marque dónde. Va dentro de la nota: con el cuaderno cifrado, cifrado con ella. Lo
+    /// rellena AdminOps en segundo plano (`ocr_pending`); lo que llega de la interfaz al guardar no cuenta.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub image_text: Vec<ImageText>,
+}
+
+/// Lo leído en una imagen de una nota.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ImageText {
+    /// La referencia `img:…` de la imagen.
+    pub image: String,
+    pub text: String,
+    /// Cada palabra con su zona (fracciones de la imagen). Vacío si no se pudo leer (no se vuelve a intentar).
+    pub words: Vec<crate::ocr::OcrWord>,
 }
 
 /// Lo mínimo para avisar con el cuaderno bloqueado (`avisos.json`, sin cifrar). Sin título ni texto.
@@ -276,6 +292,8 @@ fn tick(app: &tauri::AppHandle) {
 pub fn start(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(15));
+        // Las capturas de antes (o las que quedaron a medias) se leen una vez, sin prisa.
+        spawn_ocr(app.clone());
         loop {
             // En «solo el cohete» avisa únicamente si la app completa no está abierta (si lo está, avisa ella).
             if !crate::rocketplus::rocket_only() || !crate::rocketplus::full_running() {
@@ -504,7 +522,7 @@ fn rename_images(notes_file: &std::path::Path, open: Opener, seal: Sealer, namer
         return Ok(0);
     }
     // 2. Las notas, apuntando a los nombres nuevos (de una vez: temporal y renombrado).
-    for img in all.iter_mut().flat_map(|n| n.images.iter_mut()) {
+    for img in all.iter_mut().flat_map(|n| n.images.iter_mut().chain(n.image_text.iter_mut().map(|it| &mut it.image))) {
         let Some(name) = ref_name(img) else { continue };
         if let Some((_, new)) = renames.iter().find(|(old, _)| old == name) {
             *img = format!("img:{new}");
@@ -578,10 +596,17 @@ pub fn sorted(mut v: Vec<Note>) -> Vec<Note> {
     v
 }
 
-/// Para buscar (Ctrl+K): las notas sin sus imágenes, que pueden pesar mucho.
+/// Para buscar (Ctrl+K): las notas sin sus imágenes, que pueden pesar mucho. De lo leído en las capturas queda el
+/// texto, sin las zonas de cada palabra.
 #[tauri::command]
 pub fn notes_index(app: tauri::AppHandle) -> Vec<Note> {
-    notes_list(app).into_iter().map(|n| Note { images: Vec::new(), ..n }).collect()
+    notes_list(app)
+        .into_iter()
+        .map(|n| {
+            let image_text = n.image_text.into_iter().map(|it| ImageText { words: Vec::new(), ..it }).collect();
+            Note { images: Vec::new(), image_text, ..n }
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -618,6 +643,9 @@ pub fn notes_save(app: tauri::AppHandle, note: Note) -> Result<Note, String> {
             n.title = note.title.trim().to_string();
             n.text = note.text;
             n.images = images;
+            // Lo leído de las imágenes que ya no están en la nota se va con ellas.
+            let kept = n.images.clone();
+            n.image_text.retain(|it| kept.contains(&it.image));
             n.pinned = note.pinned;
             // Un aviso ya pasado que llega desde la interfaz es una copia vieja (el hilo ya avisó): no vuelve a sonar.
             // Si la nota se repite, el hilo ya la dejó en el siguiente aviso: se conserva ese.
@@ -639,7 +667,7 @@ pub fn notes_save(app: tauri::AppHandle, note: Note) -> Result<Note, String> {
         }
         None => {
             let remind_at = note.remind_at.filter(|r| *r > t);
-            let n = Note { id: format!("n{t}"), title: note.title.trim().to_string(), text: note.text, created: t, updated: t, pinned: note.pinned, images, remind_at, remind_repeat: clean_repeat(note.remind_repeat, remind_at), remind_dom: None };
+            let n = Note { id: format!("n{t}"), title: note.title.trim().to_string(), text: note.text, created: t, updated: t, pinned: note.pinned, images, remind_at, remind_repeat: clean_repeat(note.remind_repeat, remind_at), remind_dom: None, image_text: Vec::new() };
             let mut n = n;
             if n.remind_repeat.as_deref() == Some("monthly") {
                 n.remind_dom = n.remind_at.and_then(local_dom);
@@ -651,7 +679,118 @@ pub fn notes_save(app: tauri::AppHandle, note: Note) -> Result<Note, String> {
     crate::paths::write_json(&p, &all)?;
     sync_index(&index_path(&app), &all);
     purge_orphans(&p, &all);
+    // Las capturas nuevas se leen después, sin hacer esperar al guardado.
+    if saved.images.iter().any(|i| is_ref(i) && !saved.image_text.iter().any(|it| &it.image == i)) {
+        spawn_ocr(app.clone());
+    }
     Ok(saved)
+}
+
+// ---------- Texto de las capturas (OCR) ----------
+
+/// Hay un hilo leyendo capturas: no se lanza otro.
+static OCR_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// La primera imagen (nota, referencia) que aún no se ha leído.
+fn next_unread(all: &[Note]) -> Option<(String, String)> {
+    all.iter().find_map(|n| n.images.iter().find(|i| is_ref(i) && !n.image_text.iter().any(|it| &it.image == *i)).map(|i| (n.id.clone(), i.clone())))
+}
+
+/// Guarda lo leído en su nota, si la nota sigue teniendo esa imagen. `true` si se guardó algo.
+fn put_image_text(all: &mut [Note], note_id: &str, it: ImageText) -> bool {
+    let Some(n) = all.iter_mut().find(|n| n.id == note_id) else { return false };
+    if !n.images.contains(&it.image) || n.image_text.iter().any(|x| x.image == it.image) {
+        return false;
+    }
+    n.image_text.push(it);
+    true
+}
+
+/// Lo leído en una imagen. Si esa imagen no se puede leer (dañada, ilegible), queda vacía y no se reintenta cada vez.
+/// `None` si no hay con qué leer (`ocr::NO_ENGINE`: ningún idioma con reconocimiento de texto): no se da por leída,
+/// y se vuelve a intentar más adelante (al abrir AdminOps, al guardar una nota, al desbloquear el cuaderno).
+fn read_image_text(imgs: &std::path::Path, image: &str, ocr: &dyn Fn(Vec<u8>) -> Result<Vec<crate::ocr::OcrWord>, String>) -> Option<ImageText> {
+    let words = match ref_name(image).and_then(|name| std::fs::read(imgs.join(name)).ok()).and_then(crate::datacrypt::read) {
+        Some(bytes) => match ocr(bytes) {
+            Ok(w) => w,
+            Err(e) if e == crate::ocr::NO_ENGINE => return None,
+            Err(e) => {
+                log::info!("Notas: una captura no se pudo leer con el OCR: {e}");
+                Vec::new()
+            }
+        },
+        None => Vec::new(),
+    };
+    Some(ImageText { image: image.to_string(), text: crate::ocr::words_text(&words), words })
+}
+
+/// Lee, una a una, las imágenes de las notas que aún no tienen su texto, y lo guarda en la nota (sin cambiar su
+/// fecha). El OCR va fuera del candado: guardar otra nota mientras tanto no espera. Con el cuaderno cifrado y
+/// bloqueado no hace nada (se hará la próxima vez).
+fn ocr_pending(app: &tauri::AppHandle) {
+    use tauri::Emitter;
+    let p = path(app);
+    let imgs = images_dir(&p);
+    // Como mucho 200 por pasada (un cuaderno enorme de antes se termina en las siguientes).
+    for _ in 0..200 {
+        if crate::datacrypt::enabled() && !crate::datacrypt::unlocked() {
+            return;
+        }
+        let all: Vec<Note> = crate::paths::read_json(&p);
+        let Some((note_id, image)) = next_unread(&all) else { return };
+        // Sin motor de OCR no se lee ninguna: se para sin marcarlas (se reintentará).
+        let Some(it) = read_image_text(&imgs, &image, &crate::ocr::words_from_bytes) else {
+            log::info!("Notas: {}", crate::ocr::NO_ENGINE);
+            return;
+        };
+        // Sin acaparar el procesador: un cuaderno lleno de capturas de antes se lee poco a poco.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let _g = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _x = crate::paths::CrossProcessLock::acquire("AdminOpsNotas");
+        let Ok(mut all) = load_for_write(app, &p) else { return };
+        if put_image_text(&mut all, &note_id, it) {
+            if crate::paths::write_json(&p, &all).is_err() {
+                return;
+            }
+            let _ = app.emit("notes-changed", ());
+        } else if next_unread(&all).as_ref() == Some(&(note_id, image)) {
+            // No se pudo guardar y seguiría siendo la siguiente: se para para no dar vueltas.
+            return;
+        }
+    }
+}
+
+/// La app, para leer las capturas pendientes al desbloquear (`after_unlock`), que no la tiene a mano.
+static OCR_APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+/// Al desbloquear los datos cifrados (PIN, contraseña o clave de rescate): las capturas que quedaron sin leer mientras
+/// el cuaderno estaba bloqueado se leen ahora. Antes de abrir AdminOps del todo no hace nada (lo hará `start`).
+pub fn after_unlock() {
+    if let Some(app) = OCR_APP.get() {
+        spawn_ocr(app.clone());
+    }
+}
+
+fn spawn_ocr(app: tauri::AppHandle) {
+    use std::sync::atomic::Ordering;
+    let _ = OCR_APP.set(app.clone());
+    if OCR_RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        // Una nota guardada justo cuando una pasada terminaba no lanzó otra: se mira otra vez (dos como mucho, por si
+        // algo impide guardar y la misma imagen seguiría pendiente para siempre).
+        for _ in 0..3 {
+            ocr_pending(&app);
+            OCR_RUNNING.store(false, Ordering::SeqCst);
+            let pending = next_unread(&crate::paths::read_json::<Vec<Note>>(&path(&app))).is_some();
+            let locked = crate::datacrypt::enabled() && !crate::datacrypt::unlocked();
+            if !pending || locked || OCR_RUNNING.swap(true, Ordering::SeqCst) {
+                return;
+            }
+        }
+        OCR_RUNNING.store(false, Ordering::SeqCst);
+    });
 }
 
 #[tauri::command]
@@ -1030,5 +1169,62 @@ mod tests {
         assert_eq!(notes[3].remind_at, Some(from + 5), "una nota con otra hora no se pisa");
         // Repetir la puesta al día no cambia nada más.
         assert!(!reconcile(&mut notes, &idx));
+    }
+
+    // ---------- Texto de las capturas ----------
+
+    /// Sin motor de OCR la captura no se da por leída (se reintentará); una captura ilegible, sí (vacía).
+    #[test]
+    fn sin_ocr_no_se_marca_como_leida() {
+        let dir = std::env::temp_dir().join(format!("adminops-ocr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let image = format!("img:{}.png", "c".repeat(64));
+        std::fs::write(dir.join(ref_name(&image).unwrap()), b"png").unwrap();
+        assert!(read_image_text(&dir, &image, &|_| Err(crate::ocr::NO_ENGINE.into())).is_none());
+        let bad = read_image_text(&dir, &image, &|_| Err("imagen dañada".into())).unwrap();
+        assert!(bad.text.is_empty() && bad.words.is_empty());
+        let w = crate::ocr::OcrWord { t: "hola".into(), ..Default::default() };
+        assert_eq!(read_image_text(&dir, &image, &|_| Ok(vec![w.clone()])).unwrap().text, "hola");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn la_siguiente_captura_por_leer_y_guardar_lo_leido() {
+        let img = |c: char| format!("img:{}.png", c.to_string().repeat(64));
+        let (a, b) = (img('a'), img('b'));
+        let leida = ImageText { image: a.clone(), text: "0x80070643".into(), words: Vec::new() };
+        let mut all = vec![
+            Note { id: "1".into(), images: vec![a.clone()], image_text: vec![leida.clone()], ..Default::default() },
+            Note { id: "2".into(), images: vec!["data:image/png;base64,AA".into(), b.clone()], ..Default::default() },
+        ];
+        // La ya leída y las que aún no son archivo no cuentan.
+        assert_eq!(next_unread(&all), Some(("2".into(), b.clone())));
+        let it = ImageText { image: b.clone(), text: "puerto 9100".into(), words: Vec::new() };
+        assert!(put_image_text(&mut all, "2", it.clone()));
+        assert!(!put_image_text(&mut all, "2", it.clone()), "no se repite");
+        assert_eq!(next_unread(&all), None);
+        // Si la imagen se quitó de la nota (o la nota se borró) mientras se leía, no se guarda.
+        assert!(!put_image_text(&mut all, "1", ImageText { image: b.clone(), ..Default::default() }));
+        assert!(!put_image_text(&mut all, "3", it));
+        // Lo leído viaja en el JSON como «imageText», y una nota sin capturas no lo escribe.
+        let json = serde_json::to_string(&all[0]).unwrap();
+        assert!(json.contains("\"imageText\""));
+        assert!(!serde_json::to_string(&Note::default()).unwrap().contains("imageText"));
+    }
+
+    #[test]
+    fn cambiar_el_nombre_de_las_imagenes_tambien_cambia_lo_leido() {
+        let d = tmp_dir("ocr-rename");
+        let notes = d.join("notas.json");
+        let imgs = d.join(IMAGES_DIR);
+        let a = store_image(&imgs, b"captura", "png", &plain, &hash_hex).unwrap();
+        write_notes(&notes, &[Note { id: "1".into(), images: vec![a.clone()], image_text: vec![ImageText { image: a.clone(), text: "hola".into(), words: Vec::new() }], ..Default::default() }]);
+        assert_eq!(rename_images(&notes, &opened, &marked, &keyed).unwrap(), 1);
+        let v = read_notes(&notes);
+        assert_ne!(v[0].images[0], a);
+        assert_eq!(v[0].image_text[0].image, v[0].images[0]);
+        assert_eq!(next_unread(&v), None, "no se vuelve a leer tras cifrar");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -31,8 +31,13 @@ try {
   gh release view $tag *> $null
   if ($LASTEXITCODE -eq 0) { throw "La versión $tag ya está publicada en GitHub. Sube la versión con npm run setversion." }
 
+  # Lo de git y lo nuevo sin añadir: claves y datos de la institución (la lista de palabras prohibidas
+  # está fuera del repositorio, en %USERPROFILE%\.adminops\palabras-prohibidas.txt).
   node scripts/scan-secrets.mjs
-  if ($LASTEXITCODE) { throw 'La búsqueda de secretos encontró algo: revisa antes de publicar.' }
+  if ($LASTEXITCODE) { throw 'La búsqueda de secretos o de datos de la institución encontró algo: revisa antes de publicar.' }
+  # Y el historial entero de esta rama, que es lo que se sube con ella.
+  node scripts/scan-secrets.mjs --history --ref HEAD
+  if ($LASTEXITCODE) { throw 'El historial tiene secretos o datos de la institución: revisa antes de publicar.' }
 
   git add -A
   git diff --cached --quiet

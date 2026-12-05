@@ -237,6 +237,8 @@ export const faultRecApi = {
   /** La capa de la zona: terminado (o cancelado con null). */
   regionDone: (region: FaultRegion | null) => invoke<void>("faultrec_region_done", { region }),
   status: () => invoke<FaultRecStatus>("faultrec_status"),
+  /** Grabando a mano o vigilando; solo mira (no se lleva el fallo de la última grabación). */
+  capturing: () => invoke<boolean>("faultrec_capturing"),
   /** Para, guarda y trae AdminOps al frente. */
   stop: () => invoke<FaultRecording>("faultrec_stop"),
   /** Pausa: no se escribe nada y el tiempo del vídeo no avanza. */

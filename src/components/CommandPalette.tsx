@@ -9,7 +9,7 @@ import { usePrefs } from "../lib/prefs";
 import { navKey, PAGE_KEYWORDS, parseNavKey, sectionsOf } from "../lib/sections";
 import { useToast } from "./feedback";
 import { OutlookIcon, TeamsIcon } from "./BrandIcons";
-import { logQuietly, contactsApi, errorsApi, lanApi, libraryApi, officeApi, toolboxApi, tweaksApi, type Contact, type ErrorInfo, type Solution, type TextTemplate, type ToolboxView } from "../lib/api";
+import { logQuietly, contactsApi, errorsApi, lanApi, libraryApi, officeApi, pingText, quickProbeApi, shareCheckApi, shareHost, toolboxApi, tweaksApi, type Contact, type ErrorInfo, type Solution, type TextTemplate, type ToolboxView } from "../lib/api";
 import { openCase } from "../lib/currentCase";
 import { completePhrase, recognize, type Recognized } from "../lib/recognize";
 import { BUILTIN_SOLUTIONS, SOLUTION_SAY } from "../lib/solutionsCatalog";
@@ -121,9 +121,10 @@ export function searchEntries(entries: Entry[], q: string, boost?: (key: string)
  * Qué se puede hacer con lo que se ha escrito. Solo acciones que funcionan de
  * verdad desde aquí: si una página no sabe recibir un equipo, no se promete.
  */
-function smartEntries(r: Recognized, go: (page: PageId, focus?: string | null) => void): Entry[] {
+function smartEntries(r: Recognized, go: (page: PageId, focus?: string | null) => void, ping: string | null): Entry[] {
   const e = (key: string, title: string, subtitle: string, run: () => void | Promise<unknown>): Entry => ({ key: `smart:${key}`, kind: "smart", title, subtitle, search: "", run });
   const v = r.value;
+  const doPing = async (target: string) => pingText(await quickProbeApi.ping(target));
   switch (r.kind) {
     case "computer":
       return [
@@ -140,9 +141,31 @@ function smartEntries(r: Recognized, go: (page: PageId, focus?: string | null) =
       return [e("ext", `Buscar la extensión ${v} en el dominio`, "De quién es y su ficha", () => go("people", v))];
     case "ip":
       return [
-        e("ip-web", `Abrir la página de ${v}`, "Router, impresora o lo que sea que responda ahí", () => lanApi.openDevice(v)),
+        e("ip-ping", `Hacer ping a ${v}`, ping ?? "Probando…", () => doPing(v)),
+        e("ip-web", `Abrir la web de ${v}`, "La de la impresora, el router o lo que responda ahí", () => lanApi.openDevice(v)),
+        e("ip-rdp", "Escritorio remoto", `Conectar a ${v}`, () => officeApi.rdp(v)),
+        e("ip-9100", "Comprobar el puerto 9100", "Impresión directa de una impresora", async () =>
+          (await quickProbeApi.port(v, 9100))
+            ? `El puerto 9100 de ${v} responde: se le puede imprimir directo.`
+            : `El puerto 9100 de ${v} no responde: no es una impresora, está apagada o lo tiene cerrado.`,
+        ),
+        e("ip-share", `Abrir lo que comparte ${v}`, `\\\\${v} en el Explorador`, () => quickProbeApi.openShare(v)),
         e("ip-tools", "Herramientas de red", "Red → Herramientas: ping, traceroute y puertos", () => go("nettools")),
       ];
+    case "share": {
+      const host = shareHost(v);
+      return [
+        e("share-check", "Comprobar la carpeta compartida", v, async () => {
+          const c = await shareCheckApi.check(v);
+          const bad = c.steps.find((st) => st.level === "bad") ?? c.steps.find((st) => st.level === "warn");
+          if (c.opened) return bad?.level === "warn" ? `Se abre. Ojo: ${bad.title.toLowerCase()} · ${bad.text}` : `${v} se abre bien desde este equipo.`;
+          return bad ? `${bad.title}: ${bad.text} (el detalle, en Red → Velocidad → Carpeta compartida)` : `No se pudo abrir ${v}.`;
+        }),
+        e("share-open", "Abrir la carpeta", "En el Explorador", () => quickProbeApi.openShare(v)),
+        e("share-ping", `Hacer ping a ${host}`, ping ?? "Probando…", () => doPing(host)),
+        e("share-rdp", "Escritorio remoto", `Conectar a ${host}`, () => officeApi.rdp(host)),
+      ];
+    }
     case "printer":
       return [e("printer", "Revisar las impresoras", "Por qué no imprime y qué hacer", () => go("printers"))];
     case "ticket":
@@ -324,7 +347,7 @@ export function CommandPalette({
       });
     for (const n of notes) {
       const first = n.text.split("\n").find((l) => l.trim()) ?? "";
-      out.push({ key: `note:${n.id}`, kind: "note", title: n.title || first || "Nota", subtitle: (n.title ? first : "").slice(0, 90) || "Conocimiento › Notas", search: norm(`${n.title} ${n.text}`), run: () => onNavigate("knowledge", `notebook:${n.id}:${Date.now()}`) });
+      out.push({ key: `note:${n.id}`, kind: "note", title: n.title || first || "Nota", subtitle: (n.title ? first : "").slice(0, 90) || "Conocimiento › Notas", search: norm(`${n.title} ${n.text} ${(n.imageText ?? []).map((t) => t.text).join(" ")}`), run: () => onNavigate("knowledge", `notebook:${n.id}:${Date.now()}`) });
     }
     // La guía: «cómo se hace…» lleva al apartado que lo explica.
     for (const ch of GUIDE)
@@ -369,11 +392,33 @@ export function CommandPalette({
     };
   }, [query]);
 
+  // Una IP o una ruta de red: el ping sale solo, en la propia fila, sin tener que elegirlo.
+  const [ping, setPing] = useState<{ target: string; text: string } | null>(null);
+  const pingTarget = useMemo(() => {
+    const r = recognize(query);
+    return r?.kind === "ip" ? r.value : r?.kind === "share" ? shareHost(r.value) : null;
+  }, [query]);
+  useEffect(() => {
+    if (!pingTarget) return;
+    let alive = true;
+    const t = window.setTimeout(() => {
+      quickProbeApi.ping(pingTarget).then(
+        (p) => alive && setPing({ target: pingTarget, text: p.ms === null ? "no responde" : `responde en ${p.ms} ms` }),
+        (e) => alive && setPing({ target: pingTarget, text: String(e) }),
+      );
+    }, 400);
+    return () => {
+      alive = false;
+      window.clearTimeout(t);
+    };
+  }, [pingTarget]);
+  const pingNow = ping && ping.target === pingTarget ? ping.text : null;
+
   // Lo que se ha escrito es un equipo, una persona, una IP…: sus acciones.
   const smart = useMemo(() => {
     const r = recognize(query);
-    return r ? { sure: r.sure, entries: smartEntries(r, onNavigate) } : null;
-  }, [query, onNavigate]);
+    return r ? { sure: r.sure, entries: smartEntries(r, onNavigate, pingNow) } : null;
+  }, [query, onNavigate, pingNow]);
 
   const results = useMemo(() => {
     const q = norm(query.trim());

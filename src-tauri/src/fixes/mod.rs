@@ -4,15 +4,20 @@
 //! explica lo que encuentra y ofrece el arreglo que toca, con el mismo formato
 //! de «Solucionar problemas» (`troubleshoot.rs`).
 
+pub mod accesskeys;
+pub mod alerts;
 pub mod browsers;
+pub mod explorerhang;
 pub mod licenses;
 pub mod maildns;
 pub mod onedrive;
 pub mod outlook;
 pub mod printdeep;
+pub mod searchindex;
 pub mod secdeep;
 pub mod tempprofile;
 pub mod usbdrop;
+pub mod winapps;
 pub mod wudeep;
 
 use crate::troubleshoot::Finding;
@@ -28,6 +33,12 @@ pub fn check(symptom: &str) -> Option<Result<Vec<Finding>, String>> {
         "license" => licenses::check(),
         "usb" => usbdrop::check(),
         "security" => secdeep::check(),
+        "keyboard" => accesskeys::check(),
+        "explorer" => explorerhang::check(),
+        "alerts" => alerts::check(),
+        "search" => searchindex::check(),
+        "winapps" => winapps::check(),
+        "shortcuts" => crate::shortcutfix::check(),
         _ => return None,
     })
 }
@@ -44,6 +55,11 @@ pub fn run(tweaks: &TweakState, kind: &str, arg: &str) -> Option<Result<String, 
         "wu" => wudeep::run(tweaks, kind, arg),
         "pr" => printdeep::run(kind, arg),
         "sec" => secdeep::run(tweaks, kind, arg),
+        "acc" => accesskeys::run(kind, arg),
+        "exp" => explorerhang::run(kind, arg),
+        "ntf" => alerts::run(kind, arg),
+        "idx" => searchindex::run(kind, arg),
+        "apx" => winapps::run(kind, arg),
         "reveal" => Some(crate::uxio::reveal_path(arg.to_string()).map(|()| String::new())),
         _ => None,
     }
@@ -59,6 +75,11 @@ pub fn title(kind: &str) -> &'static str {
         .or_else(|| wudeep::title(kind))
         .or_else(|| printdeep::title(kind))
         .or_else(|| secdeep::title(kind))
+        .or_else(|| accesskeys::title(kind))
+        .or_else(|| explorerhang::title(kind))
+        .or_else(|| alerts::title(kind))
+        .or_else(|| searchindex::title(kind))
+        .or_else(|| winapps::title(kind))
         .unwrap_or("")
 }
 
@@ -121,6 +142,23 @@ pub(crate) fn undo_rename(from: &str, to: &str) -> Result<(), String> {
     std::fs::rename(to, from).map_err(|e| format!("No se pudo devolver el nombre: {e}"))
 }
 
+/// La clave de una ruta para el id de un arreglo (`exp.repin:<clave>`, `idx.add:<clave>`): la interfaz no recibe
+/// rutas que pueden llevar el nombre del usuario; el arreglo busca la ruta que tiene esa clave. FNV-1a de 64 bits de
+/// la ruta en minúsculas, en hexadecimal (16 cifras).
+pub(crate) fn path_key(path: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in path.to_lowercase().bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+/// ¿Es una clave de `path_key`?
+pub(crate) fn is_path_key(arg: &str) -> bool {
+    arg.len() == 16 && arg.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// Lee un JSON de un script de PowerShell, con un error comprensible.
 pub(crate) fn parse<T: serde::de::DeserializeOwned>(out: &str) -> Result<T, String> {
     serde_json::from_str(out.trim()).map_err(|e| format!("Respuesta inesperada: {e}"))
@@ -167,6 +205,32 @@ mod tests {
         }
         assert!(n >= 10, "solo {n} botones de este tipo");
         assert!(bad.is_empty(), "arreglos sin título en el Historial: {bad:?}");
+    }
+
+    /// Las comprobaciones de los arreglos de oficina, de verdad y solo leyendo, en este equipo:
+    /// `cargo test --lib en_vivo_oficina -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn en_vivo_oficina() {
+        for s in ["keyboard", "explorer", "alerts", "search", "winapps"] {
+            let t = std::time::Instant::now();
+            match check(s).unwrap() {
+                Ok(f) => {
+                    for x in f {
+                        println!("{s} [{}] {} — {} {:?}", x.level, x.title, x.detail, x.fixes.iter().map(|f| &f.id).collect::<Vec<_>>());
+                    }
+                }
+                Err(e) => println!("{s} ERROR {e}"),
+            }
+            println!("{s}: {:?}", t.elapsed());
+        }
+        let r = crate::shortcutfix::shortcuts_broken().unwrap();
+        println!("{} revisados, {:?}", r.scanned, r.groups);
+        if let Some(g) = r.groups.iter().find(|g| !g.root.is_empty()) {
+            let idx: Vec<usize> = g.items.iter().map(|i| i.idx).collect();
+            println!("vista previa {} → C: {:?}", g.root, crate::shortcutfix::shortcuts_preview(idx, "C:".into()));
+        }
+        println!("{:?}", crate::printprefs::print_prefs().map(|v| v.into_iter().map(|p| (p.name, p.paper, p.duplex, p.color)).collect::<Vec<_>>()));
     }
 
     #[test]

@@ -18,6 +18,7 @@ import { rememberSymptom } from "../lib/lastSymptom";
 import { knowledgeApi } from "../lib/api";
 import { ErrorLens } from "../components/expert/ErrorLens";
 import { TestUserCard } from "../components/expert/TestUserCard";
+import { BrokenShortcutsCard } from "../components/BrokenShortcutsCard";
 
 
 
@@ -36,8 +37,8 @@ export function Troubleshoot({ isAdmin, focus, onNavigate }: { isAdmin: boolean;
     const n = ++seq.current;
     setSymptom(s);
     rememberSymptom(s);
-    // El correo del dominio y la cámara se revisan con su propia tarjeta.
-    if (s === "mail" || s === "camera") {
+    // El correo del dominio, la cámara y los accesos directos se revisan con su propia tarjeta.
+    if (s === "mail" || s === "camera" || s === "shortcuts") {
       setFindings(null);
       setChecking(false);
       setError(null);
@@ -117,12 +118,13 @@ export function Troubleshoot({ isAdmin, focus, onNavigate }: { isAdmin: boolean;
       {current?.id === "audio" && <AudioCard />}
       {current?.id === "camera" && <CameraCard isAdmin={isAdmin} />}
       {current?.id === "display" && <LostWindows />}
+      {current?.id === "shortcuts" && <BrokenShortcutsCard isAdmin={isAdmin} />}
       {current?.id === "mail" && (
         <div className="col-span-12">
           <MailDomainCard />
         </div>
       )}
-      {current && current.id !== "mail" && current.id !== "camera" && (
+      {current && current.id !== "mail" && current.id !== "camera" && current.id !== "shortcuts" && (
         <Card
           title={current.title}
           icon={<current.icon size={14} />}

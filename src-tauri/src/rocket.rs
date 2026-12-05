@@ -74,6 +74,8 @@ pub struct Boost {
     /// Qué se llevó: la memoria que soltó cada programa (los que más) y lo borrado por carpeta.
     pub apps: Vec<Freed>,
     pub folders: Vec<Freed>,
+    /// Los de «No tocar nunca» que estaban abiertos y se respetaron (su nombre para mostrar).
+    pub kept: Vec<String>,
 }
 
 #[derive(Serialize, Debug, Default, Clone, PartialEq)]
@@ -127,8 +129,9 @@ pub async fn boost(app: &tauri::AppHandle, title: &str) -> Result<Boost, String>
     }
     // Cada paso se avisa a la interfaz (la memoria bajando en vivo y la lista con su ✓).
     let em = app.clone();
+    let keep = crate::workflow::settings(app).rocket_keep;
     let r = tauri::async_runtime::spawn_blocking(move || {
-        run(&move |step: &str, text: String| {
+        run(&keep, &move |step: &str, text: String| {
             let _ = em.emit(PROGRESS_EVENT, Progress { step: step.to_string(), mem_pct: rocket_memory(), text });
         })
     })
@@ -203,7 +206,7 @@ fn browser_caches() -> Vec<PathBuf> {
     out
 }
 
-fn run(on: &dyn Fn(&str, String)) -> Boost {
+fn run(keep: &[String], on: &dyn Fn(&str, String)) -> Boost {
     let t0 = Instant::now();
     let mut b = Boost::default();
     let (total, before) = memory();
@@ -211,7 +214,8 @@ fn run(on: &dyn Fn(&str, String)) -> Boost {
     b.ram_used_before = before;
 
     on("memory", "Liberando memoria".into());
-    let per_proc = trim_working_sets();
+    let (per_proc, kept) = trim_working_sets(keep);
+    b.kept = kept;
     b.trimmed = per_proc.len() as u32;
     b.apps = top_apps(&per_proc, 5);
     b.standby = purge_low_priority_standby();
@@ -324,9 +328,20 @@ pub fn protected(name: &str) -> bool {
     KEEP.contains(&n.as_str())
 }
 
-/// Vacía el conjunto de trabajo de cada proceso que se puede y devuelve (ejecutable, bytes que soltó).
+/// ¿Está `exe` en la lista «No tocar nunca»? Sin distinguir mayúsculas y con o sin «.exe».
+pub fn kept_by_user(exe: &str, keep: &[String]) -> bool {
+    let base = |s: &str| {
+        let s = s.trim().to_ascii_lowercase();
+        s.strip_suffix(".exe").map(str::to_string).unwrap_or(s)
+    };
+    let e = base(exe);
+    !e.is_empty() && keep.iter().any(|k| base(k) == e)
+}
+
+/// Vacía el conjunto de trabajo de cada proceso que se puede y devuelve (ejecutable, bytes que soltó) y los de
+/// «No tocar nunca» que estaban abiertos (se saltan).
 #[cfg(windows)]
-fn trim_working_sets() -> Vec<(String, u64)> {
+fn trim_working_sets(keep: &[String]) -> (Vec<(String, u64)>, Vec<String>) {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
@@ -343,6 +358,7 @@ fn trim_working_sets() -> Vec<(String, u64)> {
         }
     }
     let mut out = Vec::new();
+    let mut kept: Vec<String> = Vec::new();
     /// Memoria en uso (conjunto de trabajo) de un proceso abierto.
     unsafe fn ws(h: windows_sys::Win32::Foundation::HANDLE) -> u64 {
         // SAFETY: estructura propia con su tamaño; `h` es un proceso abierto por quien llama.
@@ -360,7 +376,7 @@ fn trim_working_sets() -> Vec<(String, u64)> {
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap == INVALID_HANDLE_VALUE {
-            return out;
+            return (out, kept);
         }
         let mut e: PROCESSENTRY32W = std::mem::zeroed();
         e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
@@ -369,7 +385,12 @@ fn trim_working_sets() -> Vec<(String, u64)> {
             let pid = e.th32ProcessID;
             let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
             let name = String::from_utf16_lossy(&e.szExeFile[..len]);
-            if pid > 4 && pid != front && !protected(&name) {
+            if pid > 4 && kept_by_user(&name, keep) {
+                let label = app_label(&name);
+                if !kept.contains(&label) {
+                    kept.push(label);
+                }
+            } else if pid > 4 && pid != front && !protected(&name) {
                 let h = OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
                 if !h.is_null() {
                     // (-1, -1): «vacía lo que no esté usando», lo mismo que EmptyWorkingSet.
@@ -384,12 +405,12 @@ fn trim_working_sets() -> Vec<(String, u64)> {
         }
         CloseHandle(snap);
     }
-    out
+    (out, kept)
 }
 
 #[cfg(not(windows))]
-fn trim_working_sets() -> Vec<(String, u64)> {
-    Vec::new()
+fn trim_working_sets(_keep: &[String]) -> (Vec<(String, u64)>, Vec<String>) {
+    (Vec::new(), Vec::new())
 }
 
 /// Vacía solo la parte de baja prioridad de la caché en espera (lo que Windows precargó «por si
@@ -674,7 +695,8 @@ pub fn open(app: &tauri::AppHandle) -> Result<(), String> {
         .skip_taskbar(true)
         .focused(false)
         .visible(false)
-        .disable_drag_drop_handler()
+        // Sin `disable_drag_drop_handler`: un archivo soltado en el cohete llega con su ruta (dice qué le pasa).
+        // Por eso «Personalizar la barra» ordena con el puntero y no con el arrastrar de HTML, que así no funciona.
         .initialization_script(format!("window.__ADMINOPS_ROCKET__ = true; window.__ADMINOPS_ROCKET_ZOOM__ = {zoom};"));
     if let Some(args) = app.config().app.windows.first().and_then(|w| w.additional_browser_args.clone()) {
         b = b.additional_browser_args(&args);
@@ -1129,6 +1151,16 @@ pub(crate) fn fullscreen_now() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_tocar_nunca_sin_mayusculas_y_con_o_sin_exe() {
+        let keep = vec!["Contabilidad.exe".to_string(), "caja".to_string()];
+        assert!(kept_by_user("CONTABILIDAD.EXE", &keep));
+        assert!(kept_by_user("Caja.exe", &keep));
+        assert!(!kept_by_user("chrome.exe", &keep));
+        assert!(!kept_by_user("Contabilidad2.exe", &keep));
+        assert!(!kept_by_user("", &[String::new()]));
+    }
 
     #[test]
     fn modos() {

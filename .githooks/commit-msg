@@ -1,0 +1,4 @@
+#!/bin/sh
+# El mensaje del commit: ni claves ni datos de la institución (scripts/scan-secrets.mjs --message).
+# Se activa solo con «npm install» (scripts/install-hooks.mjs).
+exec node scripts/scan-secrets.mjs --message "$1"

@@ -1,9 +1,10 @@
-// La biblioteca de drivers de impresoras y escáneres RICOH y EPSON: los paquetes
+// Arriba, la copia de los drivers del equipo (DriverCopyCard). Debajo, la biblioteca de drivers de impresoras y escáneres RICOH y EPSON: los paquetes
 // que ya tienes (en una carpeta o un pendrive), añadir más y bajarlos de la
 // página oficial de la marca, recogiendo el archivo cuando llega a Descargas.
 import { Download, FilePlus2, FolderOpen, FolderPlus, Loader2, Package, RefreshCw, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useToast } from "../components/feedback";
+import { DriverCopyCard } from "../components/DriverCopyCard";
 import { Button, EmptyLine, ErrorState, Loading, smallBtn, Notice } from "../components/ui";
 import { ActionError, BrandBadge } from "../components/printers/Parts";
 import { bestCandidate, bytesText, coveredBy, dayText, describeDriver, downloadTitle, VENDOR_NAME } from "../components/printers/logic";
@@ -146,6 +147,9 @@ export function Drivers({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <div className="mx-auto max-w-(--page-max) space-y-4 p-6">
+      {/* Los drivers del equipo: copiarlos antes de formatear e instalarlos después */}
+      <DriverCopyCard isAdmin={isAdmin} />
+
       {/* La carpeta */}
       <section className="rounded-2xl border border-line/70 bg-panel p-4 shadow-elev-1">
         <div className="flex flex-wrap items-center gap-3">

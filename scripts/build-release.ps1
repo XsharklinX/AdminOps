@@ -62,6 +62,14 @@ Push-Location $root
 try {
   node tests/exe/exe.mjs
   $exeOk = -not $LASTEXITCODE
+  # Q1: segunda pasada en modo tecnico (elevada por su tarea programada, sin UAC). Codigo 3: la tarea no esta
+  # instalada (node tests/exe/exe.mjs --preparar-tecnico, una vez): se avisa y no para la build.
+  node tests/exe/exe.mjs --tecnico
+  if ($LASTEXITCODE -eq 3) {
+    Write-Warning "Modo tecnico SIN PROBAR: falta la tarea (node tests/exe/exe.mjs --preparar-tecnico, un UAC una vez)."
+  } elseif ($LASTEXITCODE) {
+    $exeOk = $false
+  }
   node tests/perf/budget.mjs
   $perfOk = -not $LASTEXITCODE
 } finally {

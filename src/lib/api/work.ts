@@ -58,6 +58,8 @@ export interface Settings {
   rocketTools?: string[] | null;
   /** Atajos propios de la barra: «bar» (sacarla) y «1»…«9» (la herramienta de ese puesto). Lo que falta es de fábrica. */
   rocketKeys?: Record<string, string>;
+  /** «No tocar nunca»: programas (su .exe) a los que «Optimizar rápido» no les quita memoria. */
+  rocketKeep?: string[];
 }
 
 export interface CatalogItem {

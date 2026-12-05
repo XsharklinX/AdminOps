@@ -17,6 +17,24 @@ export interface Note {
   remindAt?: number | null;
   /** Si el aviso se repite; vacío o nulo, suena una sola vez. */
   remindRepeat?: RemindRepeat | null;
+  /** Lo que el OCR de Windows leyó en cada captura (lo rellena AdminOps tras guardar; al guardar no se manda nada). */
+  imageText?: ImageText[];
+}
+
+/** Una palabra leída en una captura, con su zona en fracciones (0–1) de la imagen. */
+export interface OcrWord {
+  t: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface ImageText {
+  /** La referencia `img:…` de la captura. */
+  image: string;
+  text: string;
+  words: OcrWord[];
 }
 
 export type RemindRepeat = "daily" | "weekly" | "monthly";

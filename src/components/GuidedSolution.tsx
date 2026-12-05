@@ -24,6 +24,7 @@ export function GuidedSolution({ solution, actions, onRun, running, onClose }: {
     );
   }, []);
   const [result, setResult] = useState<TroubleFinding[] | null>(null);
+  const [checkError, setCheckError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [done, setDone] = useState<"fixed" | "notfixed" | null>(null);
   const step = steps[i];
@@ -32,10 +33,12 @@ export function GuidedSolution({ solution, actions, onRun, running, onClose }: {
   const runCheck = async () => {
     if (!check) return;
     setChecking(true);
+    setCheckError(null);
     try {
       setResult((await troubleshootApi.check(check)).findings);
-    } catch {
+    } catch (e) {
       setResult(null);
+      setCheckError(String(e));
     } finally {
       setChecking(false);
     }
@@ -48,6 +51,7 @@ export function GuidedSolution({ solution, actions, onRun, running, onClose }: {
   };
   const next = () => {
     setResult(null);
+    setCheckError(null);
     if (i + 1 < steps.length) setI(i + 1);
     else setDone("notfixed");
   };
@@ -103,6 +107,11 @@ export function GuidedSolution({ solution, actions, onRun, running, onClose }: {
               {result && (
                 <Notice tone={bad.length ? "warn" : "ok"} className="mt-1">
                   {bad.length ? `Sigue habiendo ${bad.length} problema(s): ${bad[0].title}.` : "La comprobación no encuentra problemas: parece arreglado."}
+                </Notice>
+              )}
+              {checkError && (
+                <Notice tone="error" className="mt-1">
+                  {`No se pudo comprobar: ${checkError}`}
                 </Notice>
               )}
             </div>

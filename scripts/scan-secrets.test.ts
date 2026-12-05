@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error módulo .mjs sin tipos
-import { scan, skipped } from "./scan-secrets.mjs";
+import { parseWords, scan, scanWords, skipped } from "./scan-secrets.mjs";
 
 // Los valores de prueba se arman por partes para que este archivo no sea, él mismo, un hallazgo.
 const ghp = "gh" + "p_" + "a".repeat(36);
@@ -38,6 +38,24 @@ describe("buscador de secretos", () => {
     const hit = scan(`x = "${ghp}"`)[0];
     expect(JSON.stringify(hit)).not.toContain(ghp);
     expect(hit.line).toBe(1);
+  });
+
+  it("palabras prohibidas: por palabra entera, sin mayúsculas, y sin decir cuál", () => {
+    const words = parseWords("# comentario\n\ninst\ninst.gob.xx\nEQUIPO-REAL-01\n");
+    expect(words.map((w: { n: number }) => w.n)).toEqual([3, 4, 5]);
+    for (const line of [`dominio INST.gob.xx`, `DC=inst,DC=gob`, `equipo-real-01 en la red`, `"Intranet Inst"`]) {
+      const hits = scan(line, words);
+      expect(hits.length, line).toBeGreaterThan(0);
+      expect(JSON.stringify(hits).toLowerCase(), line).not.toContain("inst.gob");
+    }
+    for (const line of [`installer`, `reinstalar`, `const instance = 1`, `EQUIPO-REAL-012`]) expect(scan(line, words), line).toEqual([]);
+  });
+
+  it("las palabras prohibidas no se saltan con la marca de ignorar, y cuentan en los nombres de archivo", () => {
+    const words = parseWords("inst");
+    expect(scan(`dominio inst // secrets:ignore`, words).length).toBe(1);
+    expect(scanWords("tests/fixtures/inst-equipos.json", words).length).toBe(1);
+    expect(scan(`token = "${ghp}" // secrets:ignore`, words)).toEqual([]);
   });
 
   it("no mira binarios ni dependencias", () => {

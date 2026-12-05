@@ -151,6 +151,8 @@ pub fn restore(t: Option<&Tweak>, backups: &[Backup], task: Option<&Task>) -> Re
             Backup::SmbSigning { previous } => crate::scanfolder::restore_signing(*previous),
             Backup::NetworkCategory { interface_index, previous } => crate::scanfolder::restore_network_category(*interface_index, previous),
             Backup::FileRename { from, to } => crate::fixes::undo_rename(from, to),
+            Backup::Shortcuts { items } => crate::shortcutfix::undo_shortcuts(items),
+            Backup::PrintPrefs { printer, all, paper, duplex, color } => crate::printprefs::restore(printer, *all, paper, duplex, color),
         };
         if let Err(e) = r {
             errors.push(e);

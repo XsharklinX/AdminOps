@@ -80,6 +80,13 @@ pub enum Backup {
     /// Un archivo o carpeta que se renombró (OneDrive, el .ost de Outlook). Deshacer = devolverle su nombre.
     #[serde(rename_all = "camelCase")]
     FileRename { from: String, to: String },
+    /// Accesos directos a los que se cambió el servidor o la unidad. Deshacer = volver a su destino de antes.
+    #[serde(rename_all = "camelCase")]
+    Shortcuts { items: Vec<crate::shortcutfix::ShortcutUndo> },
+    /// Preferencias de impresión fijadas: lo que había (vacío = no se tocó). `all`: las de la impresora (para todos);
+    /// si no, las del usuario de la sesión.
+    #[serde(rename_all = "camelCase")]
+    PrintPrefs { printer: String, all: bool, paper: String, duplex: String, color: String },
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]

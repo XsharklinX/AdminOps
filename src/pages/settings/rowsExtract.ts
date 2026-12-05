@@ -33,7 +33,7 @@ export const SOURCES = [
 /** Pestaña de cada archivo; si cambia según la función, un mapa de función → pestaña. */
 const TAB_OF_FILE: Record<string, string | Record<string, string>> = {
   "SettingsPage.tsx": { NavTabsCard: "navigation" },
-  "General.tsx": { StartWindow: "start", BarShortcuts: "start", TrayFixes: "start", TechOnOpen: "start", Autostart: "start", UserBar: "start", RocketStartup: "start", AlertSettings: "alerts", DataSettings: "data", WhereStored: "data", SystemChanges: "security", DomainCard: "portals" },
+  "General.tsx": { StartWindow: "start", BarShortcuts: "start", TrayFixes: "start", TechOnOpen: "start", Autostart: "start", UserBar: "start", RocketKeep: "start", RocketStartup: "start", AlertSettings: "alerts", DataSettings: "data", WhereStored: "data", SystemChanges: "security", DomainCard: "portals" },
   "Appearance.tsx": "appearance",
   // «Datos de AdminOps» está en Datos y copias; «Actualizaciones», en Acerca de.
   "DataCare.tsx": "data",
@@ -61,6 +61,7 @@ const CARD_OF_FN: Record<string, string> = {
   TrayFixes: "La ventana",
   BarShortcuts: "La barra de uso rápido",
   UserBar: "La barra de uso rápido",
+  RocketKeep: "La barra de uso rápido",
   RocketStartup: "La barra de uso rápido",
 };
 

@@ -11,6 +11,113 @@ local sí); un solo técnico; sin datos personales en la interfaz; textos en esp
 con lint, typecheck, pruebas de Rust y de interfaz, y `npm run test:exe` + `npm run test:perf` con un
 .exe de depuración. Antes de cambiar algo visual que no esté ya en la maqueta, enseñar el antes y el después.
 
+## Tanda «la próxima versión» (elegida el 4 dic) · catálogo https://claude.ai/artifact/KBQmDDZrq9xR3FwSsEFpqM
+Fuente: adminops-proxima.html en el scratchpad de la sesión 541527141851. Las maquetas son lo aprobado. Número de versión: lo decide David.
+**SÍ (22):** A1 versión revisada llega con el mismo número (comparar la huella de SHA256SUMS) · A2 Espacio: una sola lista
+de lo que se puede liberar (mapa + «Qué puedes liberar» juntos) · A3 pastilla de modo técnico «otra cuenta», nombres solo
+al pasar el ratón y nunca en capturas/grabaciones/informes · A4 quitar del historial público de GitHub el dominio y el
+nombre del equipo (reescribir historial; releases intactas) · A5 mapa de Espacio para D:, memorias y subcarpetas · M1 soltar
+un archivo en el cohete (quién lo tiene abierto + liberarlo, OneDrive/local, tamaño, copiar ruta) · M2 «Optimizar rápido»
+con lista «No tocar nunca» · M3 OCR de Windows sobre las capturas de las notas para la búsqueda · M4 Ctrl+K entiende
+\\servidor\carpeta e IP (ping, carpeta compartida, web de la impresora, Escritorio remoto, puerto 9100) · M5 guardar todos
+los drivers no de Windows (pnputil /export-driver) e instalar desde la copia · M6 «Deshacer lo de hoy» / desde una hora en
+el Historial, en orden inverso · N1 teclas filtro/especiales/teclas del ratón/ClickLock activadas sin querer · N3 Explorador
+congelado por rutas de red caídas en Acceso rápido/Recientes · N5 No molestar y avisos de Teams/Outlook apagados · N7
+accesos directos rotos tras cambiar de servidor/letra (reapuntar en masa) · N8 índice de búsqueda (reconstruir, incluir
+carpetas) · N9 apps de Windows que no abren (volver a registrar) · N10 preferencias de impresión fijas (Carta/Oficio/A4,
+caras, color) por usuario o para todos · O1 Espacio leyendo la MFT en modo técnico · O2 ventana principal con menos memoria
+en la bandeja (como rocket_memory_level) · Q1 prueba del .exe también en modo técnico (tarea programada propia, sin UAC) ·
+Q2 lista de palabras prohibidas fuera del repo, revisada antes de cada commit y de publish:release.
+**NO (5, no volver a proponer):** N2 pantalla gris/invertida/girada, N4 OneDrive se llevó el Escritorio, N6 apagado lento,
+N11 Word/Excel lentos, Q3 «Probar esta versión» dentro de la app.
+Fases (marcar HECHO):
+ F1 datos y versión: Q2 → A4 (con copia del repo antes; force push) → A3 → A1. · HECHA el 5 dic. Q2: lista FUERA del
+    repo en %USERPROFILE%\.adminops\palabras-prohibidas.txt (o ADMINOPS_FORBIDDEN; una por línea, sin mayúsculas, palabra
+    entera; los avisos dicen la línea de la lista, nunca la palabra); scan-secrets.mjs la mira en archivos, nombres de
+    archivo, sin seguimiento (lo que añade publish), --message (hook nuevo .githooks/commit-msg: al hacer commit, darle
+    +x con `git add --chmod=+x`) e --history [--ref HEAD]; publish-release.ps1 corre también --history --ref HEAD (las
+    ramas locales viejas tanda13-* y el stash aún llevan el dominio: solo locales, no se suben). A4 HECHO Y SUBIDO: copia
+    en F:\Programacion\_copias-adminops (espejo de GitHub de antes + paquete local --all + reemplazos.txt); git filter-repo
+    --replace-text/--replace-message sobre un espejo aparte; push --force de ramas y etiquetas (v0.5.0 no cambió); las 7
+    releases con sus 4 archivos intactas; el repo local movido con reset --soft (mismo árbol). GitHub puede servir aún los
+    commits viejos por su SHA hasta que haga limpieza: si importa, pedir a GitHub Support que purgue. A3: TopBar
+    techModeText («Modo técnico» / «Modo técnico · otra cuenta»; nombres solo en el title y nunca grabando) + TopBar.test.
+    A1: package-release.ps1 añade a SHA256SUMS «# huella-programa <huella>» (scripts/exe-fingerprint.mjs = misma huella
+    que installer/src/fingerprint.rs, sin el tipo de instalador; vector común en las dos pruebas); appcare is_revised /
+    revised_release / own_exe_fingerprint (solo en release); UpdateInfo.revised + publishedAt; install_update la deja
+    instalar; updateLabel («1.5.4 revisada») en UpdateDialog, Sidebar, DataCare, Summary y el cohete. Solo sirve desde la
+    primera versión publicada con la línea nueva (las de antes no la tienen).
+ F2 Espacio: A2, A5, O1. · HECHA el 5 dic. A2: una sola tarjeta «Qué ocupa C: y qué puedes liberar» (SpaceFill): mapa +
+    UNA lista (candidatos + temporales, Windows Update e hibernación de space_freeable, sin repetir: lib/spaceFill
+    mergeFreeable/mapPartOf + spaceFillMerge.test); al pasar por una fila se ilumina su parte del mapa; temporales y Teams
+    vienen marcados; «Ver el comando» en cada limpieza; fuera la tarjeta «Qué puedes liberar» de Space.tsx (freedRev la
+    sustituye). A5: FillMap.scope/folder/drive; derive_map sale de cualquier análisis (otro disco, memoria, subcarpeta:
+    folder_group con «Archivos sueltos y carpetas pequeñas»). O1: OJO, el análisis completo YA leía la MFT en modo técnico
+    desde antes (lo dije mal en el catálogo); lo nuevo es «Medir» el mapa: en modo técnico fast_system_scan (mft::scan de
+    C:\ sin tocar el último análisis) → segundos y exacto; si no, el recorrido con tope de 40 s.
+ F3 barra y Ctrl+K: M1, M2, M4, O2. · HECHA el 5 dic. M1: barfile.rs bar_file_info (filelocks + atributos: solo en
+    OneDrive / en los dos / solo local, sin abrir el archivo) + BarFilePanel en la barra (Liberarlo = close_holder, Copiar
+    la ruta); la ventana del cohete ya NO lleva disable_drag_drop_handler y «Personalizar la barra» ordena con el puntero.
+    M2: Settings.rocket_keep + rocket::kept_by_user; trim_working_sets se los salta y Boost.kept → «respetados …» en el
+    resultado y en «Lo que se llevó»; fila «No tocar nunca» en Ajustes → La barra de uso rápido (programas abiertos o
+    escrito). M4: recognize «share» (\\servidor\carpeta, también con /); quickprobe.rs quick_ping/quick_port/open_share;
+    Ctrl+K: IP → ping solo (en la fila), web, Escritorio remoto, puerto 9100, \\IP; ruta → comprobar (share_check resumido),
+    abrir, ping, Escritorio remoto. Drivers con «copia formatear…» en sections.ts. O2: mainmem.rs (30 s escondida o
+    minimizada → nivel de memoria bajo de WebView2; al verse, normal; mira cada 2 s y se pausa con pantalla apagada).
+    Sin probar en pantalla: soltar un archivo de verdad en el cohete (y que Personalizar siga ordenando), la memoria
+    medida en la bandeja, Ctrl+K con una impresora real.
+ F4 Notas, Historial y drivers: M3, M6, M5. · HECHA el 5 dic sin commit (agente aparte). M3: ocr::words_from_bytes +
+    OcrWord (zona en fracciones 0–1) + words_text; Note.image_text (JSON «imageText», dentro de la nota: cifrado con ella);
+    notebook::spawn_ocr/ocr_pending lee en segundo plano tras guardar y 15 s tras arrancar (capturas de antes; 300 ms entre
+    una y otra, 200 por pasada), fuera del candado; lo que no se puede leer queda vacío y no se reintenta; al quitar una
+    imagen se va su texto; rename_images (cifrar/descifrar) cambia también las claves; notes_index lleva el texto sin zonas.
+    Interfaz: lib/noteSearch.ts (sin tildes ni mayúsculas) + CaptureHit en Notebook.tsx (captura entera con la zona marcada
+    y el trozo de texto). M6: lib/undoSince.ts (planUndo, sinceTime) + components/UndoSince.tsx en el Historial (barra
+    «Hoy: N cambios se pueden deshacer» → lista fija, orden inverso, uno a uno con revert_entry, sigue si uno falla,
+    «Parar después de este», «No se puede deshacer: …»). M5: drivers.rs driver_copy_scan (oem*.inf + DriverDatabase del
+    registro + Win32_PnPSignedDriver, tamaño de FileRepository, modelo para la carpeta), driver_copy_save (carpeta elegida,
+    «Drivers <modelo> (fecha)», uno a uno con avance en la tarea drivers-copy, LEEME con la lista), driver_copy_install
+    (cualquier carpeta; install_from_dir, que ahora usa también maintenance::restore_drivers); audit: scan/save seguros,
+    install bloqueado; tarjeta DriverCopyCard arriba en Drivers (la ruta se enseña como «E:\…\carpeta»). En verde: clippy
+    (sin avisos míos), cargo test, tsc, vitest 589, eslint de mis archivos. Sin probar en pantalla ni en un equipo real:
+    OCR de verdad sobre capturas (idioma de OCR instalado), que las zonas caigan bien en la tarjeta, la copia y la instalación
+    con pnputil (necesitan modo técnico), si DriverDatabase se lee sin administrador (si no, sale sin tamaño), y «Deshacer
+    lo de hoy» con cambios reales. Ctrl+K (sections.ts) no lleva aún «copia formatear memoria» en las palabras de Drivers.
+ F5 oficina: N1, N3, N5, N7, N8, N9, N10. · HECHA el 5 dic sin commit (agente aparte), en verde (clippy, cargo test
+    1104, tsc, eslint, vitest 597; los 2 de audit.rs que fallan son quick_ping, quick_port, open_share y bar_file_info,
+    de F1–F3 y aún sin clasificar). Síntomas nuevos en Solucionar problemas (symptoms.ts, Symptom, fixes::check/run/title,
+    steps.ts) y 7 soluciones con `say` en solutionsCatalog.ts. N1 fixes/accesskeys.rs (SystemParametersInfo como el
+    usuario; hora del cambio por la fecha de la clave; «acc.off» apaga y quita atajos, «acc.hotkeys» solo atajos). N3
+    fixes/explorerhang.rs (Acceso rápido + Recientes + unidades de red, cada ruta con tope: puerto 445 1,5 s y ruta 4 s;
+    quita con unpinfromhome/removefromhome; las ancladas quitadas van a explorador-quitadas.json con «Volver a anclarla»).
+    N5 fixes/alerts.rs (No molestar por WNF quiet hours, solo lectura → abre su página; «ntf.on» enciende ToastEnabled,
+    NOC_GLOBAL_SETTING_TOASTS_ENABLED y Enabled/ShowBanner de Teams y Outlook). N7 shortcutfix.rs + BrokenShortcutsCard
+    (síntoma «shortcuts»; agrupa por \\servidor\carpeta o letra, propone el sitio que abre más de una muestra de 4, vista
+    previa, copia de cada .lnk en copias-accesos\<fecha>; los del Escritorio público, elevado). N8 fixes/searchindex.rs
+    (ISearchManager por COM en un PowerShell propio: estado, elementos, pendientes, IncludedInCrawlScope; Reset y
+    AddUserScopeRule en modo técnico; otros discos sin indexar = «info» agrupado). N9 fixes/winapps.rs (Get-AppxPackage
+    + eventos 1000 de 7 días; vuelve a registrar o reinstala con winget msstore). N10 printprefs.rs + printers/PrintPrefs
+    (System.Printing: UserPrintTicket / DefaultPrintTicket validados con MergeAndValidatePrintTicket; «para todos» solo
+    impresoras locales y en modo técnico, y también fija la del usuario). Comprobado EN VIVO en este equipo (solo leer,
+    modo usuario) con `cargo test --lib en_vivo_oficina -- --ignored --nocapture`: las 5 comprobaciones, la búsqueda de
+    accesos rotos (141 revisados) con su vista previa y las preferencias de impresión. Arreglado por el camino: en
+    PowerShell 5.1 `@(ConvertFrom-Json $x)` mete la lista entera como un elemento (ahora `(ConvertFrom-Json $x)`).
+    SIN PROBAR: ningún arreglo que cambia algo (apagar teclas, quitar de Acceso rápido, activar avisos, reconstruir o
+    incluir en el índice, registrar apps, cambiar .lnk, fijar preferencias); todo en modo técnico como el usuario
+    (tarea programada); el valor de No molestar activado en Windows 11 (aquí solo se vio 0); los verbos de Acceso rápido
+    en Windows 10; las tarjetas en pantalla.
+ F6 Q1 · cierre: revisión Opus, versión, changelog, notas, build cuando la pida. · HECHA el 5 dic. Q1: tests/exe/exe.mjs
+    --tecnico (segunda pasada elevada: comprueba is_admin, recorre pantallas y falla si alguna pide «Pasar a modo técnico»;
+    sin clic de verdad por UIPI; cierra con quit_app y la tarea cuenta lo que queda) con la tarea programada «AdminOps -
+    prueba del exe en modo tecnico» (tests/exe/lanzar-tecnico.ps1 copiado a C:\ProgramData\AdminOps-prueba, solo admins;
+    se instala con `node tests/exe/exe.mjs --preparar-tecnico`, un UAC; --quitar-tecnico la quita). build-release.ps1 la
+    corre; sin la tarea avisa «Modo técnico SIN PROBAR» y no para. RIESGO que David debe aceptar antes de instalarla:
+    mientras exista, un programa de su cuenta puede abrirse elevado sin UAC llamándose AdminOps.exe en %TEMP%\adminops-exe-*.
+    Revisión Opus en 2 rondas (F1–F3+F6 y F4+F5; 2.ª ronda de los arreglos): todo arreglado (F4/F5 por agente Opus vía
+    parche: accesos del Escritorio público validados por el elevado, copias en el perfil del usuario, rutas de red sin SMB
+    «sin comprobar», deshacer de accesos y preferencias de impresión en el Historial y solo con la misma sesión, etc.).
+    Versión 1.6.0 + changelog. cargo test 1128, clippy, tsc, eslint, vitest 598 en verde. Build 1.6.0 COMPILADA el 5 dic (release/v1.6.0, con «# huella-programa»): prueba del .exe en verde (99 pantallas × 2 temas, cohete, grabación), presupuesto de tamaño actualizado (Drivers y Solucionar problemas crecen a propósito); modo técnico SIN PROBAR (falta instalar la tarea). Falta: commit (dar +x a .githooks/commit-msg) + npm run publish:release cuando David lo pida.
+
 ## Tanda «lo que sigue» (elegida el 28 nov) · catálogo https://claude.ai/artifact/4mNea2rPBRdbJVhVv6eLLt
 Fuente: adminops-sigue.html + ideas16.js en el scratchpad de la sesión 4862ee06. Las maquetas son lo aprobado.
 Número de versión: lo decide David.
@@ -115,6 +222,12 @@ Fases (marcar HECHO):
   ROADMAP, PRUEBAS). En verde: tsc, eslint, vitest 577, clippy, cargo test 1056. Changelog 1.5.4 y notas (ES 419, EN 399)
   puestos. Carpeta vieja en release/v1.5.4-primera. Build lanzada (log build154b.log en el scratchpad de la sesión
   7a59d349); después: commit + push, `gh release delete v1.5.4 --cleanup-tag -y` y publish:release.
+  **1.5.4 REPUBLICADA el 29 nov** (commit a6d8bd0, https://github.com/XsharklinX/AdminOps/releases/tag/v1.5.4), tras
+  2 revisiones más de Opus (Windows.old sin medir ya no se libera con «0 B»; aviso atrasado por scanAt; espera
+  reintenta cada 2 s) y fuera de git installer/target-ci y src-tauri/target-ci-installer (sin rutas del equipo).
+  Prueba del .exe bien (99+99, cohete 13/13); arranque 4,0 s (dentro del presupuesto). Carpetas viejas:
+  release/v1.5.4-primera y v1.5.4-segunda. Falta: que David la pruebe; el dominio de la institución sigue en el
+  historial de git antiguo (solo se quita reescribiéndolo); decidir si la pastilla de modo técnico enseña nombres de cuenta.
 - (antes) preguntado a David si saca 1.5.5 con esto o espera a juntar más. Si pide build: revisión
   Opus corta del diff posterior a d03c644 (nombre + Espacio), versión que diga él (setversion), changelog.ts +
   docs/notas-<ver>.md (ES/EN ≤500), `$env:SHARKCOST_PEDIDA=1; npm run build:release`, luego commit + publish:release.

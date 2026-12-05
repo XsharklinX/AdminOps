@@ -15,16 +15,13 @@ import {
   Recycle,
   ScanSearch,
   Search,
-  Sparkles,
   Square,
-  TriangleAlert,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { InlineCommand } from "../components/ActionCommand";
 import { useConfirm, useToast } from "../components/feedback";
 import { SpaceFill } from "../components/SpaceFill";
 import { Button, Card, Explain, Notice, smallBtn } from "../components/ui";
-import { api, appApi, logQuietly, measureApi, toolsApi, tweaksApi, type Duplicates, type Measure, type Freeable, type SpaceEntry, type SpaceFolder, type SpaceView } from "../lib/api";
+import { api, appApi, logQuietly, toolsApi, type Duplicates, type SpaceEntry, type SpaceFolder, type SpaceView } from "../lib/api";
 import { bytes, ago, friendlyPath } from "../lib/format";
 import { crumbsOf, type FolderSort, kindColor, kindLabel, kindShares, LOOSE, looseSize, matchesText, parentOf, percent, sortEntries } from "../lib/spaceView";
 import { squarify } from "../lib/treemap";
@@ -39,20 +36,6 @@ type Picked = Map<string, { name: string; size: number; dir: boolean }>;
 
 const NONE: SpaceEntry[] = [];
 
-/** Qué limpieza vacía cada sitio «verde» de «Qué puedes liberar». */
-const CLEANER: Record<string, string> = {
-  "windows-temp": "cleanup.windows-temp",
-  "update-cache": "cleanup.windows-update-cache",
-  "user-temp": "cleanup.user-temp",
-};
-
-/** De qué ajuste o limpieza del catálogo sale el comando de cada sitio (para «Ver el comando»). */
-const COMMAND: Record<string, string> = {
-  ...CLEANER,
-  "recycle-bin": "cleanup.recycle-bin",
-  hibernation: "performance.hibernation",
-};
-
 const SORTS: [FolderSort, string][] = [
   ["size", "Lo que más ocupa"],
   ["old", "Lo más antiguo"],
@@ -60,7 +43,7 @@ const SORTS: [FolderSort, string][] = [
   ["name", "Nombre"],
 ];
 
-export function Space({ onNavigate }: { onNavigate?: (p: PageId, focus?: string | null) => void }) {
+export function Space({ onNavigate, isAdmin = true }: { onNavigate?: (p: PageId, focus?: string | null) => void; isAdmin?: boolean }) {
   const [drives, setDrives] = useState<{ mount: string; free: number; total: number }[]>([]);
   const [path, setPath] = useState("C:\\");
   const [scan, setScan] = useState<SpaceView | null>(null);
@@ -70,7 +53,8 @@ export function Space({ onNavigate }: { onNavigate?: (p: PageId, focus?: string 
   // Sube cuando empieza o acaba un análisis: el mapa de «¿Qué está llenando el disco?» lo usa para ponerse al día.
   const [scanRev, setScanRev] = useState(0);
   const [progress, setProgress] = useState<{ files: number; bytes: number } | null>(null);
-  const [freeable, setFreeable] = useState<Freeable[] | null>(null);
+  // Sube cuando se borra algo desde aquí (archivos, duplicados): la lista de lo que se puede liberar se vuelve a medir.
+  const [freedRev, setFreedRev] = useState(0);
   const [folderView, setFolderView] = useState<"map" | "list">("map");
   const [sort, setSort] = useState<FolderSort>("size");
   // La subcarpeta señalada (un clic): se ve su ficha debajo.
@@ -82,20 +66,13 @@ export function Space({ onNavigate }: { onNavigate?: (p: PageId, focus?: string 
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<Picked>(new Map());
   const [recycling, setRecycling] = useState(false);
-  const [freeing, setFreeing] = useState<string | null>(null);
   // Duplicados: sin buscar (null), buscando, o el resultado.
   const [dups, setDups] = useState<Duplicates | "busy" | null>(null);
   const [dupStep, setDupStep] = useState("");
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
 
-  const loadFreeable = useCallback(() => {
-    setFreeable(null);
-    toolsApi
-      .spaceFreeable()
-      .then(setFreeable)
-      .catch(() => setFreeable([]));
-  }, []);
+  const loadFreeable = useCallback(() => setFreedRev((n) => n + 1), []);
   const loadDrives = useCallback(() => {
     void api
       .liveMetrics()
@@ -103,7 +80,6 @@ export function Space({ onNavigate }: { onNavigate?: (p: PageId, focus?: string 
       .catch(logQuietly("Space"));
   }, []);
   useEffect(() => {
-    loadFreeable();
     loadDrives();
     const un = listen<{ files: number; bytes: number }>("space-progress", (e) => setProgress(e.payload));
     const step = listen<{ task: string; message: string }>("task-progress", (e) => e.payload.task === "duplicates" && setDupStep(e.payload.message));
@@ -111,7 +87,7 @@ export function Space({ onNavigate }: { onNavigate?: (p: PageId, focus?: string 
       void un.then((f) => f());
       void step.then((f) => f());
     };
-  }, [loadFreeable, loadDrives]);
+  }, [loadDrives]);
 
   // Los archivos sueltos de la carpeta actual se leen al mirarlos, no antes.
   const herePath = folder?.path;
@@ -276,51 +252,6 @@ export function Space({ onNavigate }: { onNavigate?: (p: PageId, focus?: string 
       return n;
     });
 
-  // Lo verde que tiene una limpieza conocida: se puede vaciar de una vez.
-  const safe = (freeable ?? []).filter((f) => f.safe && CLEANER[f.key]);
-  const safeSize = safe.reduce((n, f) => n + f.size, 0);
-  const freeSafe = async () => {
-    const ok = await confirm({
-      title: `¿Liberar ${bytes(safeSize)}?`,
-      body: (
-        <div className="space-y-2">
-          <p>Se vacían solo los sitios en verde. No se toca nada del usuario: ni Descargas, ni la papelera, ni sus documentos.</p>
-          <ul className="list-inside list-disc text-[13px] text-dim">
-            {safe.map((f) => (
-              <li key={f.key}>
-                {f.name} · <span className="font-mono">{bytes(f.size)}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="text-[12px] text-mute">Lo que algún programa tenga abierto en este momento se queda: por eso puede liberarse algo menos.</p>
-        </div>
-      ),
-      confirmLabel: "Liberar",
-    });
-    if (!ok) return;
-    const failed: string[] = [];
-    // Cada limpieza mide el espacio libre antes y después: juntas, de la primera a la última.
-    const measures: Measure[] = [];
-    for (const f of safe) {
-      setFreeing(f.name);
-      try {
-        const r = await tweaksApi.run(CLEANER[f.key]);
-        if (r.measure) measures.push(r.measure);
-      } catch (e) {
-        failed.push(`${f.name}: ${e}`);
-      }
-    }
-    setFreeing(null);
-    if (failed.length) toast("error", `No se pudo vaciar todo. ${failed.join(" · ")}`);
-    else if (measures.length) {
-      const total: Measure = { ...measures[measures.length - 1], before: measures[0].before };
-      const text = await measureApi.text(total).catch(() => null);
-      toast("ok", text ? `${text}. Abajo sale lo que queda.` : "Hecho. Abajo sale lo que queda.");
-    } else toast("ok", "Hecho. Abajo sale lo que queda.");
-    loadFreeable();
-    loadDrives();
-  };
-
   const crumbs = scan && folder ? crumbsOf(scan.root, folder.path) : [];
   const entries = useMemo(() => (folder ? sortEntries(folder.children, sort) : []), [folder, sort]);
   const loose = folder ? looseSize(folder) : 0;
@@ -407,13 +338,7 @@ export function Space({ onNavigate }: { onNavigate?: (p: PageId, focus?: string 
         )}
       </Card>
 
-      <SpaceFill
-        scanRev={scanRev}
-        onFreed={() => {
-          loadFreeable();
-          loadDrives();
-        }}
-      />
+      <SpaceFill isAdmin={isAdmin} scanRev={scanRev} freedRev={freedRev} onFreed={loadDrives} onCleanup={onNavigate && (() => onNavigate("tweaks", "cleanup"))} />
 
       {scan && folder && (
         <>
@@ -822,54 +747,6 @@ export function Space({ onNavigate }: { onNavigate?: (p: PageId, focus?: string 
         </>
       )}
 
-      <Card
-        title={`Qué puedes liberar${freeable?.length ? ` · ${bytes(freeable.reduce((n, f) => n + f.size, 0))}` : ""}`}
-        icon={<Sparkles size={14} />}
-        className="col-span-12"
-        right={
-          onNavigate && (
-            <button onClick={() => onNavigate("tweaks", "cleanup")} className="flex items-center gap-1 text-[11px] text-mute hover:text-neon">
-              Ir a Limpieza <ChevronRight size={11} />
-            </button>
-          )
-        }
-      >
-        {freeable === null ? (
-          <p className="flex items-center gap-2 text-sm text-mute">
-            <Loader2 size={13} className="animate-spin" /> Midiendo dónde se acumula el espacio…
-          </p>
-        ) : freeable.length === 0 ? (
-          <p className="text-sm text-mute">No se encontró espacio recuperable en los sitios de siempre.</p>
-        ) : (
-          <ul className="grid gap-2 md:grid-cols-2">
-            {freeable.map((f) => (
-              <li key={f.key} className="flex items-start gap-3 rounded-lg border border-line px-3 py-2">
-                <span className={`mt-1 size-2 shrink-0 rounded-full ${f.safe ? "bg-ok" : "bg-warn"}`} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-baseline gap-2">
-                    <span className="truncate text-sm text-ink">{f.name}</span>
-                    <span className="ml-auto shrink-0 font-mono text-sm text-neon">{bytes(f.size)}</span>
-                  </div>
-                  <p className="text-[11px] text-mute">{f.detail}</p>
-                  {COMMAND[f.key] && <InlineCommand id={COMMAND[f.key]} className="mt-1" />}
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <p className="flex min-w-0 flex-1 items-start gap-1.5 text-[11px] text-mute">
-            <TriangleAlert size={12} className="mt-0.5 shrink-0 text-warn" />
-            Verde: se puede borrar sin pensarlo. Naranja: míralo antes, puede haber cosas del usuario.
-          </p>
-          {safe.length > 0 && (
-            <Button kt="L" onClick={freeSafe} disabled={freeing !== null}>
-              {freeing ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-              {freeing ? `Vaciando ${freeing}…` : `Liberar lo verde · ${bytes(safeSize)}`}
-            </Button>
-          )}
-        </div>
-      </Card>
       {dialog}
     </div>
   );

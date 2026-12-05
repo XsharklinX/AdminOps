@@ -1,12 +1,14 @@
 import { emit, listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Activity, ArrowDownToLine, BookUser, ChevronLeft, ChevronRight, FolderOpen, Gauge, GripHorizontal, IdCard, Keyboard, LifeBuoy, Lock, MonitorUp, NotebookPen, Pencil, Printer, RotateCcw, ScanLine, SquareTerminal, Wifi, Wrench } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { api, appcareApi, diagApi, faultRecApi, FAULTREC_CAMERA_EVENT, FAULTREC_DONE_EVENT, FAULTREC_DRAW_EVENT, FAULTREC_MARKED_EVENT, FAULTREC_PAUSED_EVENT, FAULTREC_REGION_EVENT, FAULTREC_TICK_EVENT, lanApi, noteApi, notesApi, sheetApi, toolsApi, workApi, type FaultRecDone, type FaultRecWindow, type FaultRegionPicked, type MachineSheet, type Note, type SpeedResult } from "../lib/api";
+import { api, appcareApi, diagApi, faultRecApi, FAULTREC_CAMERA_EVENT, FAULTREC_DONE_EVENT, FAULTREC_DRAW_EVENT, FAULTREC_MARKED_EVENT, FAULTREC_PAUSED_EVENT, FAULTREC_REGION_EVENT, FAULTREC_TICK_EVENT, lanApi, noteApi, notesApi, sheetApi, toolsApi, workApi, type FaultRecDone, type FaultRecWindow, type FaultRegionPicked, type MachineSheet, type Note, type SpeedResult, updateLabel } from "../lib/api";
 import { logQuietly } from "../lib/api/core";
 import { rocketApi, ROCKET_DOCK_EVENT } from "../lib/api/rocket";
 import { barApi, BAR_EVENT, BAR_TOOL_EVENT, BAR_TOOLS, DEFAULT_TOOLS, TOOL_LABEL, USER_TOOLS, type BarTool } from "../lib/api/rocketbar";
 import { EXTRA_H, ExtraPanel, isExtra, type ExtraTool } from "./BarExtra";
+import { BAR_FILE_H, BarFilePanel } from "./BarFilePanel";
 import { clock, pillText } from "../lib/faultrec";
 import { ago, bytes } from "../lib/format";
 import { speedProgress, speedStore } from "../lib/rocketSpeed";
@@ -27,7 +29,7 @@ import logo from "../assets/logo.svg";
 const STEP = 40; // alto de cada herramienta (botón de 36 + hueco)
 /** El pie de la barra: el lápiz (32 + 4), la flecha de esconder (28 + 4) y el remate redondeado de abajo (18). */
 const FOOT_H = 86;
-const TOOL_PANEL_H = { update: 120, menu: 0, msg: 68, rec: 228, recctl: 140, fix: 0, custom: 420, speed: 316, card: 350, recdone: 262, glance: 150, notes: 300 } as const;
+const TOOL_PANEL_H = { file: BAR_FILE_H, update: 120, menu: 0, msg: 68, rec: 228, recctl: 140, fix: 0, custom: 420, speed: 316, card: 350, recdone: 262, glance: 150, notes: 300 } as const;
 const HIDE_AFTER_MS = 5000;
 /** «Pegada al borde»: la tira de color (px de ancho), lo que hay que acercar el ratón para que salga y lo que tarda en esconderse al salir. */
 const EDGE_W = 4;
@@ -201,6 +203,8 @@ type ToolPanel =
   | { kind: "recdone"; id: string; thumb: string | null; secs: number | null; msg?: string; ok?: boolean; busy?: "small" | "gif" }
   | { kind: "glance" }
   | { kind: "extra"; tool: ExtraTool }
+  // Un archivo soltado en el cohete: qué le pasa.
+  | { kind: "file"; path: string }
   | null;
 
 export function RocketBar() {
@@ -318,6 +322,22 @@ export function RocketBar() {
     [layout, setPanel, panelRef],
   );
 
+  // Un archivo arrastrado encima: el cohete se ilumina; al soltarlo, dice qué le pasa (quién lo tiene, dónde está…).
+  const [dropping, setDropping] = useState(false);
+  useEffect(() => {
+    const un = getCurrentWebview().onDragDropEvent((e) => {
+      const p = e.payload;
+      if (p.type === "enter" || p.type === "over") setDropping(true);
+      else if (p.type === "leave") setDropping(false);
+      else if (p.type === "drop") {
+        setDropping(false);
+        const first = p.paths[0];
+        if (first) setTool({ kind: "file", path: first });
+      }
+    });
+    return () => void un.then((f) => f(), () => {});
+  }, [setTool]);
+
   // Se esconde sola a los 5 s sin el ratón, salvo con algo a la vista o grabando.
   // (Con «Pegada al borde», a los 600 ms de sacar el ratón de la barra.)
   const scheduleHide = useCallback(
@@ -381,7 +401,7 @@ export function RocketBar() {
     const checkUpdate = () =>
       appcareApi
         .checkUpdate()
-        .then((u) => setUpdate(adminRef.current && u.newer && u.installable ? { latest: u.latest, size: u.size } : null))
+        .then((u) => setUpdate(adminRef.current && u.newer && u.installable ? { latest: updateLabel(u), size: u.size } : null))
         .catch(() => {});
     const firstCheck = window.setTimeout(checkUpdate, 20_000);
     const everyCheck = window.setInterval(checkUpdate, 6 * 3600_000);
@@ -682,7 +702,8 @@ export function RocketBar() {
   return (
     <div
       ref={rowRef}
-      className={`flex h-screen w-screen select-none items-start ${right ? "flex-row-reverse" : ""}`}
+      className={`flex h-screen w-screen select-none items-start ${right ? "flex-row-reverse" : ""} ${dropping ? "rounded-xl ring-2 ring-[#5b8def] ring-inset" : ""}`}
+      title={dropping ? "Suéltalo: te digo qué le pasa" : undefined}
       onPointerEnter={() => {
         inside.current = true;
         window.clearTimeout(hideTimer.current);
@@ -876,6 +897,12 @@ const OPTIONS: Record<BarTool, [string, string][]> = {
 function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onSpeedAgain }: { tool: Exclude<ToolPanel, null>; recSecs: number | null; side: "left" | "right"; setTool: (t: ToolPanel) => void; tools: BarTool[]; setTools: (t: BarTool[]) => void; onOption: (t: BarTool, o: string) => void; onSpeedAgain: () => void }) {
   const base = `rk-panel ${side === "left" ? "rk-panel-left" : "rk-panel-right"}`;
   const drag = useRef<number | null>(null);
+  // Ordenar en «Personalizar»: soltar el botón en cualquier sitio termina el arrastre.
+  useEffect(() => {
+    const up = () => (drag.current = null);
+    window.addEventListener("pointerup", up);
+    return () => window.removeEventListener("pointerup", up);
+  }, []);
   // Grabar una zona: la capa de dibujo responde con un aviso.
   useEffect(() => {
     if (tool.kind !== "rec") return;
@@ -1040,6 +1067,7 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
       </div>
     );
   if (tool.kind === "speed") return <SpeedPanel base={base} tool={tool} onAgain={onSpeedAgain} />;
+  if (tool.kind === "file") return <BarFilePanel base={base} path={tool.path} onClose={() => setTool(null)} />;
   if (tool.kind === "card") {
     const copy = (label: string, text: string) =>
       navigator.clipboard.writeText(text).then(
@@ -1212,13 +1240,19 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
       {tool.list.map((x, i) => (
         <div
           key={x.id}
-          draggable
-          onDragStart={() => (drag.current = i)}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={() => {
-            if (drag.current !== null && drag.current !== i) move(drag.current, i);
-            drag.current = null;
+          // Se ordena con el puntero (no con el arrastrar de HTML: la ventana del cohete recibe archivos soltados y
+          // así ese arrastrar no funciona). Se pulsa en la fila y se lleva a otra.
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).tagName === "INPUT") return;
+            drag.current = i;
           }}
+          onPointerEnter={() => {
+            if (drag.current !== null && drag.current !== i) {
+              move(drag.current, i);
+              drag.current = i;
+            }
+          }}
+          onPointerUp={() => (drag.current = null)}
           className="flex cursor-grab items-center gap-2 rounded-md px-1.5 py-[3px] text-[11.5px] text-[#e8eef4] hover:bg-[#1b242e]"
         >
           <GripHorizontal size={12} className="text-[#76869a]" />

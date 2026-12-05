@@ -37,6 +37,11 @@ export function rocketDot(s: RocketStatus | null, now: Date = new Date()): { ton
 const MB = 1024 * 1024;
 
 /** La frase de después de optimizar: lo que se notó, sin cifras de relleno. */
+/** «Contabilidad», «Contabilidad y Caja», «Contabilidad, Caja y SAP». */
+export function listNames(names: string[]): string {
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}`;
+}
+
 export function rocketSummary(b: RocketBoost): { title: string; line: string; sub: string } {
   const parts: string[] = [];
   // Menos de 50 MB de memoria es ruido de la medida: no se presume de ello.
@@ -46,6 +51,7 @@ export function rocketSummary(b: RocketBoost): { title: string; line: string; su
   const secs = Math.max(1, Math.round(b.ms / 1000));
   const sub = [`Sin cerrar nada · ${secs} s`];
   if (b.tempSkipped > 0) sub.push(`${b.tempSkipped} en uso, se quedan`);
+  if (b.kept?.length) sub.push(`respetados ${listNames(b.kept)}`);
   if (!parts.length) return { title: "Listo", line: "El equipo ya estaba ligero", sub: sub.join(" · ") };
   return { title: "Listo", line: parts.join(" y "), sub: sub.join(" · ") };
 }

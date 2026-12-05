@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { logQuietly } from "../lib/api/core";
 import { dataCryptApi } from "../lib/api/datacrypt";
 import { checkCount, CHECK_RE, fmtReminder, notesApi, NOTES_CHANGED_EVENT, remindOptions, repeatOptions, toggleCheck, type Note } from "../lib/api/notebook";
+import { matchNote, type ImageHit } from "../lib/noteSearch";
 import { BUILTIN_TEMPLATES, deleteUserTemplate, loadUserTemplates, saveUserTemplate, type NoteTemplate } from "../lib/noteTemplates";
 import { useConfirm, useToast } from "./feedback";
 import { NoteImage } from "./NoteImage";
@@ -29,6 +30,34 @@ function NoteBody({ text, onToggle }: { text: string; onToggle: (line: number) =
         );
       })}
       {lines.length > shown.length && <p className="text-mute">…</p>}
+    </div>
+  );
+}
+
+/**
+ * Lo buscado está dentro de una captura de la nota: la captura entera, con su zona marcada, y el trozo de texto que
+ * leyó el OCR. La imagen va a su tamaño (sin recortar) para que las zonas caigan en su sitio.
+ */
+function CaptureHit({ hit }: { hit: ImageHit }) {
+  return (
+    <div className="mt-2">
+      <p className="mb-1 text-[11px] text-neon">Encontrado dentro de una captura</p>
+      <div className="relative overflow-hidden rounded-md border border-line">
+        <NoteImage src={hit.image} alt="Captura de la nota" className="block h-auto w-full" />
+        {hit.boxes.map((b, i) => (
+          <span
+            key={i}
+            aria-hidden
+            className="pointer-events-none absolute rounded-[3px] bg-warn/35 ring-2 ring-warn"
+            style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }}
+          />
+        ))}
+      </div>
+      <p className="mt-1 line-clamp-2 rounded-md border border-line bg-void/60 px-2 py-1 text-[11px] break-words text-dim">
+        {hit.snippet[0]}
+        <mark className="rounded-[3px] bg-warn/30 px-0.5 text-ink">{hit.snippet[1]}</mark>
+        {hit.snippet[2]}
+      </p>
     </div>
   );
 }
@@ -75,10 +104,15 @@ export function Notebook({ openId = null, onOpened }: { openId?: string | null; 
     onOpened?.();
     if (n) void openRef.current(n);
   }, [openId, notes, onOpened]);
-  const shown = useMemo(() => {
-    const w = q.trim().toLowerCase();
-    return (notes ?? []).filter((n) => !w || `${n.title} ${n.text}`.toLowerCase().includes(w));
-  }, [notes, q]);
+  // Con la búsqueda también entra lo leído dentro de las capturas (OCR de Windows, al guardar la nota).
+  const shown = useMemo(
+    () =>
+      (notes ?? []).flatMap((n) => {
+        const m = matchNote(n, q);
+        return m ? [{ n, hit: m.inText ? null : m.image }] : [];
+      }),
+    [notes, q],
+  );
   const dirty = !!edit && (!orig || edit.title !== orig.title || edit.text !== orig.text || (edit.images ?? []).join("|") !== (orig.images ?? []).join("|") || (edit.remindAt ?? null) !== (orig.remindAt ?? null) || (edit.remindRepeat ?? null) !== (orig.remindRepeat ?? null));
   // Pegar una captura en la nota (Ctrl+V con una imagen en el portapapeles).
   const pasteImage = (e: React.ClipboardEvent) => {
@@ -174,7 +208,7 @@ export function Notebook({ openId = null, onOpened }: { openId?: string | null; 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2 focus-within:border-neon/50">
           <Search size={14} className="text-mute" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar en las notas…" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-mute" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar en las notas y en sus capturas…" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-mute" />
         </label>
         <Button onClick={() => void open(blank)}>
           <Plus size={14} /> Nota nueva
@@ -278,7 +312,7 @@ export function Notebook({ openId = null, onOpened }: { openId?: string | null; 
         </EmptyState>
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {shown.map((n) => (
+          {shown.map(({ n, hit }) => (
             <article key={n.id} className={`group flex cursor-pointer flex-col rounded-xl border bg-panel p-3 shadow-elev-1 transition-colors hover:border-neon/50 ${n.pinned ? "border-warn/50" : "border-line"}`} onClick={() => void open(n)}>
               <div className="flex items-start gap-2">
                 <h3 className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{n.title || n.text.split("\n")[0] || "Nota"}</h3>
@@ -294,7 +328,7 @@ export function Notebook({ openId = null, onOpened }: { openId?: string | null; 
                   <Pin size={13} />
                 </button>
               </div>
-              {(n.images ?? []).length > 0 && <NoteImage src={n.images[0]} className="mt-2 h-24 w-full rounded-md border border-line object-cover" />}
+              {hit ? <CaptureHit hit={hit} /> : (n.images ?? []).length > 0 && <NoteImage src={n.images[0]} className="mt-2 h-24 w-full rounded-md border border-line object-cover" />}
               <NoteBody text={n.title ? n.text : n.text.split("\n").slice(1).join("\n")} onToggle={(line) => {
                   const next = { ...n, text: toggleCheck(n.text, n.title ? line : line + 1) };
                   // Al momento en la lista: la siguiente casilla parte de esta, sin esperar al guardado.

@@ -125,6 +125,13 @@ export interface FillMap {
   status: FillMapStatus;
   /** Segundos desde 1970 del análisis del que sale (solo con `derived`; 0 si no). */
   scanAt: number;
+  /** "" si es el mapa de la unidad del sistema; si el último análisis fue de otro disco o carpeta, su ruta (el mapa va en `folder`). */
+  scope?: string;
+  folder?: FillGroup;
+  /** Medido leyendo la tabla de archivos del disco (modo técnico): segundos. */
+  fast?: boolean;
+  /** La unidad del sistema («C:»). */
+  drive?: string;
 }
 /** Algo que se puede borrar para liberar espacio. */
 export interface FillCandidate {

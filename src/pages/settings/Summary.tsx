@@ -2,7 +2,7 @@
 // donde se cambia. Solo lee; no cambia nada.
 import { ChevronRight, Loader2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { appcareApi, autoBackupApi, lockApi, logQuietly, storageApi, type AppInfo, type AutoBackupInfo, type LockStatus, type StorageInfo, type UpdateInfo } from "../../lib/api";
+import { appcareApi, autoBackupApi, lockApi, logQuietly, storageApi, type AppInfo, type AutoBackupInfo, type LockStatus, type StorageInfo, type UpdateInfo, updateLabel } from "../../lib/api";
 import { ago } from "../../lib/format";
 import { ACCENTS, effectiveZoom, usePrefs, ZOOMS } from "../../lib/prefs";
 import { getTheme } from "../../lib/theme";
@@ -74,7 +74,7 @@ export function Summary({ s, appInfo, onGo }: { s: SettingsProps["s"]; appInfo: 
         value={
           <>
             {appInfo ? `AdminOps ${appInfo.version}` : "…"}
-            {update && typeof update === "object" && <span className={`ml-2 text-xs ${update.newer ? "text-warn" : "text-ok"}`}>{update.newer ? `hay ${update.latest}` : "al día"}</span>}
+            {update && typeof update === "object" && <span className={`ml-2 text-xs ${update.newer ? "text-warn" : "text-ok"}`}>{update.newer ? `hay ${updateLabel(update)}` : "al día"}</span>}
           </>
         }
         note={

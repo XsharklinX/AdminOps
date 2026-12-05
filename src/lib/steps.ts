@@ -20,6 +20,12 @@ export function parseSteps(text: string): Step[] {
 }
 
 const CHECKS: [RegExp, Symptom][] = [
+  [/teclas filtro|teclas especiales|teclado no escribe/i, "keyboard"],
+  [/explorador se congela|explorador.*no responde/i, "explorer"],
+  [/no molestar|avisos de teams|notificaciones/i, "alerts"],
+  [/b[uú]squeda de windows|[ií]ndice de b[uú]squeda/i, "search"],
+  [/calculadora|recortes|apps de windows/i, "winapps"],
+  [/accesos? directos?/i, "shortcuts"],
   [/impresora|imprim|cola de impresi/i, "printer"],
   [/wi-?fi|inal[aá]mbric/i, "wifi"],
   [/internet|dns|\bred\b|conexi[oó]n|navegar/i, "internet"],

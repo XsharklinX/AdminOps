@@ -169,16 +169,7 @@ pub fn restore_drivers(app: tauri::AppHandle, name: String, tweaks: State<'_, Tw
         return Err("Esa copia ya no existe.".into());
     }
     let task = Task::new(&app, "drivers-restore").named("Restaurar drivers");
-    task.step("Instalando los drivers de la copia (puede tardar varios minutos)…");
-    let pattern = dir.join("*.inf").display().to_string();
-    let r = crate::ps::exec_opts("pnputil.exe", &["/add-driver", &pattern, "/subdirs", "/install"], task.opts(Some(Duration::from_secs(30 * 60))));
-    // pnputil devuelve error si alguno ya estaba instalado o no aplica: se considera bien si terminó.
-    let result = match r {
-        Ok(_) => Ok("Drivers de la copia instalados.".to_string()),
-        Err(e) if e.contains("3010") => Ok("Drivers instalados. Reinicia el equipo para terminar.".to_string()),
-        Err(e) if e.contains("259") => Ok("Todos los drivers de la copia ya estaban instalados o no aplican a este equipo.".to_string()),
-        Err(e) => Err(e),
-    };
+    let result = crate::drivers::install_from_dir(&dir, &task);
     tweaks.record(Op::Run, &format!("Restaurar drivers de la copia {name}"), &result);
     result
 }

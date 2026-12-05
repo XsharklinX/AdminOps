@@ -1183,6 +1183,13 @@ pub fn faultrec_region_done(app: tauri::AppHandle, region: Option<Region>) -> Re
     Ok(())
 }
 
+/// ¿Se está grabando la pantalla, a mano o con Vigilar? Solo mira (no se lleva el fallo de la última vez, que es de
+/// `faultrec_status`): la pastilla de modo técnico lo pregunta cada 5 s para no enseñar nombres de cuenta.
+#[tauri::command]
+pub fn faultrec_capturing() -> bool {
+    lock(&ACTIVE).is_some() || vigil::is_on()
+}
+
 /// Cómo va: grabando (y cuántos segundos), terminando de preparar las marcas, o el fallo de la última vez.
 #[tauri::command]
 pub fn faultrec_status() -> Status {

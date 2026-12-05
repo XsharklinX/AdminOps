@@ -1,4 +1,4 @@
-import { BadgeCheck, Bluetooth, Camera, Cloud, Compass, Gauge, Globe, Mail, MailWarning, Monitor, Printer, RefreshCcwDot, Usb, UserX, Volume2, Wifi, type LucideIcon } from "lucide-react";
+import { AppWindow, BadgeCheck, BellOff, Bluetooth, Camera, Cloud, Compass, FileSearch, FolderX, Gauge, Globe, Keyboard, Link2Off, Mail, MailWarning, Monitor, Printer, RefreshCcwDot, Usb, UserX, Volume2, Wifi, type LucideIcon } from "lucide-react";
 import type { Symptom } from "./api";
 
 // Síntomas de «Solucionar problemas» (también en la búsqueda global).
@@ -18,5 +18,11 @@ export const SYMPTOMS: { id: Symptom; title: string; hint: string; icon: LucideI
   { id: "browser", title: "Navegador raro o lento", hint: "Buscador cambiado, extensiones, «Administrado por tu organización»", icon: Compass, keywords: "navegador chrome edge firefox secuestrado buscador extensiones administrado organizacion lento cache" },
   { id: "license", title: "Licencias de Windows y Office", hint: "Tipo de licencia, clave de la placa, activación", icon: BadgeCheck, keywords: "licencia activacion windows office oem retail kms clave placa bios" },
   { id: "usb", title: "USB que se desconecta", hint: "Ratón, teclado o lector que se va y vuelve", icon: Usb, keywords: "usb desconecta raton teclado receptor ahorro energia puerto" },
+  { id: "keyboard", title: "El teclado no escribe", hint: "Hay que mantener las teclas, Mayús pegada, clic que se queda", icon: Keyboard, keywords: "teclado no escribe teclas filtro especiales mantener mayus pegada raton numerico clicklock accesibilidad" },
+  { id: "explorer", title: "El Explorador se congela", hint: "Tarda 30 s en abrir, «No responde» al abrir carpetas", icon: FolderX, keywords: "explorador congela no responde lento abrir carpetas acceso rapido recientes servidor red" },
+  { id: "alerts", title: "No me salen los avisos", hint: "Teams u Outlook no avisan, No molestar puesto", icon: BellOff, keywords: "avisos notificaciones no molestar concentracion teams outlook reunion no suena" },
+  { id: "search", title: "La búsqueda no encuentra nada", hint: "El archivo está, pero Inicio o el Explorador no lo encuentran", icon: FileSearch, keywords: "busqueda buscar indice indizacion no encuentra archivos inicio explorador" },
+  { id: "winapps", title: "Calculadora, Fotos o Recortes no abren", hint: "Apps de Windows que se cierran solas o no aparecen", icon: AppWindow, keywords: "calculadora fotos recortes paint bloc notas camara apps windows no abre se cierra store" },
+  { id: "shortcuts", title: "Accesos directos que no abren", hint: "Cambió el servidor o la letra de la unidad", icon: Link2Off, keywords: "accesos directos rotos no abren servidor letra unidad escritorio cambiar ruta lnk" },
   { id: "mail", title: "Correo que no sale o no llega", hint: "Spam, rechazos: MX, SPF, DKIM, DMARC y listas negras", icon: MailWarning, keywords: "correo spam rechazado dominio mx spf dkim dmarc smtp lista negra" },
 ];

@@ -54,6 +54,9 @@ const OFFICE_QUICK_CONFIRM =
 const OFFICE_ONLINE_CONFIRM =
   "Office pedirá cerrar Word, Excel, PowerPoint y Outlook (y Teams, si usa su complemento de Outlook): guarda antes lo que tengas abierto. La reparación en línea reinstala Office entero, necesita Internet y tarda unos 20 minutos. Úsala si la rápida no bastó.";
 
+const SEARCH_REBUILD_CONFIRM =
+  "Windows borra el índice de búsqueda y lo vuelve a hacer entero, por detrás. Tarda desde unos minutos hasta más de una hora según los archivos: mientras, la búsqueda encuentra solo parte de ellos. No se borra ningún archivo.";
+
 const CATALOG: Builtin[] = [
   {
     id: "sin-internet",
@@ -1037,6 +1040,110 @@ const CATALOG: Builtin[] = [
       { step: 1, kind: "fix", id: "repair.rdp-drops", label: "Arreglar cortes y pantalla negra" },
       { step: 2, kind: "fix", id: "repair.rdp-cache", label: "Vaciar la caché de imágenes" },
     ],
+  },
+  {
+    id: "teclado-no-escribe",
+    say: ["el teclado no escribe", "hay que mantener las teclas", "el teclado no funciona", "se quedó pegada la mayúscula", "el teclado numérico no escribe números", "el clic se queda pegado"],
+    title: "El teclado no escribe o hay que mantener las teclas",
+    problem:
+      "El teclado parece roto: no escribe, hay que dejar pulsada cada tecla, Mayús o Ctrl se quedan pegadas, el teclado numérico mueve el puntero o el clic se queda pegado. Casi siempre es una opción de accesibilidad que se encendió sin querer (mantener Mayús 8 segundos, pulsarla cinco veces…).",
+    solution: `1. Mira las opciones de accesibilidad del usuario: AdminOps → Solucionar problemas → «El teclado no escribe». Dice si están encendidas las teclas filtro, las teclas especiales, las teclas del ratón o el ClickLock, y desde cuándo.
+2. Apágalas y quita los atajos que las encienden, para que no vuelva a pasar. Si alguien las necesita, se vuelven a encender en Configuración → Accesibilidad → Teclado.
+3. Si siguen apagadas y el teclado no escribe, pruébalo en otro equipo o en otro puerto USB: entonces es el teclado, su receptor o el puerto.`,
+    tags: ["teclado", "teclas filtro", "teclas especiales", "accesibilidad"],
+    actions: [
+      { step: 1, kind: "page", id: "troubleshoot", focus: "keyboard", label: "Mirar el teclado" },
+      { step: 2, kind: "trouble", id: "acc.off", label: "Apagarlas y quitar los atajos" },
+    ],
+  },
+  {
+    id: "explorador-se-congela",
+    say: ["el explorador se congela", "el explorador no responde", "tarda mucho en abrir las carpetas", "se queda pensando al abrir el explorador", "explorador de archivos no responde"],
+    title: "El Explorador se congela al abrirlo",
+    problem:
+      "Al abrir el Explorador o una carpeta se queda «No responde» unos 30 segundos. Suele ser una carpeta de red que ya no existe (se cambió o se apagó el servidor), anclada en Acceso rápido o en Recientes, o una unidad de red desconectada: el Explorador la espera cada vez.",
+    solution: `1. Revisa las rutas de red del Explorador: AdminOps → Solucionar problemas → «El Explorador se congela». Prueba cada carpeta de red de Acceso rápido y de Recientes, y las unidades de red, con un tope de tiempo.
+2. Quita las que no responden. Las ancladas quedan apuntadas para volver a anclarlas cuando el servidor vuelva.
+3. Cierra todas las ventanas del Explorador y vuelve a abrirlo.
+4. Si sigue igual, mira la unidad de red que no responde (AdminOps → Red → Carpeta compartida) o desconéctala si ya no se usa.`,
+    tags: ["explorador", "congelado", "acceso rápido", "red"],
+    actions: [
+      { step: 1, kind: "page", id: "troubleshoot", focus: "explorer", label: "Revisar el Explorador" },
+      { step: 2, kind: "trouble", id: "exp.clean", label: "Quitar las rutas que no responden" },
+      { step: 4, kind: "page", id: "network", label: "Ir a Red" },
+    ],
+  },
+  {
+    id: "no-salen-avisos",
+    say: ["no me salen los avisos", "teams no me avisa", "no me llegan las notificaciones", "outlook no avisa de los correos", "no suenan las reuniones", "no me avisa de las reuniones"],
+    title: "No salen los avisos de Teams ni de Outlook",
+    problem:
+      "El usuario pierde reuniones o mensajes porque no le sale ningún aviso. Suele ser No molestar puesto (o un horario automático que lo enciende cada día), las notificaciones de Windows apagadas o las de Teams u Outlook apagadas en Configuración.",
+    solution: `1. Comprueba los avisos: AdminOps → Solucionar problemas → «No me salen los avisos». Dice si No molestar está activado, si las notificaciones de Windows están encendidas y cómo están las de Teams y Outlook.
+2. Activa los avisos de Teams y Outlook (y el interruptor general, si estaba apagado).
+3. Si No molestar está activado, apágalo en su página. Si vuelve cada día, quita el horario: «Activar No molestar automáticamente».
+4. Si Windows está bien y Teams sigue sin avisar, revisa sus propios avisos: Teams → Configuración → Notificaciones.`,
+    tags: ["avisos", "notificaciones", "no molestar", "teams", "outlook"],
+    actions: [
+      { step: 1, kind: "page", id: "troubleshoot", focus: "alerts", label: "Comprobar los avisos" },
+      { step: 2, kind: "trouble", id: "ntf.on", label: "Activar los avisos de Teams y Outlook" },
+    ],
+  },
+  {
+    id: "busqueda-no-encuentra",
+    say: ["la búsqueda no encuentra nada", "no encuentro el archivo pero está", "el buscador de windows no funciona", "buscar en inicio no encuentra", "el explorador no encuentra los archivos"],
+    title: "La búsqueda de Windows no encuentra los archivos",
+    problem:
+      "El archivo está en Documentos o en otro disco, pero el menú Inicio o el Explorador no lo encuentran. O el servicio de búsqueda está parado, o el índice está vacío o dañado, o la carpeta no está incluida.",
+    solution: `1. Revisa el índice: AdminOps → Solucionar problemas → «La búsqueda no encuentra nada». Dice si el servicio funciona, cuántos elementos tiene el índice y qué carpetas incluye.
+2. Si la carpeta no está incluida, inclúyela (pide pasar a modo técnico).
+3. Si el índice está vacío o dañado, reconstrúyelo (pide pasar a modo técnico). Se rehace por detrás, sin cortar el trabajo; mientras, la búsqueda encuentra solo parte de los archivos.
+4. Si el servicio de búsqueda está apagado, enciéndelo: hay «optimizadores» que lo deshabilitan.`,
+    tags: ["búsqueda", "índice", "indización", "windows search"],
+    actions: [
+      { step: 1, kind: "page", id: "troubleshoot", focus: "search", label: "Revisar el índice" },
+      { step: 3, kind: "trouble", id: "idx.rebuild", label: "Reconstruir el índice", confirm: SEARCH_REBUILD_CONFIRM },
+    ],
+  },
+  {
+    id: "apps-windows-no-abren",
+    say: ["la calculadora no abre", "fotos no abre", "recortes no funciona", "la app se cierra sola", "no aparece la calculadora", "paint no abre"],
+    title: "Calculadora, Fotos o Recortes no abren",
+    problem:
+      "Las apps que vienen con Windows se abren y se cierran solas, o ni aparecen en el menú Inicio. Suele ser su registro para el usuario, que se estropea tras una actualización a medias o un perfil copiado.",
+    solution: `1. Revisa las apps de Windows: AdminOps → Solucionar problemas → «Calculadora, Fotos o Recortes no abren». Dice cuáles tienen el registro dañado, cuáles se han cerrado solas esta semana y cuáles faltan.
+2. Vuelve a registrarlas: no se pierde nada. Las que faltan se reinstalan desde la Microsoft Store.
+3. Si una sigue sin abrir, en Configuración → Aplicaciones → la app → Opciones avanzadas → «Restablecer» (borra sus datos guardados, como el historial de la Calculadora).`,
+    tags: ["apps", "calculadora", "fotos", "recortes", "store"],
+    actions: [
+      { step: 1, kind: "page", id: "troubleshoot", focus: "winapps", label: "Revisar las apps" },
+      { step: 2, kind: "trouble", id: "apx.all", label: "Arreglar las que fallan" },
+    ],
+  },
+  {
+    id: "accesos-directos-rotos",
+    say: ["los accesos directos no abren", "cambiaron el servidor y no abre nada", "el acceso directo del escritorio no funciona", "cambió la letra de la unidad", "dice que el elemento no está disponible"],
+    title: "Accesos directos rotos tras cambiar de servidor o de letra",
+    problem:
+      "Cambia el servidor o la letra de una unidad y los accesos directos del Escritorio, del menú Inicio o de la barra de tareas dejan de abrir («El elemento al que hace referencia este acceso directo no está disponible»).",
+    solution: `1. Busca los rotos: AdminOps → Solucionar problemas → «Accesos directos que no abren». Salen agrupados por el sitio que falta (\\\\servidor-viejo\\carpeta o la letra), con el sitio nuevo propuesto.
+2. Mira la vista previa: dice cuáles abrirán con el sitio nuevo. Si no es el bueno, escribe el correcto.
+3. Arréglalos todos de una vez. Antes se guarda una copia de cada uno en los datos de AdminOps.`,
+    tags: ["accesos directos", "servidor", "letra de unidad", "escritorio"],
+    actions: [{ step: 1, kind: "page", id: "troubleshoot", focus: "shortcuts", label: "Buscar los accesos rotos" }],
+  },
+  {
+    id: "impresion-cortada-doble-cara",
+    say: ["las hojas salen cortadas", "imprime a doble cara sin querer", "imprime en color y no quiero", "sale en a4 y el papel es carta", "se gasta el tóner de color", "imprime en oficio"],
+    title: "Las hojas salen cortadas, a doble cara o en color sin querer",
+    problem:
+      "Una impresora instalada en A4 corta los documentos en papel Carta (o al revés), otra imprime a doble cara o en color por defecto y se gasta el tóner caro. Son sus preferencias de impresión: las del usuario o las de la impresora.",
+    solution: `1. Abre las preferencias: AdminOps → Gestión → Impresoras y carpetas → «Preferencias de impresión». Sale, por impresora, el papel, las caras y el color que usa el usuario y los de la impresora para todos.
+2. Elige Carta, Oficio o A4, una o dos caras y color o blanco y negro.
+3. Déjalas fijas solo para este usuario o, en modo técnico, para todos (las impresoras de este equipo; las conectadas desde un servidor se cambian en el servidor).
+4. Quien ya había cambiado sus preferencias en su sesión conserva las suyas: cámbialas también con «Solo este usuario» en su sesión.`,
+    tags: ["impresora", "papel", "carta", "a4", "doble cara", "color"],
+    actions: [{ step: 1, kind: "page", id: "printers", label: "Ir a Impresoras" }],
   },
 ];
 

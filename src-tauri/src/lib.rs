@@ -3,6 +3,9 @@ mod avstate;
 mod browseraudit;
 mod sharecheck;
 mod timecheck;
+// Arreglos de oficina de la tanda «la próxima versión»: accesos directos rotos (N7) y preferencias de impresión (N10).
+mod printprefs;
+mod shortcutfix;
 mod bootlog;
 mod comms;
 mod desktopicons;
@@ -79,6 +82,9 @@ mod crashmark;
 mod ocr;
 mod discovery;
 mod quicknote;
+mod quickprobe;
+mod barfile;
+mod mainmem;
 mod paths;
 mod people;
 mod portable_exit;
@@ -429,6 +435,8 @@ pub fn run() {
             rocketplus::start_brain(app.handle().clone());
             // Vigilante de la ventana del cohete (la reabre si se cierra sola).
             rocketguard::start(app.handle().clone());
+            // La ventana principal en la bandeja gasta menos memoria.
+            mainmem::start(app.handle().clone());
             // Lo que se enchufa y se quita (Hardware → Conectados). También a salvo: su ventana oculta
             // es la que avisa a Pantallas de que cambió un monitor.
             connected::start(app.handle().clone());
@@ -655,6 +663,9 @@ pub fn run() {
             paths::open_app_folder,
             task::cancel_task,
             drivers::backup_drivers,
+            drivers::driver_copy_scan,
+            drivers::driver_copy_save,
+            drivers::driver_copy_install,
             hardware::hardware_inventory,
             connected::connected_list,
             connected::connected_recent,
@@ -671,6 +682,7 @@ pub fn run() {
             faultrec::faultrec_monitors,
             faultrec::faultrec_start,
             faultrec::faultrec_status,
+            faultrec::faultrec_capturing,
             faultrec::faultrec_stop,
             faultrec::faultrec_pause,
             faultrec::faultrec_resume,
@@ -916,10 +928,19 @@ pub fn run() {
             avstate::av_remove_stale,
             avstate::av_enable_defender,
             sharecheck::share_check,
+            quickprobe::quick_ping,
+            quickprobe::quick_port,
+            quickprobe::open_share,
+            barfile::bar_file_info,
             sharecheck::share_forget_credential,
             sharecheck::share_close_connections,
             sharecheck::share_private_network,
             timecheck::time_check,
+            shortcutfix::shortcuts_broken,
+            shortcutfix::shortcuts_preview,
+            shortcutfix::shortcuts_retarget,
+            printprefs::print_prefs,
+            printprefs::print_prefs_set,
             browseraudit::browser_audit,
             browseraudit::browser_remove_extension,
             browseraudit::browser_open_reset,

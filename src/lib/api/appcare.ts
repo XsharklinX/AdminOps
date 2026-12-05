@@ -49,6 +49,15 @@ export interface UpdateInfo {
   published: boolean;
   /** Es la versión portable: «Al cerrar AdminOps» no está disponible. */
   portable?: boolean;
+  /** Mismo número que la instalada, pero otro programa: se volvió a publicar corregida (va con `newer`). */
+  revised?: boolean;
+  /** Cuándo se publicó en GitHub (ISO 8601, "" si no se sabe). */
+  publishedAt?: string;
+}
+
+/** Cómo se nombra la versión ofrecida: «1.5.4», o «1.5.4 revisada» si se volvió a publicar con el mismo número. */
+export function updateLabel(u: { latest: string; revised?: boolean }): string {
+  return u.revised ? `${u.latest} revisada` : u.latest;
 }
 
 /** Si el equipo tiene la vuelta automática a la versión anterior, y si no, por qué (1.5.4). */

@@ -51,6 +51,8 @@ pub const PROTECTED: &[&str] = &[
     "learned.json",
     "vaults.json",
     "app-lists.json",
+    // Las carpetas de red que AdminOps quitó de Acceso rápido (rutas con nombres de servidores y de usuarios).
+    "explorador-quitadas.json",
 ];
 
 pub const LOCKED_MSG: &str = "Los datos de AdminOps están cifrados: desbloquea AdminOps con tu PIN o contraseña (o con la clave de rescate) para guardarlos.";
@@ -343,6 +345,8 @@ pub fn unlock_with(secret: &str) -> bool {
             log::warn!("Cifrado de datos: {e}");
         }
     }
+    // Las capturas de las notas que no se pudieron leer con todo bloqueado.
+    crate::notebook::after_unlock();
     true
 }
 
@@ -425,6 +429,7 @@ pub fn unlock_recovery(input: &str) -> bool {
     let c = load();
     let Some(k) = b64().decode(&c.by_recovery).ok().and_then(|b| unwrap(&b, &clean_recovery(input), c.iterations.max(1))) else { return false };
     *KEY.lock().unwrap_or_else(|e| e.into_inner()) = Some(k);
+    crate::notebook::after_unlock();
     true
 }
 

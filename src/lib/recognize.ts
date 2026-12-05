@@ -14,7 +14,7 @@ import { editDistance, tolerance } from "./palette";
 // update»): eso es «dudoso» y se ofrece al final, sin tapar lo que ya
 // encontraba Ctrl+K.
 
-export type RecognizedKind = "ticket" | "ip" | "extension" | "printer" | "computer" | "person";
+export type RecognizedKind = "ticket" | "ip" | "share" | "extension" | "printer" | "computer" | "person";
 
 export interface Recognized {
   kind: RecognizedKind;
@@ -24,6 +24,8 @@ export interface Recognized {
 }
 
 const IP = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+/** Ruta de red: dos barras, el servidor (nombre o IP) y, si acaso, la carpeta y subcarpetas. */
+const UNC = /^[\\/]{2}[a-z0-9][a-z0-9.-]{0,62}([\\/][^\\/:*?"<>|]+)*[\\/]?$/i;
 /** Nombre de equipo: letras, un guion o subrayado, y al menos un número (PC-CONTA-03, LAP_RRHH2). */
 const COMPUTER = /^[a-z][a-z0-9]{1,6}[-_][a-z0-9-_]*\d[a-z0-9-_]*$/i;
 /** Usuario del dominio (maria.perez, m_perez) o con el dominio delante (EMPRESA\maria.perez). */
@@ -52,6 +54,8 @@ export function recognize(raw: string): Recognized | null {
   if (v.length < 2 || v.length > 64) return null;
   if (/^#\d{2,}$/.test(v)) return { kind: "ticket", value: v, sure: true };
   if (IP.test(v)) return { kind: "ip", value: v, sure: true };
+  // Ruta de red: \\servidor o \\servidor\carpeta (también con / en vez de \).
+  if (UNC.test(v)) return { kind: "share", value: v.replace(/\//g, "\\").replace(/\\+$/, ""), sure: true };
   // Extensión: 3 a 5 cifras. Más largo es un teléfono o un número de serie.
   if (/^\d{3,5}$/.test(v)) return { kind: "extension", value: v, sure: true };
   if (PRINTER.test(v) && !SCANNING.test(plain(v))) return { kind: "printer", value: v, sure: true };

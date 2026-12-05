@@ -8,7 +8,7 @@ import { SlideMark } from "./SlideMark";
 import { useNarrow } from "../lib/useNarrow";
 import { useFlip, useReorder } from "../lib/reorder";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { type UpdateInfo } from "../lib/api";
+import { type UpdateInfo, updateLabel } from "../lib/api";
 import { getPrefs, setSidebar, usePrefs, type NavLayout } from "../lib/prefs";
 import { goToPage } from "../lib/navigate";
 import type { Badge } from "../lib/machineState";
@@ -810,7 +810,7 @@ export function Sidebar({
             className="mx-2.5 mb-2 flex flex-col gap-0.5 rounded-lg border border-neon/40 bg-neon/5 px-3 py-2.5 text-left transition-colors hover:border-neon"
             title={update.installable ? "Ver novedades e instalar sin salir de AdminOps" : "Ver la versión nueva en Ajustes → Acerca de"}
           >
-            <span className="text-xs text-neon">Versión {update.latest} disponible</span>
+            <span className="text-xs text-neon">Versión {updateLabel(update)} disponible</span>
             <span className="text-[13px] text-ink">{update.installable ? "Ver novedades y actualizar" : "Ver novedades y descargar"}</span>
           </button>
         )}

@@ -47,3 +47,5 @@ export * from "./usb";
 export * from "./lostwin";
 export * from "./webnotif";
 export * from "./officeproblems";
+export * from "./officefixes";
+export * from "./quickprobe";

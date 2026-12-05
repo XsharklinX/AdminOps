@@ -1,14 +1,17 @@
-// «¿Qué está llenando el disco?»: un mapa rápido de las carpetas grandes del usuario y del sistema, y lo que se
-// puede borrar de ellas (Descargas viejas, instaladores, Windows.old, caché de Teams, papelera). Lo medido viene
-// del Rust (sin entrar en enlaces y con tope de tiempo); aquí solo se enseña y se marca.
+// «Qué ocupa C: y qué puedes liberar»: un mapa rápido de las carpetas grandes del usuario y del sistema y, debajo,
+// UNA sola lista de lo que se puede borrar (Descargas viejas, instaladores, Windows.old, caché de Teams, papelera,
+// temporales, caché de Windows Update, hibernación): cada cosa una vez, con una cifra; al pasar por una fila se
+// ilumina su parte del mapa. Si el último análisis fue de otro disco, una memoria o una subcarpeta, el mapa es el
+// de eso. Lo medido viene del Rust (sin entrar en enlaces y con tope de tiempo); aquí solo se enseña y se marca.
 import { Check, ChevronDown, ChevronRight, Loader2, PieChart, RefreshCw, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { InlineCommand } from "./ActionCommand";
 import { useConfirm, useToast } from "./feedback";
 import { Button, Card, Notice } from "./ui";
 import { toolsApi, tweaksApi, type FillCandidate, type FillGroup, type FillMap, type FillMeasure, type FillReviewItem } from "../lib/api";
 import { ago, bytes } from "../lib/format";
 import { percent as sharePercent } from "../lib/spaceView";
-import { orderCleanups, pickedSize } from "../lib/spaceFill";
+import { ADMIN_CLEANUPS, checkedFirst, MEASURED_ON_CHECK, mapPartOf, mergeFreeable, orderCleanups, pickedSize } from "../lib/spaceFill";
 
 /** El último mapa medido (se repite al volver a la página sin medir otra vez durante un rato). */
 let cached: { at: number; map: FillMap } | null = null;
@@ -19,8 +22,12 @@ const CACHE_MS = 10 * 60_000;
 /** Lo que va de cada lista para revisar: sus elementos y cuáles están marcados. */
 type Review = { items: FillReviewItem[]; picked: Set<string> };
 
-function Bar({ title, group }: { title: string; group: FillGroup }) {
+/** Las listas que se revisan elemento a elemento antes de borrar (lo de Descargas). */
+const REVIEW = ["old-downloads", "old-installers"];
+
+function Bar({ title, group, highlight }: { title: string; group: FillGroup; /** La parte que se ilumina (la fila de abajo que señala el ratón). */ highlight?: string | null }) {
   if (group.total === 0) return null;
+  const lit = (name: string) => !highlight || name === highlight;
   return (
     <div className="min-w-0">
       <div className="mb-1 flex items-baseline justify-between gap-2 text-xs">
@@ -32,7 +39,7 @@ function Bar({ title, group }: { title: string; group: FillGroup }) {
           <div
             key={i.name}
             title={`${i.name} · ${i.partial ? "al menos " : ""}${bytes(i.size)} (${sharePercent(i.size, group.total)})`}
-            className="h-full border-r border-void last:border-r-0"
+            className={`h-full border-r border-void transition-opacity last:border-r-0 ${lit(i.name) ? "" : "opacity-30"} ${highlight && i.name === highlight ? "outline-2 -outline-offset-2 outline-ink" : ""}`}
             style={{
               width: `${(i.size / group.total) * 100}%`,
               minWidth: 2,
@@ -45,7 +52,7 @@ function Bar({ title, group }: { title: string; group: FillGroup }) {
       </div>
       <ul className="mt-1.5 grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
         {group.items.map((i) => (
-          <li key={i.name} className="flex min-w-0 items-baseline gap-2 text-[11px]">
+          <li key={i.name} className={`flex min-w-0 items-baseline gap-2 rounded px-1 text-[11px] ${highlight && i.name === highlight ? "bg-neon/10" : ""}`}>
             <span className="min-w-0 flex-1 truncate text-dim" title={i.name}>
               {i.name}
             </span>
@@ -61,7 +68,23 @@ function Bar({ title, group }: { title: string; group: FillGroup }) {
   );
 }
 
-export function SpaceFill({ onFreed, scanRev = 0 }: { onFreed?: () => void; /** Sube cuando empieza o acaba un análisis (Space.tsx). */ scanRev?: number }) {
+export function SpaceFill({
+  onFreed,
+  onCleanup,
+  scanRev = 0,
+  freedRev = 0,
+  isAdmin = true,
+}: {
+  /** Modo técnico: en modo usuario las limpiezas que piden administrador no se pueden marcar. */
+  isAdmin?: boolean;
+  onFreed?: () => void;
+  /** Ir a Limpieza (el resto de limpiezas del catálogo). */
+  onCleanup?: () => void;
+  /** Sube cuando empieza o acaba un análisis (Space.tsx). */
+  scanRev?: number;
+  /** Sube cuando se borra algo desde otra parte de Espacio (archivos, duplicados): la lista se vuelve a medir. */
+  freedRev?: number;
+}) {
   const [map, setMap] = useState<FillMap | null>(cached && Date.now() - cached.at < CACHE_MS ? cached.map : null);
   const hadMap = useRef(map !== null);
   const [mapError, setMapError] = useState<string | null>(null);
@@ -78,11 +101,17 @@ export function SpaceFill({ onFreed, scanRev = 0 }: { onFreed?: () => void; /** 
   /** Las que no se midieron porque había un análisis en marcha: se vuelven a pedir al acabar. */
   const [waitingKeys, setWaitingKeys] = useState<Set<string>>(new Set());
   const [checked, setChecked] = useState<Set<string>>(new Set());
+  /** Las filas que ya se enseñaron alguna vez: sus marcas de fábrica no se vuelven a poner. */
+  const offered = useRef<Set<string>>(new Set());
+  /** En modo usuario no se puede marcar lo que pide administrador (fallaría al liberar). */
+  const locked = (key: string) => !isAdmin && ADMIN_CLEANUPS.includes(key);
   const [reviews, setReviews] = useState<Record<string, Review | "loading">>({});
   const [open, setOpen] = useState<string | null>(null);
   const [working, setWorking] = useState<string | null>(null);
   /** Se liberó algo después del análisis del que sale el mapa: el mapa va atrasado. */
   const [freedSinceScan, setFreedSinceScan] = useState(false);
+  /** La parte del mapa que se ilumina: la de la fila señalada. */
+  const [hover, setHover] = useState<string | null>(null);
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
 
@@ -119,20 +148,52 @@ export function SpaceFill({ onFreed, scanRev = 0 }: { onFreed?: () => void; /** 
     setRefined({});
     setRefining(new Set());
     setWaitingKeys(new Set());
+    // Primero los candidatos y después «Qué puedes liberar» (temporales, Windows Update, hibernación): miden con el
+    // mismo candado y, a la vez, los candidatos saldrían sin medir.
+    // Lo que se borra sin pensarlo viene marcado la primera vez que sale; al volver a medir (tras liberar o borrar
+    // archivos) se quedan las marcas del técnico, también lo que desmarcó.
+    const markFirst = (keys: string[]) => {
+      const fresh = keys.filter((k) => checkedFirst(isAdmin).includes(k) && !offered.current.has(k));
+      for (const k of keys) offered.current.add(k);
+      if (fresh.length) setChecked((s) => new Set([...s, ...fresh]));
+    };
+    const extras = (base: FillCandidate[]) =>
+      toolsApi
+        .spaceFreeable()
+        .then((f) => {
+          if (id !== loadId.current) return;
+          const merged = mergeFreeable(base, f);
+          setCands(merged);
+          markFirst(merged.filter((x) => !base.some((b) => b.key === x.key)).map((x) => x.key));
+        })
+        .catch(() => {});
     toolsApi
       .spaceFillCandidates()
       .then((c) => {
         if (id !== loadId.current) return;
         setCands(c);
-        // Solo la caché de Teams viene marcada de entrada; lo demás lo marca el técnico.
-        setChecked(new Set(c.filter((x) => x.key === "teams-cache").map((x) => x.key)));
+        markFirst(c.map((x) => x.key));
+        void extras(c);
       })
-      .catch(() => id === loadId.current && setCands([]));
-  }, []);
+      .catch(() => {
+        if (id !== loadId.current) return;
+        setCands([]);
+        void extras([]);
+      });
+  }, [isAdmin]);
   useEffect(() => {
     if (!hadMap.current) loadMap(false);
     loadCands();
   }, [loadMap, loadCands]);
+  // Se borró algo desde otra parte de Espacio: la lista se vuelve a medir.
+  const firstFreed = useRef(true);
+  useEffect(() => {
+    if (firstFreed.current) {
+      firstFreed.current = false;
+      return;
+    }
+    loadCands();
+  }, [freedRev, loadCands]);
 
   // Empieza o acaba un análisis: lo medido se queda; lo demás se vuelve a sacar (o a poner en espera).
   const firstRev = useRef(true);
@@ -167,11 +228,12 @@ export function SpaceFill({ onFreed, scanRev = 0 }: { onFreed?: () => void; /** 
     return () => clearInterval(t);
   }, [waitingMap, loadMap]);
 
-  // Al marcar Teams, Windows.old o la papelera se mide su tamaño exacto (no se mide al abrir).
+  // Al marcar Teams, Windows.old o la papelera se mide su tamaño exacto (no se mide al abrir). Los temporales y la
+  // caché de Windows Update ya vienen medidos.
   useEffect(() => {
     for (const c of cands ?? []) {
       const key = c.key;
-      if (!c.tweak || !checked.has(key) || refined[key] || refining.has(key) || waitingKeys.has(key)) continue;
+      if (!c.tweak || !MEASURED_ON_CHECK.includes(key) || !checked.has(key) || refined[key] || refining.has(key) || waitingKeys.has(key)) continue;
       const id = loadId.current;
       setRefining((s) => new Set(s).add(key));
       void toolsApi
@@ -243,7 +305,7 @@ export function SpaceFill({ onFreed, scanRev = 0 }: { onFreed?: () => void; /** 
   // Mientras se afina lo marcado, «Liberar» espera: el tamaño que se confirma tiene que ser el exacto.
   // Lo que espera a que acabe un análisis no bloquea: se libera con el tamaño que dijo al abrir.
   // Lo nunca medido sí espera: no se lanza una limpieza (Windows.old) sin saber cuánto quita.
-  const refiningMarked = list.some((c) => c.tweak && checked.has(c.key) && !refined[c.key] && !(waitingKeys.has(c.key) && c.measured));
+  const refiningMarked = list.some((c) => c.tweak && MEASURED_ON_CHECK.includes(c.key) && checked.has(c.key) && !refined[c.key] && !(waitingKeys.has(c.key) && c.measured));
   /** Lo que se dice de su tamaño en el diálogo: «≥» si es lo mínimo, «aprox.» si espera a afinarse. */
   const sizeNote = (c: FillCandidate) =>
     `${!refined[c.key] && waitingKeys.has(c.key) ? "aprox. " : ""}${cleanPartial(c) ? "≥ " : ""}${bytes(cleanSize(c))}`;
@@ -286,6 +348,9 @@ export function SpaceFill({ onFreed, scanRev = 0 }: { onFreed?: () => void; /** 
           {tweaks.some((c) => c.key === "recycle-bin") && <Notice tone="warn">Vaciar la papelera no se puede deshacer.</Notice>}
           {tweaks.some((c) => c.key === "windows-old") && (
             <Notice tone="warn">Al quitar Windows.old ya no se puede volver a la versión anterior de Windows. Tarda unos minutos y pide administrador.</Notice>
+          )}
+          {tweaks.some((c) => c.key.endsWith("temp") || c.key === "update-cache") && (
+            <p className="text-[12px] text-mute">De los temporales, lo que algún programa tenga abierto ahora se queda: por eso puede liberarse algo menos.</p>
           )}
           <p className="text-[12px] text-mute">Todo queda apuntado en el Historial.</p>
         </div>
@@ -330,18 +395,23 @@ export function SpaceFill({ onFreed, scanRev = 0 }: { onFreed?: () => void; /** 
     onFreed?.();
   };
 
+  const drive = map?.drive || "C:";
+  /** El último análisis fue de otro disco, una memoria o una subcarpeta: el mapa es el de eso. */
+  const scope = map?.status === "derived" && map.scope ? map.scope : null;
+
   return (
     <Card
-      title="¿Qué está llenando el disco?"
+      title={scope ? `Qué ocupa ${scope}` : `Qué ocupa ${drive} y qué puedes liberar`}
       icon={<PieChart size={14} />}
       className="col-span-12"
       right={
         <button
           onClick={() => loadMap(true)}
-          disabled={mapBusy !== null || map?.status === "waiting" || map?.status === "none"}
+          disabled={mapBusy !== null || map?.status === "waiting" || (map?.status === "none" && !scope)}
+          title={scope ? `Medir las carpetas grandes de ${drive} (el mapa de ${scope} sale del análisis)` : undefined}
           className="flex items-center gap-1 text-[11px] text-mute hover:text-ink disabled:opacity-40"
         >
-          <RefreshCw size={11} /> Medir otra vez
+          <RefreshCw size={11} /> {scope ? `Medir ${drive}` : "Medir otra vez"}
         </button>
       }
     >
@@ -352,7 +422,8 @@ export function SpaceFill({ onFreed, scanRev = 0 }: { onFreed?: () => void; /** 
       ) : !map ? (
         mapBusy === "measure" ? (
           <p className="flex items-center gap-2 text-sm text-mute">
-            <Loader2 size={13} className="animate-spin" /> Midiendo las carpetas grandes… tarda como mucho unos 40 segundos y puedes seguir usando AdminOps.
+            <Loader2 size={13} className="animate-spin" /> Midiendo las carpetas grandes… En modo técnico son unos segundos (se lee la tabla del disco); si no, como
+            mucho unos 40. Puedes seguir usando AdminOps.
           </p>
         ) : (
           <Loader2 size={13} className="animate-spin text-mute" />
@@ -363,13 +434,24 @@ export function SpaceFill({ onFreed, scanRev = 0 }: { onFreed?: () => void; /** 
         </p>
       ) : map.status === "none" ? (
         <Button onClick={() => loadMap(true)}>
-          <PieChart size={13} /> Medir qué llena el disco
+          <PieChart size={13} /> Medir qué llena {drive}
         </Button>
+      ) : scope ? (
+        <>
+          {map.folder && map.folder.total > 0 ? (
+            <Bar title={scope} group={map.folder} />
+          ) : (
+            <p className="text-sm text-mute">No hay nada que enseñar: lo analizado está vacío o son archivos pequeños.</p>
+          )}
+          <p className="mt-2 text-[11px] text-mute">
+            Sacado del análisis de {scope} ({ago(map.scanAt)}). Lo que se puede liberar, abajo, es siempre de {drive}.
+          </p>
+        </>
       ) : (
         <>
           <div className="grid gap-5 lg:grid-cols-2">
-            <Bar title="Usuario de esta sesión" group={map.user} />
-            <Bar title="Sistema" group={map.system} />
+            <Bar title="Usuario de esta sesión" group={map.user} highlight={hover} />
+            <Bar title="Sistema" group={map.system} highlight={hover} />
           </div>
           {map.user.total === 0 && map.system.total === 0 && <p className="text-sm text-mute">No se pudo medir ninguna carpeta.</p>}
           <p className="mt-2 text-[11px] text-mute">
@@ -379,7 +461,9 @@ export function SpaceFill({ onFreed, scanRev = 0 }: { onFreed?: () => void; /** 
                 {freedSinceScan && " Aún no refleja lo que acabas de liberar: pulsa «Medir otra vez» para verlo al día."}
               </>
             ) : (
-              <>Medido en {map.seconds.toFixed(1)} s, sin entrar en enlaces ni contar lo que solo está en la nube.</>
+              <>
+                Medido en {map.seconds.toFixed(1)} s{map.fast ? " leyendo la tabla del disco" : ""}, sin entrar en enlaces ni contar lo que solo está en la nube.
+              </>
             )}
             {map.partial && " No dio tiempo a medirlo todo: lo marcado con «≥» es al menos esa cantidad."}
           </p>
@@ -388,32 +472,42 @@ export function SpaceFill({ onFreed, scanRev = 0 }: { onFreed?: () => void; /** 
 
       <div className="mt-4 border-t border-line pt-3">
         <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium text-ink">
-          <Sparkles size={12} className="text-neon" /> Se puede borrar
+          <Sparkles size={12} className="text-neon" /> {scope ? `Qué puedes liberar en ${drive}` : "Qué puedes liberar"}
         </h3>
         {cands === null ? (
           <p className="flex items-center gap-2 text-sm text-mute">
             <Loader2 size={13} className="animate-spin" /> Buscando lo que se puede quitar…
           </p>
         ) : list.length === 0 ? (
-          <p className="text-sm text-mute">No hay nada claro que quitar: ni Descargas viejas, ni Windows.old, ni caché de Teams, ni papelera con cosas.</p>
+          <p className="text-sm text-mute">No hay nada claro que quitar: ni Descargas viejas, ni Windows.old, ni temporales, ni caché de Teams, ni papelera con cosas.</p>
         ) : (
           <ul className="space-y-2">
             {list.map((c) => {
               const r = reviews[c.key];
               const rev = reviewOf(c.key);
               const isOpen = open === c.key;
-              // Solo una explicación (Descargas es un enlace): ni se marca ni se revisa.
-              const info = c.key === "downloads-link";
+              // Solo una explicación (Descargas es un enlace, la hibernación es un ajuste): ni se marca ni se revisa.
+              const info = !c.tweak && !REVIEW.includes(c.key);
+              const part = scope ? null : mapPartOf(c.key);
               return (
-                <li key={c.key} className="rounded-lg border border-line px-3 py-2">
+                <li
+                  key={c.key}
+                  onMouseEnter={() => setHover(part)}
+                  onMouseLeave={() => setHover(null)}
+                  onFocus={() => setHover(part)}
+                  onBlur={() => setHover(null)}
+                  className={`rounded-lg border px-3 py-2 transition-colors ${part && hover === part ? "border-neon/50" : "border-line"}`}
+                >
                   <div className="flex items-start gap-3">
                     {info ? null : c.tweak ? (
                       <input
                         type="checkbox"
-                        checked={checked.has(c.key)}
+                        checked={checked.has(c.key) && !locked(c.key)}
+                        disabled={locked(c.key)}
+                        title={locked(c.key) ? "Pide modo técnico" : undefined}
                         onChange={() => toggleCand(c.key)}
                         aria-label={`Marcar ${c.name}`}
-                        className="mt-1 shrink-0 accent-[var(--color-neon)]"
+                        className="mt-1 shrink-0 accent-[var(--color-neon)] disabled:opacity-40"
                       />
                     ) : (
                       <input
@@ -432,6 +526,7 @@ export function SpaceFill({ onFreed, scanRev = 0 }: { onFreed?: () => void; /** 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline gap-2">
                         <span className="truncate text-sm text-ink">{c.name}</span>
+                        {info && c.size > 0 && <span className="ml-auto shrink-0 font-mono text-sm text-mute">{bytes(c.size)}</span>}
                         {!info &&
                           (!c.tweak && c.partial && c.size === 0 && !rev ? (
                             <span className="ml-auto shrink-0 text-[11px] text-mute">Sin medir · abre la lista</span>
@@ -452,6 +547,11 @@ export function SpaceFill({ onFreed, scanRev = 0 }: { onFreed?: () => void; /** 
                           ))}
                       </div>
                       <p className="text-[11px] text-mute">{c.detail}</p>
+                      {c.tweak ? (
+                        <InlineCommand id={c.tweak} className="mt-1" />
+                      ) : (
+                        c.key === "hibernation" && <InlineCommand id="performance.hibernation" className="mt-1" />
+                      )}
                       {!c.tweak && !info && (
                         <button onClick={() => void review(c)} className="mt-1 flex items-center gap-1 text-[11px] text-neon hover:underline">
                           {isOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
@@ -498,7 +598,13 @@ export function SpaceFill({ onFreed, scanRev = 0 }: { onFreed?: () => void; /** 
         )}
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <p className="min-w-0 flex-1 text-[11px] text-mute">
-            Solo se borra lo que esté marcado. Descargas va a la papelera; la papelera y Windows.old no se pueden recuperar.
+            Solo se borra lo que esté marcado. Los temporales y la caché de Teams vienen marcados: se pueden borrar sin pensarlo. Descargas va a la
+            papelera; la papelera y Windows.old no se pueden recuperar.
+            {onCleanup && (
+              <button onClick={onCleanup} className="ml-1 inline-flex items-center gap-0.5 text-neon hover:underline">
+                Más limpiezas <ChevronRight size={11} />
+              </button>
+            )}
           </p>
           <Button onClick={free} disabled={total === 0 || working !== null || refiningMarked}>
             {working ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
