@@ -345,7 +345,7 @@ fn remove_desktop_shortcuts() {
 }
 
 #[tauri::command(async)]
-fn install(app: tauri::AppHandle, dir: String, desktop: bool, close_app: bool) -> Result<String, String> {
+fn install(app: tauri::AppHandle, dir: String, desktop: bool, close_app: bool, bar: Option<bool>) -> Result<String, String> {
     if PAYLOAD.is_empty() {
         return Err("Este instalador se compiló sin AdminOps dentro.".into());
     }
@@ -365,7 +365,7 @@ fn install(app: tauri::AppHandle, dir: String, desktop: bool, close_app: bool) -
 
     let tmp = std::env::temp_dir().join(format!("adminops-setup-{}.exe", std::process::id()));
     std::fs::write(&tmp, PAYLOAD).map_err(|e| format!("No se pudo preparar la instalación: {e}"))?;
-    let mut code = run_payload(&tmp, &dir, &emit);
+    let mut code = run_payload(&tmp, &dir, bar, &emit);
     if code == 0 && !exe_is_current(&dir) {
         // Terminó «bien» pero el programa sigue siendo el anterior: algo lo tenía abierto.
         code = 2;
@@ -374,7 +374,7 @@ fn install(app: tauri::AppHandle, dir: String, desktop: bool, close_app: bool) -
         // Archivos aún bloqueados (un proceso que tardó en cerrarse): cerrar de nuevo y reintentar.
         emit(8, "Reintentando…");
         stop_app(&dir);
-        code = run_payload(&tmp, &dir, &emit);
+        code = run_payload(&tmp, &dir, bar, &emit);
         if code == 0 && !exe_is_current(&dir) {
             code = 2;
         }
@@ -413,10 +413,17 @@ fn install(app: tauri::AppHandle, dir: String, desktop: bool, close_app: bool) -
 }
 
 /// Ejecuta el instalador NSIS en silencio y va informando del avance estimado. Devuelve su código.
-fn run_payload(tmp: &Path, dir: &Path, emit: &dyn Fn(u32, &str)) -> i32 {
+fn run_payload(tmp: &Path, dir: &Path, bar: Option<bool>, emit: &dyn Fn(u32, &str)) -> i32 {
     use std::os::windows::process::CommandExt;
     // /D debe ir el último y sin comillas aunque tenga espacios (regla de NSIS).
-    let Ok(mut child) = std::process::Command::new(tmp).arg("/S").raw_arg(format!("/D={}", dir.display())).spawn() else { return -1 };
+    // `/BARRA=`: la casilla «La barra de uso rápido arranca con Windows» (solo al instalar de cero; al actualizar no se
+    // pasa y el instalador respeta lo que se eligió, ver src-tauri/nsis/hooks.nsh).
+    let mut cmd = std::process::Command::new(tmp);
+    cmd.arg("/S");
+    if let Some(on) = bar {
+        cmd.arg(if on { "/BARRA=1" } else { "/BARRA=0" });
+    }
+    let Ok(mut child) = cmd.raw_arg(format!("/D={}", dir.display())).spawn() else { return -1 };
     // NSIS en silencio no informa del progreso: avance estimado hasta que termina.
     let start = Instant::now();
     loop {

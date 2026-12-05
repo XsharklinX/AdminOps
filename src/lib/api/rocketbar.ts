@@ -4,10 +4,10 @@ import { invoke } from "./core";
 /** Todas, en su orden. Las de después de «app» son opcionales: apagadas de fábrica, se encienden en «Personalizar». */
 export const BAR_TOOLS = ["rec", "clip", "speed", "note", "mon", "fix", "card", "help", "teams", "mail", "app", "contacts", "printer", "screens", "wifi", "keyboard", "folders", "lock", "restart", "cmd"] as const;
 export type BarTool = (typeof BAR_TOOLS)[number];
-/** La barra de fábrica (con administrador). */
-export const DEFAULT_TOOLS: BarTool[] = ["rec", "clip", "speed", "note", "mon", "fix", "card", "help", "teams", "mail", "app"];
+/** La barra de fábrica (con administrador), por grupos: capturar, el equipo, hablar y AdminOps. */
+export const DEFAULT_TOOLS: BarTool[] = ["rec", "clip", "note", "speed", "mon", "fix", "card", "help", "teams", "mail", "app"];
 /** La barra de los usuarios sin administrador (en sus PC solo está el cohete): lo que usan ellos. */
-export const USER_TOOLS: BarTool[] = ["rec", "clip", "speed", "note", "help", "mail", "teams"];
+export const USER_TOOLS: BarTool[] = ["rec", "clip", "note", "speed", "help", "mail", "teams"];
 
 /** Ctrl+Alt+T: saca o esconde la barra. */
 /** El nombre de cada herramienta de la barra (el aviso del botón, Personalizar y Ajustes). */
@@ -51,6 +51,33 @@ export interface HotkeyStatus {
   ok: boolean;
 }
 
+/** Una captura o grabación reciente (M4). */
+export interface BarRecent {
+  /** `rec:<id>` para una grabación; la ruta para una captura. */
+  id: string;
+  name: string;
+  /** Segundos desde 1970. */
+  at: number;
+  thumb: string | null;
+}
+
+/** Un acceso propio de la barra (M5): un programa, una carpeta, un archivo o una web, con su icono. */
+export interface BarShortcut {
+  name: string;
+  target: string;
+  kind: "app" | "folder" | "file" | "web";
+  icon?: string | null;
+}
+/** Como mucho, en una barra (lo mismo que `barshortcuts::MAX`). */
+export const MAX_SHORTCUTS = 8;
+
+export function isShortcutList(v: unknown): v is BarShortcut[] {
+  return (
+    Array.isArray(v) &&
+    v.every((s) => !!s && typeof s === "object" && typeof (s as BarShortcut).name === "string" && typeof (s as BarShortcut).target === "string" && ["app", "folder", "file", "web"].includes((s as BarShortcut).kind))
+  );
+}
+
 /** Un documento de la cola de una impresora. */
 export interface PrintJob {
   id: number;
@@ -89,6 +116,24 @@ export const barApi = {
   profile: () => invoke<BarProfile>("bar_profile"),
   /** Impresora predeterminada, antivirus (y si está al día) y última actualización de Windows. */
   ticketExtras: () => invoke<{ printer: string; antivirus: string; lastUpdate: string }>("bar_ticket_extras"),
+  /** Avisos en los iconos: la impresora predeterminada con problemas y si no hay internet. */
+  alerts: () => invoke<{ printer: string | null; offline: boolean }>("bar_alerts"),
+  /** Un archivo soltado sobre una herramienta (correo, Teams, impresora, notas): lo que se le dice al usuario. */
+  drop: (tool: "mail" | "teams" | "printer" | "note", path: string) => invoke<string>("bar_drop", { tool, path }),
+  /** Las últimas capturas («clip») o grabaciones («rec»), con miniatura. */
+  recent: (kind: "clip" | "rec") => invoke<BarRecent[]>("bar_recent", { kind }),
+  /** Arrastrarla a otro programa (con el botón del ratón aún pulsado): el arrastre del Explorador. */
+  dragOut: (id: string) => invoke<void>("bar_drag_out", { id }),
+  /** «Copiar»: la captura como imagen; la grabación como archivo. Devuelve lo que se le dice al usuario. */
+  copyRecent: (id: string) => invoke<string>("bar_copy_recent", { id }),
+  /** M5: un acceso a partir de algo soltado sobre el lápiz, o de una web escrita en «Personalizar». */
+  shortcutFromPath: (path: string) => invoke<BarShortcut>("bar_shortcut_from_path", { path }),
+  shortcutFromUrl: (url: string) => invoke<BarShortcut>("bar_shortcut_from_url", { url }),
+  openShortcut: (shortcut: BarShortcut) => invoke<void>("bar_open_shortcut", { shortcut }),
+  /** Los accesos que el técnico puso en la barra de los usuarios de este equipo. */
+  userShortcuts: () => invoke<BarShortcut[]>("bar_user_shortcuts"),
+  /** Ajustes: los accesos de la barra de los usuarios (null o vacía los quita). Modo técnico. */
+  setUserShortcuts: (list: BarShortcut[] | null) => invoke<void>("bar_set_user_shortcuts", { list }),
   /** Ajustes → la barra de los usuarios de este equipo; null vuelve a la de fábrica. */
   setUserTools: (tools: string[] | null) => invoke<void>("bar_set_user_tools", { tools }),
   /** Los arreglos rápidos activos (los del menú del reloj): [id, nombre]. */

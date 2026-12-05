@@ -15,15 +15,15 @@ export const isExtra = (t: string): t is ExtraTool => (EXTRA_TOOLS as readonly s
 /** Alto de cada panel (la ventana de la barra se ajusta a él). */
 export const EXTRA_H: Record<ExtraTool, number> = { contacts: 300, printer: 300, screens: 128, wifi: 168, keyboard: 320, folders: 218, restart: 206 };
 
-const btn = "rounded-md px-2 py-[4px] text-left text-[11.5px] font-medium text-[#e8eef4] transition-colors hover:bg-[#2e3b49] disabled:opacity-50";
-const chip = "rounded-md bg-[#2e3b49] px-2 py-[3px] text-[11px] font-medium text-[#e8eef4] transition-colors hover:bg-[#3a4959] disabled:opacity-50";
-const primary = "rounded-md bg-[#5b8def] px-2.5 py-[3px] text-[11.5px] font-semibold text-[#0c1422] disabled:opacity-50";
-const title = "mb-1 text-[12px] font-semibold text-[#e8eef4]";
-const muted = "text-[11px] text-[#a8b4c0]";
+const btn = "rounded-md px-2 py-[4px] text-left text-[11.5px] font-medium text-ink transition-colors hover:bg-line-2 disabled:opacity-50";
+const chip = "rounded-md bg-line-2 px-2 py-[3px] text-[11px] font-medium text-ink transition-colors hover:bg-line-2 disabled:opacity-50";
+const primary = "rounded-md bg-neon px-2.5 py-[3px] text-[11.5px] font-semibold text-on-neon disabled:opacity-50";
+const title = "mb-1 text-[12px] font-semibold text-ink";
+const muted = "text-[11px] text-dim";
 
 function Msg({ msg }: { msg: { text: string; ok: boolean } | null }) {
   if (!msg) return null;
-  return <div className={`mt-1 text-[11px] leading-[14px] ${msg.ok ? "text-[#3ecf8e]" : "text-[#f2706b]"}`}>{msg.text}</div>;
+  return <div className={`mt-1 text-[11px] leading-[14px] ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</div>;
 }
 
 /** Lo que tarda y luego dice si salió bien. */
@@ -77,7 +77,7 @@ function Contacts({ base }: { base: string }) {
         value={q}
         onChange={(e) => setQ(e.target.value)}
         placeholder="Buscar por nombre, área o extensión"
-        className="mb-1 w-full rounded-md border border-[#2e3b49] bg-[#0e1319] px-2 py-[4px] text-[11.5px] text-[#e8eef4] outline-none placeholder:text-[#76869a] focus:border-[#5b8def]"
+        className="mb-1 w-full rounded-md border border-line-2 bg-void px-2 py-[4px] text-[11.5px] text-ink outline-none placeholder:text-mute focus:border-neon"
       />
       {all === null ? (
         <div className={muted}>Cargando…</div>
@@ -87,10 +87,10 @@ function Contacts({ base }: { base: string }) {
         <div className={muted}>Nadie con «{q}».</div>
       ) : (
         shown.map((c) => (
-          <div key={c.id} className="border-t border-[#2e3b49] py-[4px] first-of-type:border-t-0">
-            <div className="truncate text-[11.5px] text-[#e8eef4]">
+          <div key={c.id} className="border-t border-line-2 py-[4px] first-of-type:border-t-0">
+            <div className="truncate text-[11.5px] text-ink">
               <b>{c.name}</b>
-              {c.role && <span className="text-[#76869a]"> · {c.role}</span>}
+              {c.role && <span className="text-mute"> · {c.role}</span>}
             </div>
             <div className="mt-[2px] flex flex-wrap gap-1">
               {c.email && (
@@ -126,10 +126,10 @@ function Contacts({ base }: { base: string }) {
 }
 
 function printerState(p: PrinterInfo): { text: string; tone: string } {
-  if (p.offline) return { text: "sin conexión", tone: "#f2706b" };
-  if (p.error) return { text: p.error.toLowerCase(), tone: "#f2706b" };
-  if (p.jobs > 0) return { text: `${p.jobs} en cola`, tone: "#f5b84b" };
-  return { text: "lista", tone: "#3ecf8e" };
+  if (p.offline) return { text: "sin conexión", tone: "var(--color-bad)" };
+  if (p.error) return { text: p.error.toLowerCase(), tone: "var(--color-bad)" };
+  if (p.jobs > 0) return { text: `${p.jobs} en cola`, tone: "var(--color-warn)" };
+  return { text: "lista", tone: "var(--color-ok)" };
 }
 
 /** La impresora: su estado, la página de prueba, los documentos atascados (con su cola) y cambiar la predeterminada. */
@@ -188,7 +188,7 @@ function Printer({ base }: { base: string }) {
               value={cur.name}
               onChange={(e) => setSel(e.target.value)}
               aria-label="Impresora"
-              className="mb-1 w-full rounded-md border border-[#2e3b49] bg-[#0e1319] px-2 py-[4px] text-[11.5px] text-[#e8eef4] outline-none focus:border-[#5b8def]"
+              className="mb-1 w-full rounded-md border border-line-2 bg-void px-2 py-[4px] text-[11.5px] text-ink outline-none focus:border-neon"
             >
               {list.map((p) => (
                 <option key={p.name} value={p.name}>
@@ -198,11 +198,11 @@ function Printer({ base }: { base: string }) {
               ))}
             </select>
           ) : (
-            <div className="truncate text-[11.5px] font-semibold text-[#e8eef4]">{cur.name}</div>
+            <div className="truncate text-[11.5px] font-semibold text-ink">{cur.name}</div>
           )}
           <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
             {cur.default ? (
-              <span className="text-[#76869a]">Predeterminada</span>
+              <span className="text-mute">Predeterminada</span>
             ) : (
               <button type="button" disabled={busy} className={chip} onClick={() => act(printersApi.setDefault(cur.name), () => `Ahora imprime en ${cur.name}`)}>
                 Usar esta
@@ -224,12 +224,12 @@ function Printer({ base }: { base: string }) {
               {needTech ? "Pide modo técnico" : "Vaciar la cola"}
             </button>
           </div>
-          <div className="mt-1.5 border-t border-[#2e3b49] pt-1">
-            <div className="text-[11px] font-semibold text-[#a8b4c0]">Documentos atascados</div>
+          <div className="mt-1.5 border-t border-line-2 pt-1">
+            <div className="text-[11px] font-semibold text-dim">Documentos atascados</div>
             {queue === null ? (
               <div className={muted}>Mirando la cola…</div>
             ) : jobs.length === 0 ? (
-              <div className="text-[11px] text-[#3ecf8e]">No hay ningún documento en la cola.</div>
+              <div className="text-[11px] text-ok">No hay ningún documento en la cola.</div>
             ) : (
               <div className="max-h-[104px] overflow-y-auto">
                 {jobs.map((j) => {
@@ -237,12 +237,12 @@ function Printer({ base }: { base: string }) {
                   return (
                     <div key={j.id} className="flex items-center justify-between gap-2 py-[2px]">
                       <div className="min-w-0">
-                        <div className="truncate text-[11.5px] text-[#e8eef4]" title={j.document}>
+                        <div className="truncate text-[11.5px] text-ink" title={j.document}>
                           {j.document || "Documento sin nombre"}
                         </div>
-                        <div className="truncate text-[10.5px] text-[#76869a]">
+                        <div className="truncate text-[10.5px] text-mute">
                           {j.mine ? "tú" : j.user} · {j.status}
-                          {locked && <span className="text-[#f5b84b]"> · pide modo técnico</span>}
+                          {locked && <span className="text-warn"> · pide modo técnico</span>}
                         </div>
                       </div>
                       <button
@@ -300,7 +300,7 @@ function Toggle({ on, disabled, onClick }: { on: boolean | null; disabled?: bool
       aria-checked={!!on}
       disabled={disabled || on === null}
       onClick={onClick}
-      className={`relative h-[18px] w-[32px] shrink-0 rounded-full transition-colors disabled:opacity-40 ${on ? "bg-[#3ecf8e]" : "bg-[#2e3b49]"}`}
+      className={`relative h-[18px] w-[32px] shrink-0 rounded-full transition-colors disabled:opacity-40 ${on ? "bg-ok" : "bg-line-2"}`}
     >
       <span className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white transition-all ${on ? "left-[16px]" : "left-[2px]"}`} />
     </button>
@@ -324,7 +324,7 @@ function Wireless({ base }: { base: string }) {
       window.setTimeout(() => void load(), 2500);
     });
   };
-  const row = "flex items-center justify-between gap-2 py-[3px] text-[11.5px] text-[#e8eef4]";
+  const row = "flex items-center justify-between gap-2 py-[3px] text-[11.5px] text-ink";
   return (
     <div className={base} role="dialog" aria-label="Wi-Fi y Bluetooth">
       <div className={title}>Wi-Fi y Bluetooth</div>
@@ -333,17 +333,17 @@ function Wireless({ base }: { base: string }) {
       ) : (
         <>
           <div className={row}>
-            <span>Wi-Fi{s.wifi === null && <span className="text-[#76869a]"> · no hay</span>}</span>
+            <span>Wi-Fi{s.wifi === null && <span className="text-mute"> · no hay</span>}</span>
             <Toggle on={s.wifi} disabled={busy} onClick={() => act(barApi.setRadio("wifi", !s.wifi), (r) => (r ? "Wi-Fi encendida" : "Wi-Fi apagada"))} />
           </div>
-          <div className="truncate text-[11px] text-[#76869a]">{s.line}</div>
+          <div className="truncate text-[11px] text-mute">{s.line}</div>
           {s.wifi && (
             <button type="button" disabled={busy} className={`${primary} mt-1`} onClick={() => act(barApi.wifiReconnect(), (r) => String(r))}>
               Reconectar la Wi-Fi
             </button>
           )}
-          <div className={`${row} mt-1 border-t border-[#2e3b49] pt-[5px]`}>
-            <span>Bluetooth{s.bluetooth === null && <span className="text-[#76869a]"> · no hay</span>}</span>
+          <div className={`${row} mt-1 border-t border-line-2 pt-[5px]`}>
+            <span>Bluetooth{s.bluetooth === null && <span className="text-mute"> · no hay</span>}</span>
             <Toggle on={s.bluetooth} disabled={busy} onClick={() => act(barApi.setRadio("bluetooth", !s.bluetooth), (r) => (r ? "Bluetooth encendido" : "Bluetooth apagado"))} />
           </div>
         </>
@@ -407,20 +407,20 @@ function Keyboard({ base }: { base: string }) {
                   <button
                     type="button"
                     disabled={busy || r.active || !r.klid || s.otherUser}
-                    className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-[3px] text-left text-[11.5px] ${r.active ? "bg-[#1b242e] text-[#e8eef4]" : "text-[#a8b4c0] hover:bg-[#1b242e] hover:text-[#e8eef4]"} disabled:cursor-default`}
+                    className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-[3px] text-left text-[11.5px] ${r.active ? "bg-panel-2 text-ink" : "text-dim hover:bg-panel-2 hover:text-ink"} disabled:cursor-default`}
                     title={r.active ? "Es el que escribe ahora" : "Escribir con este teclado"}
                     onClick={() => r.klid && act(kbdApi.use(r.langId, r.klid))}
                   >
                     <span className="min-w-0 truncate">
                       {r.language} · {r.layout}
                     </span>
-                    {r.active && <span className="shrink-0 text-[#3ecf8e]">✓</span>}
+                    {r.active && <span className="shrink-0 text-ok">✓</span>}
                   </button>
                   {hints && (
-                    <div className="flex flex-wrap gap-x-2 px-2 pb-[3px] text-[10.5px] leading-[13px] text-[#76869a]" title="Teclas que cambian respecto al español">
+                    <div className="flex flex-wrap gap-x-2 px-2 pb-[3px] text-[10.5px] leading-[13px] text-mute" title="Teclas que cambian respecto al español">
                       {hints.map((h) => (
                         <span key={h.ch}>
-                          <b className="text-[#a8b4c0]">{h.ch}</b> {h.how}
+                          <b className="text-dim">{h.ch}</b> {h.how}
                         </span>
                       ))}
                     </div>
@@ -429,11 +429,11 @@ function Keyboard({ base }: { base: string }) {
               );
             })}
           </div>
-          {s.rows.length > 1 && <div className="mt-0.5 text-[10.5px] text-[#76869a]">También con {s.shortcut.label}</div>}
+          {s.rows.length > 1 && <div className="mt-0.5 text-[10.5px] text-mute">También con {s.shortcut.label}</div>}
           {/* Probar el teclado en uso antes de dejarlo. */}
           {active && (
             <div className="mt-1">
-              <div className="mb-[2px] text-[10.5px] text-[#76869a]">
+              <div className="mb-[2px] text-[10.5px] text-mute">
                 Prueba aquí · {active.language} · {active.layout}
               </div>
               <input
@@ -443,7 +443,7 @@ function Keyboard({ base }: { base: string }) {
                 autoComplete="off"
                 spellCheck={false}
                 placeholder="Escribe ñ, @, ¿, ´, ç…"
-                className="w-full rounded-md border border-[#2e3b49] bg-[#0e1319] px-2 py-[4px] text-[11.5px] text-[#e8eef4] outline-none placeholder:text-[#76869a] focus:border-[#5b8def]"
+                className="w-full rounded-md border border-line-2 bg-void px-2 py-[4px] text-[11.5px] text-ink outline-none placeholder:text-mute focus:border-neon"
               />
             </div>
           )}
@@ -489,8 +489,8 @@ function Keyboard({ base }: { base: string }) {
               </button>
             )}
           </div>
-          {!s.hasSpanish && <div className="mt-1 text-[11px] text-[#f5b84b]">No hay ningún español instalado: se añade desde AdminOps → Teclado.</div>}
-          {s.otherUser && <div className="mt-1 text-[11px] text-[#a8b4c0]">Con AdminOps abierto con otra cuenta no se cambia el teclado de este usuario.</div>}
+          {!s.hasSpanish && <div className="mt-1 text-[11px] text-warn">No hay ningún español instalado: se añade desde AdminOps → Teclado.</div>}
+          {s.otherUser && <div className="mt-1 text-[11px] text-dim">Con AdminOps abierto con otra cuenta no se cambia el teclado de este usuario.</div>}
         </>
       )}
       <Msg msg={msg} />
@@ -538,7 +538,7 @@ function Folders({ base }: { base: string }) {
           <button type="button" className={`${chip} min-w-0 flex-1 truncate py-[5px]`} onClick={() => open(p)}>
             {leaf(p)}
           </button>
-          <button type="button" className={`${btn} shrink-0 px-1.5 text-[#76869a]`} aria-label={`Quitar ${leaf(p)}`} title="Quitar de la lista" onClick={() => save(mine.filter((x) => x !== p))}>
+          <button type="button" className={`${btn} shrink-0 px-1.5 text-mute`} aria-label={`Quitar ${leaf(p)}`} title="Quitar de la lista" onClick={() => save(mine.filter((x) => x !== p))}>
             ✕
           </button>
         </div>
@@ -546,7 +546,7 @@ function Folders({ base }: { base: string }) {
       {mine.length < 3 && (
         <button
           type="button"
-          className={`${btn} mt-1 text-[#5b8def]`}
+          className={`${btn} mt-1 text-neon`}
           onClick={() =>
             void disksApi.pickFolder().then(
               (p) => p && !mine.includes(p) && save([...mine, p]),
@@ -586,9 +586,9 @@ function Restart({ base }: { base: string }) {
       {open === null ? (
         <div className={muted}>Mirando qué hay abierto…</div>
       ) : open.length ? (
-        <div className="text-[11px] leading-[14px] text-[#f5b84b]">Abierto: {open.join(", ")}. Guarda antes; si algo queda sin guardar, Windows lo enseña y deja cancelar.</div>
+        <div className="text-[11px] leading-[14px] text-warn">Abierto: {open.join(", ")}. Guarda antes; si algo queda sin guardar, Windows lo enseña y deja cancelar.</div>
       ) : (
-        <div className="text-[11px] text-[#3ecf8e]">Nada abierto con trabajo sin guardar.</div>
+        <div className="text-[11px] text-ok">Nada abierto con trabajo sin guardar.</div>
       )}
       <div className="mt-1.5 flex flex-wrap gap-1">
         <button

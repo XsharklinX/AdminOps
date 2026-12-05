@@ -27,6 +27,101 @@ VIAddVersionKey "InternalName" "AdminOps-instalador"
   Pop $R0
 !macroend
 
+; ---------- AdminOps Barra: la barra de uso rápido arranca con Windows para todas las cuentas ----------
+;
+; adminops-barra.exe (barra/, compilado por scripts/build-release.ps1 antes que esto) es un programa pequeño que no
+; cambia nada del equipo: solo abre la barra (adminops.exe --rocket). Se deja arrancando por tres caminos a la vez, para
+; que si el antivirus bloquea uno entre otro: el «Ejecutar» del equipo, un acceso directo en la carpeta Inicio común y
+; una tarea al iniciar sesión para el grupo Usuarios. El primero que llega abre la barra; los demás se van.
+; Cada cuenta puede quitarla para ella («No arrancar conmigo», que AdminOps guarda en su HKCU y la barra respeta).
+; Para todas: el instalador propio pasa /BARRA=0 o /BARRA=1 (su casilla) y queda en HKLM\SOFTWARE\AdminOps; las
+; actualizaciones lo respetan.
+
+; Se fija aquí (al leer este archivo): dentro de una macro, __FILEDIR__ sería la carpeta de installer.nsi.
+!define ADMINOPS_BARRA_EXE "${__FILEDIR__}\..\target\release\adminops-barra.exe"
+
+!macro AdminOpsBarraOn
+  SetShellVarContext all
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "AdminOps Barra" '"$INSTDIR\adminops-barra.exe"'
+  CreateShortCut "$SMSTARTUP\AdminOps Barra.lnk" "$INSTDIR\adminops-barra.exe" "" "$INSTDIR\adminops.exe" 0
+  ; La tarea, en XML (UTF-16, como lo quiere schtasks): al iniciar sesión cualquier usuario, sin elevar.
+  Push $R5
+  Push $R6
+  GetTempFileName $R6
+  FileOpen $R5 $R6 w
+  FileWriteWord $R5 0xFEFF
+  FileWriteUTF16LE $R5 '<?xml version="1.0" encoding="UTF-16"?>$\r$\n'
+  FileWriteUTF16LE $R5 '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">$\r$\n'
+  FileWriteUTF16LE $R5 '<RegistrationInfo><Author>AdminOps</Author><Description>Abre la barra de uso rápido de AdminOps al iniciar sesión. No cambia nada del equipo.</Description></RegistrationInfo>$\r$\n'
+  FileWriteUTF16LE $R5 '<Triggers><LogonTrigger><Enabled>true</Enabled><Delay>PT10S</Delay></LogonTrigger></Triggers>$\r$\n'
+  FileWriteUTF16LE $R5 '<Principals><Principal id="Usuarios"><GroupId>S-1-5-32-545</GroupId><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>$\r$\n'
+  FileWriteUTF16LE $R5 '<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled></Settings>$\r$\n'
+  FileWriteUTF16LE $R5 '<Actions Context="Usuarios"><Exec><Command>"$INSTDIR\adminops-barra.exe"</Command></Exec></Actions>$\r$\n'
+  FileWriteUTF16LE $R5 '</Task>$\r$\n'
+  FileClose $R5
+  nsExec::Exec '"$SYSDIR\schtasks.exe" /Create /TN "AdminOps Barra" /XML "$R6" /F'
+  Pop $R5
+  ${If} $R5 != 0
+    DetailPrint "AdminOps: no se pudo crear la tarea de la barra (schtasks: $R5). Quedan el registro y la carpeta Inicio."
+  ${EndIf}
+  Delete $R6
+  Pop $R6
+  Pop $R5
+!macroend
+
+; Las dos macros fijan la carpeta Inicio COMÚN: al desinstalar con «borrar los datos», la plantilla de Tauri pone
+; SetShellVarContext current justo antes de POSTUNINSTALL y $SMSTARTUP sería la del usuario que desinstala.
+!macro AdminOpsBarraOff
+  SetShellVarContext all
+  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "AdminOps Barra"
+  Delete "$SMSTARTUP\AdminOps Barra.lnk"
+  nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /TN "AdminOps Barra" /F'
+  Pop $R5
+!macroend
+
+!macro NSIS_HOOK_POSTINSTALL
+  SetOutPath "$INSTDIR"
+  ; Al actualizar no pasa por PREUNINSTALL (la plantilla no ejecuta el desinstalador viejo): si el lanzador sigue
+  ; esperando a que se abra la barra (el primer minuto tras iniciar sesión), se cierra para poder cambiarlo.
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM adminops-barra.exe'
+  Pop $R5
+  ; Windows tarda un momento en soltar el archivo del proceso cerrado.
+  Sleep 800
+  File "/oname=adminops-barra.exe" "${ADMINOPS_BARRA_EXE}"
+  Push $R0
+  ; La casilla del instalador propio («La barra arranca con Windows para todos»).
+  ClearErrors
+  ${GetOptions} $CMDLINE "/BARRA=" $R0
+  ${IfNot} ${Errors}
+    ${If} $R0 == "0"
+      WriteRegDWORD HKLM "SOFTWARE\AdminOps" "BarraParaTodos" 0
+    ${Else}
+      WriteRegDWORD HKLM "SOFTWARE\AdminOps" "BarraParaTodos" 1
+    ${EndIf}
+  ${EndIf}
+  ; Sin elección guardada, o con «sí»: arranca para todos. Apagada desde el instalador: se respeta y se quita.
+  ClearErrors
+  ReadRegDWORD $R0 HKLM "SOFTWARE\AdminOps" "BarraParaTodos"
+  ${If} ${Errors}
+  ${OrIf} $R0 <> 0
+    !insertmacro AdminOpsBarraOn
+  ${Else}
+    !insertmacro AdminOpsBarraOff
+  ${EndIf}
+  Pop $R0
+!macroend
+
+; Antes de borrar los archivos: el lanzador de la barra no puede estar abierto. En una actualización se borra ya (la
+; instalación nueva trae el suyo). Al desinstalar de verdad, el exe y sus arranques se quitan después (POSTUNINSTALL):
+; aquí todavía se puede cancelar en el aviso de «cierra AdminOps», y la barra se quedaría sin arranque.
+!macro NSIS_HOOK_PREUNINSTALL
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM adminops-barra.exe'
+  Pop $R5
+  ${If} $UpdateMode = 1
+    Delete "$INSTDIR\adminops-barra.exe"
+  ${EndIf}
+!macroend
+
 ; Al desinstalar: el arranque del cohete de quien desinstala (los demás usuarios lo ven fallar en silencio).
 !macro NSIS_HOOK_POSTUNINSTALL
   !insertmacro AdminOpsDelRocketRun HKCU "Software\Microsoft\Windows\CurrentVersion\Run"
@@ -34,6 +129,11 @@ VIAddVersionKey "InternalName" "AdminOps-instalador"
   ; de «arrancó bien» y la copia antigua apuntada en HKLM. Solo al desinstalar de verdad: en una actualización hacen falta.
   ; Nota: el instalador clásico con ventanas, si se elige «desinstalar antes», desinstala sin /UPDATE y también las borra.
   ${If} $UpdateMode <> 1
+    ; La barra para todos: su lanzador (y la carpeta, que se quedó por él) y sus tres arranques.
+    Delete "$INSTDIR\adminops-barra.exe"
+    RMDir "$INSTDIR"
+    !insertmacro AdminOpsBarraOff
+    DeleteRegValue HKLM "SOFTWARE\AdminOps" "BarraParaTodos"
     ReadEnvStr $R9 "ProgramData"
     ${If} $R9 != ""
       ; Solo lo nuestro, archivo a archivo y sin /r: si la carpeta la hubiera creado antes un usuario (instalación

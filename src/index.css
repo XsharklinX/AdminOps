@@ -797,8 +797,8 @@ tr[tabindex]:focus-visible {
   flex: 1;
   max-width: 272px;
   border-radius: 12px;
-  border: 1px solid #2e3b49;
-  background: #151c24;
+  border: 1px solid var(--color-line-2);
+  background: var(--color-panel);
   padding: 7px 10px;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 10px 26px rgb(0 0 0 / 0.5);
   font-family: var(--font-sans);
@@ -823,46 +823,73 @@ tr[tabindex]:focus-visible {
 @keyframes rk-land { from { transform: translateY(40px); } to { transform: translateY(0); } }
 @keyframes rk-streak { 0% { transform: translateY(-16px); opacity: 0; } 25% { opacity: 0.9; } 100% { transform: translateY(56px); opacity: 0; } }
 @keyframes rk-pop { 0% { transform: scale(0.3); opacity: 0; } 70% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
-@keyframes rk-in-right { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
-@keyframes rk-in-left { from { opacity: 0; transform: translateX(8px); } to { opacity: 1; transform: none; } }
+@keyframes rk-in-right { from { transform: translateX(-8px); } to { transform: none; } }
+@keyframes rk-in-left { from { transform: translateX(8px); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .rk-rocket, .rk-shell[data-phase="working"] .rk-rocket, .rk-streak, .rk-panel-right, .rk-panel-left, .rk-pulse { animation: none !important; }
 }
 
 /* ---------- La barra de herramientas del cohete (components/RocketBar.tsx) ---------- */
-.rkb-col { display: flex; flex: none; flex-direction: column; align-items: center; width: 68px; padding-bottom: 18px; background: #151c24; border: 1px solid #2e3b49; box-shadow: -8px 10px 26px rgb(0 0 0 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.06); }
+.rkb-col { display: flex; flex: none; flex-direction: column; align-items: center; width: 68px; padding-bottom: 18px; background: var(--color-panel); border: 1px solid var(--color-line-2); box-shadow: -8px 10px 26px rgb(0 0 0 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.06); }
 .rkb-col.rkb-right { border-right: 0; border-radius: 34px 0 0 34px; }
 .rkb-col.rkb-left { border-left: 0; border-radius: 0 34px 34px 0; }
 .rkb-col.rkb-tucked { background: transparent; border: 0; box-shadow: none; padding: 0; }
-.rkb-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 15px; height: 22px; display: grid; place-items: center; border-radius: 6px; background: #5b8def; color: #0c1422; pointer-events: none; }
+.rkb-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 15px; height: 22px; display: grid; place-items: center; border-radius: 6px; background: var(--color-neon); color: var(--color-on-neon); pointer-events: none; }
 .rkb-arrow-r { left: 4px; }
 .rkb-arrow-l { right: 4px; }
-.rkb-grip { width: 40px; height: 12px; display: grid; place-items: center; color: #76869a; cursor: grab; margin-bottom: 2px; }
+.rkb-grip { width: 40px; height: 12px; display: grid; place-items: center; color: var(--color-mute); cursor: grab; margin-bottom: 2px; }
 .rkb-grip:active { cursor: grabbing; }
-.rkb-btn { position: relative; width: 38px; height: 36px; margin-top: 4px; border-radius: 10px; display: grid; place-items: center; color: #e8eef4; transition: background 0.15s; }
-.rkb-btn:hover, .rkb-btn.rkb-on { background: #1b242e; }
+.rkb-btn { position: relative; width: 38px; height: 36px; margin-top: 4px; border-radius: 10px; display: grid; place-items: center; color: var(--color-ink); transition: background 0.15s; }
+.rkb-btn:hover, .rkb-btn.rkb-on { background: var(--color-panel-2); }
 .rkb-chip { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; transition: transform 0.15s, filter 0.15s; }
 .rkb-btn:hover .rkb-chip { transform: scale(1.08); filter: brightness(1.15); }
 .rkb-btn:active .rkb-chip { transform: scale(0.94); }
-.rkb-btn.rkb-on { box-shadow: inset 0 0 0 1px #f2706b; }
-.rkb-badge { position: absolute; right: 0; top: 1px; padding: 0 3px; border-radius: 5px; background: #f5b84b; color: #0c1422; font: 600 8.5px/12px var(--font-mono); pointer-events: none; }
-.rkb-badge.rkb-rec { background: #f2706b; color: #fff; right: -4px; }
-.rkb-dot { position: absolute; right: 5px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: #f5b84b; box-shadow: 0 0 0 2px #151c24; }
-.rkb-tip { position: absolute; top: 50%; transform: translateY(-50%); white-space: nowrap; background: #151c24; border: 1px solid #2e3b49; border-radius: 7px; padding: 3px 8px; font: 500 11px var(--font-sans); color: #e8eef4; box-shadow: 0 6px 16px rgb(0 0 0 / 0.45); pointer-events: none; }
-.rkb-tip small { margin-left: 6px; color: #76869a; font-family: var(--font-mono); font-size: 10px; }
+.rkb-btn.rkb-on { box-shadow: inset 0 0 0 1px var(--color-bad); }
+.rkb-badge { position: absolute; right: 0; top: 1px; padding: 0 3px; border-radius: 5px; background: var(--color-warn); color: var(--color-on-neon); font: 600 8.5px/12px var(--font-mono); pointer-events: none; }
+.rkb-badge.rkb-rec { background: var(--color-bad); color: #fff; right: -4px; }
+.rkb-dot { position: absolute; right: 5px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--color-warn); box-shadow: 0 0 0 2px var(--color-panel); }
+.rkb-tip { position: absolute; top: 50%; transform: translateY(-50%); white-space: nowrap; background: var(--color-panel); border: 1px solid var(--color-line-2); border-radius: 7px; padding: 3px 8px; font: 500 11px var(--font-sans); color: var(--color-ink); box-shadow: 0 6px 16px rgb(0 0 0 / 0.45); pointer-events: none; }
+.rkb-tip small { margin-left: 6px; color: var(--color-mute); font-family: var(--font-mono); font-size: 10px; }
 .rkb-tip-l { right: calc(100% + 8px); }
 .rkb-tip-r { left: calc(100% + 8px); }
-.rkb-badge.rkb-ok { background: #3ecf8e; color: #0c1422; }
-.rkb-tools { display: flex; flex-direction: column; align-items: center; overflow-y: auto; overflow-x: visible; scrollbar-width: thin; scrollbar-color: #2e3b49 transparent; padding: 0 2px; }
-.rkb-edit { color: #76869a; border-top: 1px solid #2e3b49; border-radius: 0 0 10px 10px; margin-top: 4px; height: 32px; }
-.rkb-edit:hover { color: #e8eef4; }
+.rkb-badge.rkb-ok { background: var(--color-ok); color: var(--color-on-neon); }
+.rkb-tools { display: flex; flex-direction: column; align-items: center; overflow-y: auto; overflow-x: visible; scrollbar-width: thin; scrollbar-color: var(--color-line-2) transparent; padding: 0 2px; }
+.rkb-edit { color: var(--color-mute); border-top: 1px solid var(--color-line-2); border-radius: 0 0 10px 10px; margin-top: 4px; height: 32px; }
+.rkb-edit:hover { color: var(--color-ink); }
 /* Esconder la barra: debajo del lápiz, centrada en el remate redondeado. */
-.rkb-hide { color: #76869a; height: 28px; width: 40px; border-radius: 14px; }
-.rkb-hide:hover { color: #e8eef4; background: #1b242e; }
-.rkb-tab { width: 22px; height: 64px; display: grid; place-items: center; background: #151c24; border: 1px solid #2e3b49; color: #e8eef4; box-shadow: -4px 6px 14px rgb(0 0 0 / 0.45); cursor: pointer; touch-action: none; }
-.rkb-tab:hover { background: #1b242e; color: #5b8def; }
+.rkb-hide { color: var(--color-mute); height: 28px; width: 40px; border-radius: 14px; }
+.rkb-hide:hover { color: var(--color-ink); background: var(--color-panel-2); }
+.rkb-tab { width: 22px; height: 64px; display: grid; place-items: center; background: var(--color-panel); border: 1px solid var(--color-line-2); color: var(--color-ink); box-shadow: -4px 6px 14px rgb(0 0 0 / 0.45); cursor: pointer; touch-action: none; }
+.rkb-tab:hover { background: var(--color-panel-2); color: var(--color-neon); }
 .rkb-tab-r { border-right: 0; border-radius: 10px 0 0 10px; }
 .rkb-tab-l { border-left: 0; border-radius: 0 10px 10px 0; }
-.rkb-update { color: #0c1422; background: #3ecf8e; margin-top: 2px; animation: rkb-glow 2s ease-in-out infinite; }
+.rkb-update { color: var(--color-on-neon); background: var(--color-ok); margin-top: 2px; animation: rkb-glow 2s ease-in-out infinite; }
 .rkb-update:hover { background: #5fe0a6; }
 @keyframes rkb-glow { 0%, 100% { box-shadow: 0 0 0 0 rgb(62 207 142 / 0.5); } 50% { box-shadow: 0 0 0 5px rgb(62 207 142 / 0); } }
+/* V4: la línea entre grupos de herramientas. */
+.rkb-sep { flex: none; width: 26px; height: 1px; margin: 4px 0 0; background: var(--color-line-2); }
+/* M1: la herramienta sobre la que caería el archivo que se arrastra. */
+.rkb-btn.rkb-drop { background: color-mix(in srgb, var(--color-neon) 22%, transparent); box-shadow: inset 0 0 0 2px var(--color-neon); }
+/* V5: punto rojo (sin internet) y el contador de la grabación que late. */
+.rkb-dot.rkb-dot-bad { background: var(--color-bad); }
+.rkb-blink { animation: rkb-blink 1.2s ease-in-out infinite; }
+@keyframes rkb-blink { 50% { opacity: 0.45; } }
+/* V3: la etiqueta de la herramienta bajo el ratón, al lado de la barra, con su atajo y lo que le pasa. */
+.rkb-tip2 { position: absolute; transform: translateY(-50%); max-width: 200px; display: flex; flex-direction: column; gap: 1px; padding: 5px 9px; border-radius: 8px; background: var(--color-panel); border: 1px solid var(--color-line-2); box-shadow: 0 6px 18px rgb(0 0 0 / 0.45); color: var(--color-ink); font: 500 11.5px/15px var(--font-sans); pointer-events: none; animation: rkb-tip-in 0.12s ease-out; }
+.rkb-tip2 b { font-weight: 600; }
+.rkb-tip2 small { color: var(--color-mute); font: 400 10.5px/14px var(--font-mono); }
+.rkb-tip2 em { font-style: normal; font-size: 11px; line-height: 14px; }
+.rkb-tip-warn { color: var(--color-warn); }
+.rkb-tip-bad { color: var(--color-bad); }
+@keyframes rkb-tip-in { from { transform: translate(var(--tip-dx, 4px), -50%); } to { transform: translate(0, -50%); } }
+.rkb-tip2-l { --tip-dx: 4px; }
+.rkb-tip2-r { --tip-dx: -4px; }
+@media (prefers-reduced-motion: reduce) { .rkb-blink, .rkb-tip2 { animation: none; } }
+/* La barra en claro (sigue a Windows, o fijada en Ajustes): sombras suaves y sin el filo de luz de arriba. El cohete
+   conserva su burbuja oscura: es la marca y se reconoce igual sobre cualquier fondo. */
+:root[data-theme="light"] .rkb-col { box-shadow: -6px 10px 28px rgb(16 24 40 / 0.2), 0 1px 3px rgb(16 24 40 / 0.1); }
+:root[data-theme="light"] .rk-panel { box-shadow: 0 12px 30px rgb(16 24 40 / 0.2), 0 1px 3px rgb(16 24 40 / 0.1); }
+:root[data-theme="light"] .rkb-tab,
+:root[data-theme="light"] .rkb-tip,
+:root[data-theme="light"] .rkb-tip2 { box-shadow: 0 4px 12px rgb(16 24 40 / 0.18); }
+:root[data-theme="light"] .rkb-btn:hover .rkb-chip { filter: brightness(0.95); }

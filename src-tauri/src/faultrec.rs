@@ -1804,13 +1804,37 @@ pub fn faultrec_copy_file(app: tauri::AppHandle, id: String) -> Result<(), Strin
     if !valid_id(&id) {
         return Err("Grabación desconocida.".into());
     }
-    let d = dir(&app);
-    let meta = read_meta(&meta_file(&d, &id)).ok_or("Esa grabación ya no está.")?;
+    crate::rocketbar::copy_file_to_clipboard(&export_copy(&app, &id)?)
+}
+
+/// Una copia del vídeo con su nombre de verdad («Grabación … .mp4») en la carpeta temporal de AdminOps, para pegarla o
+/// arrastrarla a otro programa (el vídeo guardado se llama por su id). Devuelve la ruta de la copia.
+pub fn export_copy(app: &tauri::AppHandle, id: &str) -> Result<PathBuf, String> {
+    if !valid_id(id) {
+        return Err("Grabación desconocida.".into());
+    }
+    let d = dir(app);
+    let meta = read_meta(&meta_file(&d, id)).ok_or("Esa grabación ya no está.")?;
     let out_dir = std::env::temp_dir().join("AdminOps");
     std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
     let out = out_dir.join(export_name(meta.started, 0));
-    std::fs::copy(video_file(&d, &id), &out).map_err(|e| format!("No se pudo preparar el vídeo: {e}"))?;
-    crate::rocketbar::copy_file_to_clipboard(&out)
+    let src = video_file(&d, id);
+    // Ya preparada antes (otro arrastre o «Copiar»), igual de grande y no más vieja que el vídeo: se usa tal cual.
+    let same = |a: &std::fs::Metadata, b: &std::fs::Metadata| a.len() == b.len() && matches!((a.modified(), b.modified()), (Ok(x), Ok(y)) if x >= y);
+    if let (Ok(o), Ok(s)) = (std::fs::metadata(&out), std::fs::metadata(&src)) {
+        if same(&o, &s) {
+            return Ok(out);
+        }
+    }
+    std::fs::copy(&src, &out).map_err(|e| format!("No se pudo preparar el vídeo: {e}"))?;
+    Ok(out)
+}
+
+/// Las últimas grabaciones (de la más nueva a la más vieja): id, segundos desde 1970 de su inicio y nombre de la copia.
+pub fn recent(app: &tauri::AppHandle, n: usize) -> Vec<(String, u64, String)> {
+    let mut all = list_dir(&dir(app));
+    all.sort_by_key(|m| std::cmp::Reverse(m.started));
+    all.into_iter().take(n).map(|m| (m.id.clone(), m.started, export_name(m.started, 0))).collect()
 }
 
 /// «Abrir»: el vídeo con el reproductor de Windows, como el usuario.

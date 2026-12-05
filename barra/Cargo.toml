@@ -1,0 +1,20 @@
+[package]
+name = "adminops-barra"
+# Solo arranca la barra de uso rápido de AdminOps al iniciar sesión (ver src/main.rs).
+version = "1.0.0"
+description = "AdminOps Barra"
+authors = ["David Bonilla"]
+edition = "2021"
+
+[build-dependencies]
+tauri-winres = "0.3"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Registry", "Win32_Security"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

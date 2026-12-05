@@ -114,6 +114,7 @@
       </div>
       <div class="opts">
         <label><input type="checkbox" id="desktop" checked /> Acceso directo en el escritorio</label>
+        <label><input type="checkbox" id="bar" checked /> Barra de uso rápido al iniciar Windows, para todas las cuentas</label>
         <label><input type="checkbox" id="launch" checked /> Abrir al terminar</label>
       </div>
       <label class="accept">
@@ -222,6 +223,7 @@
         $("install").textContent = "Actualizar";
       }
       $("desktop").closest("label").style.display = "none"; // al actualizar se respetan los accesos que ya hay
+      $("bar").closest("label").style.display = "none"; // y lo que se eligió para la barra al instalar
     }
     if (!info.installedVersion && info.foundOnDrive) {
       // Instalado en el pendrive desde otro equipo: se actualiza ahí mismo.
@@ -262,7 +264,7 @@
     nextTip();
     const tipTimer = setInterval(nextTip, 4500);
     try {
-      installedDir = await invoke("install", { dir: $("dir").value, desktop: info && info.installedVersion ? true : $("desktop").checked, closeApp: true });
+      installedDir = await invoke("install", { dir: $("dir").value, desktop: info && info.installedVersion ? true : $("desktop").checked, closeApp: true, bar: info && info.installedVersion ? null : $("bar").checked });
       clearInterval(tipTimer);
       $("d-title").textContent = info && info.installedVersion ? "AdminOps se actualizó" : "AdminOps está listo";
       setTimeout(() => {

@@ -114,6 +114,47 @@ export function setTheme(theme: Theme) {
   setThemeMode(theme);
 }
 
+/** El tema de la barra de uso rápido (Ajustes): el de Windows (de fábrica) o uno fijo. Aparte del de AdminOps. */
+export type BarThemeMode = "auto" | Theme;
+const BAR_KEY = "adminops.rocketTheme";
+
+export function getBarThemeMode(): BarThemeMode {
+  try {
+    const v = localStorage.getItem(BAR_KEY);
+    return v === "dark" || v === "light" ? v : "auto";
+  } catch {
+    return "auto";
+  }
+}
+
+export function setBarThemeMode(mode: BarThemeMode) {
+  try {
+    localStorage.setItem(BAR_KEY, mode);
+  } catch {
+    /* sin almacenamiento: se queda el de Windows */
+  }
+}
+
+/** El tema que lleva ahora la barra. */
+export function barTheme(): Theme {
+  const m = getBarThemeMode();
+  return m === "auto" ? systemTheme() : m;
+}
+
+/** En la ventana de la barra: su tema, y lo sigue (cambia Windows o se cambia en Ajustes, que escribe otra ventana). */
+export function watchBarTheme() {
+  const apply = () => applyTheme(barTheme());
+  apply();
+  try {
+    window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", apply);
+  } catch {
+    /* sin matchMedia */
+  }
+  window.addEventListener("storage", (e) => e.key === BAR_KEY && apply());
+  // Otra copia del programa (la barra suelta) no recibe el aviso: lo mira al volver a enseñarse.
+  window.addEventListener("focus", apply);
+}
+
 let watching = false;
 
 /** Sigue a Windows y al reloj mientras AdminOps está abierta. */

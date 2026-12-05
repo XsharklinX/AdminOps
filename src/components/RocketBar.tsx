@@ -1,16 +1,18 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Activity, ArrowDownToLine, BookUser, ChevronLeft, ChevronRight, FolderOpen, Gauge, GripHorizontal, IdCard, Keyboard, LifeBuoy, Lock, MonitorUp, NotebookPen, Pencil, Printer, RotateCcw, ScanLine, SquareTerminal, Wifi, Wrench } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Activity, AppWindow, ArrowDownToLine, BookUser, ChevronLeft, ChevronRight, FolderOpen, FileText, Gauge, Globe, GripHorizontal, IdCard, Keyboard, LifeBuoy, Lock, MonitorUp, NotebookPen, Pencil, Printer, RotateCcw, ScanLine, SquareTerminal, Wifi, Wrench, X } from "lucide-react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api, appcareApi, diagApi, faultRecApi, FAULTREC_CAMERA_EVENT, FAULTREC_DONE_EVENT, FAULTREC_DRAW_EVENT, FAULTREC_MARKED_EVENT, FAULTREC_PAUSED_EVENT, FAULTREC_REGION_EVENT, FAULTREC_TICK_EVENT, lanApi, noteApi, notesApi, sheetApi, toolsApi, workApi, type FaultRecDone, type FaultRecWindow, type FaultRegionPicked, type MachineSheet, type Note, type SpeedResult, updateLabel } from "../lib/api";
 import { logQuietly } from "../lib/api/core";
-import { rocketApi, ROCKET_DOCK_EVENT } from "../lib/api/rocket";
-import { barApi, BAR_EVENT, BAR_TOOL_EVENT, BAR_TOOLS, DEFAULT_TOOLS, TOOL_LABEL, USER_TOOLS, type BarTool } from "../lib/api/rocketbar";
+import { rocketApi, ROCKET_ASIDE_EVENT, ROCKET_DOCK_EVENT } from "../lib/api/rocket";
+import { barHoverMs, loadBarShortcuts, saveBarShortcuts, setBarHover } from "../lib/barPrefs";
+import { applyTheme, barTheme, setBarThemeMode } from "../lib/theme";
+import { barApi, BAR_EVENT, BAR_TOOL_EVENT, BAR_TOOLS, DEFAULT_TOOLS, TOOL_LABEL, USER_TOOLS, MAX_SHORTCUTS, type BarRecent, type BarShortcut, type BarTool } from "../lib/api/rocketbar";
 import { EXTRA_H, ExtraPanel, isExtra, type ExtraTool } from "./BarExtra";
 import { BAR_FILE_H, BarFilePanel } from "./BarFilePanel";
 import { clock, pillText } from "../lib/faultrec";
-import { ago, bytes } from "../lib/format";
+import { ago, bytes, friendlyPath } from "../lib/format";
 import { speedProgress, speedStore } from "../lib/rocketSpeed";
 import { BUBBLE, PANEL_H, PANEL_W } from "../lib/rocket";
 import { OutlookIcon, RecDot, TeamsIcon } from "./BrandIcons";
@@ -29,11 +31,10 @@ import logo from "../assets/logo.svg";
 const STEP = 40; // alto de cada herramienta (botón de 36 + hueco)
 /** El pie de la barra: el lápiz (32 + 4), la flecha de esconder (28 + 4) y el remate redondeado de abajo (18). */
 const FOOT_H = 86;
-const TOOL_PANEL_H = { file: BAR_FILE_H, update: 120, menu: 0, msg: 68, rec: 228, recctl: 140, fix: 0, custom: 420, speed: 316, card: 350, recdone: 262, glance: 150, notes: 300 } as const;
+const TOOL_PANEL_H = { file: BAR_FILE_H, update: 120, menu: 0, msg: 68, rec: 228, recctl: 140, fix: 0, custom: 420, scmenu: 122, speed: 316, card: 350, recdone: 262, glance: 150, notes: 300 } as const;
 const HIDE_AFTER_MS = 5000;
-/** «Pegada al borde»: la tira de color (px de ancho), lo que hay que acercar el ratón para que salga y lo que tarda en esconderse al salir. */
+/** «Pegada al borde»: la tira de color (px de ancho) y lo que tarda en esconderse al salir (lo que tarda en salir: barPrefs). */
 const EDGE_W = 4;
-const EDGE_HOVER_MS = 150;
 const EDGE_HIDE_MS = 600;
 /** Con la barra escondida tanto rato, se descargan los paneles y WebView2 gasta menos memoria. */
 const SLEEP_AFTER_MS = 30_000;
@@ -42,11 +43,16 @@ const LONG_PRESS_MS = 500;
 /** Personalizar: cabecera + pie (Guardar) y cada fila (la pastilla del icono mide 22 px aunque se vea al 80 %). */
 const CUSTOM_HEAD = 108;
 const CUSTOM_ROW = 28;
+/** Personalizar, «Tus accesos»: título y explicación, cada acceso y el campo para escribir una web. */
+const SC_HEAD = 58;
+const SC_ROW = 24;
+const SC_FIELD = 30;
+const scSectionH = (n: number) => SC_HEAD + n * SC_ROW + (n < MAX_SHORTCUTS ? SC_FIELD : 0);
 /** Lo que mide el panel de una herramienta. */
 function toolPanelH(t: Exclude<ToolPanel, null>): number {
   // El menú de una herramienta: título + sus opciones + «Quitar de la barra» y «Personalizar la barra».
-  if (t.kind === "menu") return 40 + (OPTIONS[t.tool].length + 2) * 26;
-  return t.kind === "fix" ? 60 + (t.fixes?.length ?? 2) * 30 : t.kind === "extra" ? EXTRA_H[t.tool] : t.kind === "custom" ? Math.min(CUSTOM_HEAD + t.list.length * CUSTOM_ROW, screenMaxH()) : TOOL_PANEL_H[t.kind];
+  if (t.kind === "menu") return 40 + (OPTIONS[t.tool].length + 2) * 26 + (t.tool === "clip" || t.tool === "rec" ? RECENT_H : 0);
+  return t.kind === "fix" ? 60 + (t.fixes?.length ?? 2) * 30 : t.kind === "extra" ? EXTRA_H[t.tool] : t.kind === "custom" ? Math.min(CUSTOM_HEAD + t.list.length * CUSTOM_ROW + scSectionH(t.sc), screenMaxH()) : TOOL_PANEL_H[t.kind];
 }
 
 /** Las filas de «Datos del equipo». Sin red ni medidas en vivo (lo guardado), esas filas quedan vacías y no se enseñan. */
@@ -77,7 +83,7 @@ function cardRows(
 }
 
 /** De qué herramienta es un panel (para abrirlo a su altura). */
-function ownerOf(t: Exclude<ToolPanel, null>, last: BarTool | null): BarTool | null {
+function ownerOf(t: Exclude<ToolPanel, null>, last: string | null): string | null {
   switch (t.kind) {
     case "rec":
     case "recctl":
@@ -94,6 +100,8 @@ function ownerOf(t: Exclude<ToolPanel, null>, last: BarTool | null): BarTool | n
       return "note";
     case "msg":
       return last;
+    case "scmenu":
+      return `s:${t.i}`;
     default:
       return null;
   }
@@ -108,6 +116,32 @@ function screenMaxH() {
 const TAB_W = 22;
 const TAB_H = 64;
 const GRACE_MS = 1200;
+
+/**
+ * V4: las herramientas en grupos (capturar, hablar, el equipo, AdminOps). El orden lo elige el lápiz; donde cambia el
+ * grupo entre dos seguidas va una línea fina.
+ */
+const GROUP: Record<BarTool, number> = { rec: 0, clip: 0, note: 0, help: 1, teams: 1, mail: 1, contacts: 1, speed: 2, mon: 2, fix: 2, card: 2, printer: 2, screens: 2, wifi: 2, keyboard: 2, folders: 2, lock: 2, restart: 2, cmd: 2, app: 3 };
+/** Alto de la línea entre grupos: 1 px y 4 de margen encima (el de debajo ya va en STEP; ver .rkb-sep). */
+const SEP_H = 5;
+/** ¿Va una línea antes de la herramienta `i` de la lista? */
+const sepBefore = (list: readonly BarTool[], i: number) => i > 0 && GROUP[list[i]] !== GROUP[list[i - 1]];
+const sepCount = (list: readonly BarTool[]) => list.reduce((n, _, i) => n + (sepBefore(list, i) ? 1 : 0), 0);
+/** V3: lo que se ensancha la ventana para la etiqueta de la herramienta bajo el ratón (nombre, atajo y aviso). */
+const TIP_W = 214;
+
+/** M1: las herramientas que reciben un archivo soltado encima, y lo que harán con él. */
+type DropTool = "mail" | "teams" | "printer" | "note";
+const DROP_TEXT: Record<DropTool, string> = {
+  mail: "Suéltalo: correo nuevo con el archivo adjunto",
+  teams: "Suéltalo: se copia para pegarlo en un chat",
+  printer: "Suéltalo: se imprime",
+  note: "Suéltalo: nota nueva con el archivo",
+};
+/** M5: soltado sobre el lápiz, se queda en la barra como botón. */
+type DropTarget = DropTool | "edit";
+const DROP_TARGET_TEXT: Record<DropTarget, string> = { ...DROP_TEXT, edit: "Suéltalo: se queda en la barra como botón" };
+const isDropTarget = (t: string | null | undefined): t is DropTarget => !!t && t in DROP_TARGET_TEXT;
 
 const LABEL = TOOL_LABEL;
 const KEY: Partial<Record<BarTool, string>> = { rec: "Ctrl+Alt+G", note: "Ctrl+Alt+N" };
@@ -188,6 +222,20 @@ function icon(t: BarTool, recording = false): ReactNode {
   }
 }
 
+/** El icono de un acceso propio: el que pone el Explorador o, sin él, uno según lo que es. */
+function ScIcon({ s }: { s: BarShortcut }) {
+  if (s.icon) return <img src={s.icon} alt="" width={20} height={20} draggable={false} className="pointer-events-none" />;
+  const I = s.kind === "web" ? Globe : s.kind === "folder" ? FolderOpen : s.kind === "file" ? FileText : AppWindow;
+  return (
+    <span className="rkb-chip" style={{ color: "var(--color-dim)", backgroundColor: "var(--color-panel-2)" }}>
+      <I size={16} strokeWidth={2.1} />
+    </span>
+  );
+}
+
+/** Una ruta o dirección larga, recortada por el principio (lo que importa es el final). */
+const tail = (t: string, n = 36) => (t.length > n ? `…${t.slice(-(n - 1))}` : t);
+
 type ToolPanel =
   | { kind: "update"; latest: string; size: number; state: "ask" | "busy" | "done"; msg?: string }
   | { kind: "msg"; text: string; ok: boolean }
@@ -195,7 +243,10 @@ type ToolPanel =
   | { kind: "rec"; windows: FaultRecWindow[] | null; mic: boolean; system: boolean; camera: boolean; msg?: string }
   | { kind: "recctl"; paused: boolean; drawing: boolean; camera: boolean; msg?: string }
   | { kind: "fix"; fixes: [string, string][] | null; msg?: string }
-  | { kind: "custom"; list: { id: BarTool; on: boolean }[]; msg?: string }
+  // `sc`: cuántos accesos propios hay (su parte del panel crece con ellos).
+  | { kind: "custom"; list: { id: BarTool; on: boolean }[]; sc: number; msg?: string }
+  // El clic derecho de un acceso propio (M5).
+  | { kind: "scmenu"; i: number }
   | { kind: "notes"; notes: Note[] | null; copied?: string; msg?: string }
   // La medición vive en `speedStore`; `history` solo viene con «Ver las mediciones anteriores».
   | { kind: "speed"; history?: SpeedResult[] }
@@ -220,6 +271,9 @@ export function RocketBar() {
   // «Pegada al borde» (Ajustes): escondida, una tira fina de color en vez de la pestaña con la flecha.
   const [edge, setEdge] = useState(false);
   const edgeRef = useRef(false);
+  // M3: apartada (una línea fina) porque el ratón se acerca a la X o al desplazamiento de la ventana de delante.
+  const [aside, setAside] = useState(false);
+  const asideRef = useRef(false);
   const edgeTimer = useRef(0);
   // Escondida más de SLEEP_AFTER_MS: paneles descargados y WebView2 con poca memoria hasta que se vuelve a sacar.
   const sleepTimer = useRef(0);
@@ -238,9 +292,9 @@ export function RocketBar() {
   toolsRef.current = tools;
   const runRef = useRef<(t: BarTool) => Promise<void>>(async () => {});
   // Cada panel se abre a la altura del botón que lo abrió (no siempre arriba, junto al cohete).
-  const btnRefs = useRef<Partial<Record<BarTool, HTMLButtonElement | null>>>({});
+  const btnRefs = useRef<Partial<Record<string, HTMLButtonElement | null>>>({});
   const rowRef = useRef<HTMLDivElement | null>(null);
-  const lastToolRef = useRef<BarTool | null>(null);
+  const lastToolRef = useRef<string | null>(null);
   const [panelTop, setPanelTop] = useState(0);
   // Herramientas trabajando ahora (para no empezarlas otra vez con un segundo toque) y lo que enseñan mientras.
   const busyRef = useRef(new Set<BarTool>());
@@ -260,8 +314,22 @@ export function RocketBar() {
   const maxH = screenMaxH();
   // La flecha verde de actualizar ocupa su sitio en la columna (38 px).
   const updH = update && admin ? 38 : 0;
-  const barH = Math.min(BUBBLE + 14 + tools.length * STEP + FOOT_H + updH, maxH);
+  // M5: los accesos propios, después de las herramientas y con su línea.
+  const [shortcuts, setShortcuts] = useState<BarShortcut[]>([]);
+  const shortcutsRef = useRef<BarShortcut[]>(shortcuts);
+  shortcutsRef.current = shortcuts;
+  const scH = shortcuts.length ? shortcuts.length * STEP + SEP_H : 0;
+  const barH = Math.min(BUBBLE + 14 + tools.length * STEP + sepCount(tools) * SEP_H + scH + FOOT_H + updH, maxH);
   const toolsH = barH - BUBBLE - 14 - FOOT_H - updH;
+  // V3: la herramienta bajo el ratón (su etiqueta al lado, al instante) y su altura en la ventana.
+  // `t`: una herramienta, «edit» (el lápiz) o `s:<n>` (un acceso propio).
+  const [tip, setTip] = useState<{ t: string; top: number } | null>(null);
+  const tipRef = useRef<string | null>(null);
+  const tipTimer = useRef(0);
+  // V5: los avisos de los iconos (impresora predeterminada con problemas, sin internet).
+  const [alerts, setAlerts] = useState<{ printer: string | null; offline: boolean }>({ printer: null, offline: false });
+  // M1: la herramienta sobre la que caería el archivo que se está arrastrando.
+  const [dropTool, setDropTool] = useState<DropTarget | null>(null);
   // `layout` se usa en manejadores creados al montar (Ctrl+Alt+T, Esc, avisos): lee el alto de ahora por ref, no el
   // del primer render (la lista de fábrica).
   const barHRef = useRef(barH);
@@ -293,7 +361,12 @@ export function RocketBar() {
           rocketApi.memoryLevel(true).catch(logQuietly("RocketBar.sleep"));
         }, SLEEP_AFTER_MS);
       }
-      const w = isOpen ? (k || t ? PANEL_W : BUBBLE) : edgeRef.current ? EDGE_W : TAB_W;
+      if (!isOpen && tipRef.current) {
+        tipRef.current = null;
+        setTip(null);
+      }
+      // Con la etiqueta de una herramienta a la vista (y sin panel), la ventana se ensancha lo justo para ella.
+      const w = isOpen ? (k || t ? PANEL_W : BUBBLE + (tipRef.current ? TIP_W : 0)) : edgeRef.current || asideRef.current ? EDGE_W : TAB_W;
       const h = isOpen ? Math.max(barHRef.current, panelH) : TAB_H;
       // (la tira del borde mide EDGE_W de ancho y lo mismo de alto que la pestaña: el resto de la pantalla queda libre)
       rocketApi
@@ -313,7 +386,7 @@ export function RocketBar() {
   const { panelRef, setPanel } = r;
   const setTool = useCallback(
     (t: ToolPanel) => {
-      const changed = toolRef.current?.kind !== t?.kind || (t?.kind === "extra" && toolRef.current?.kind === "extra" && toolRef.current.tool !== t.tool) || (t?.kind === "fix" && toolRef.current?.kind === "fix" && toolRef.current.fixes?.length !== t.fixes?.length);
+      const changed = toolRef.current?.kind !== t?.kind || (t?.kind === "extra" && toolRef.current?.kind === "extra" && toolRef.current.tool !== t.tool) || (t?.kind === "fix" && toolRef.current?.kind === "fix" && toolRef.current.fixes?.length !== t.fixes?.length) || (t?.kind === "custom" && toolRef.current?.kind === "custom" && toolRef.current.sc !== t.sc);
       toolRef.current = t;
       setToolState(t);
       if (t && panelRef.current) setPanel(null);
@@ -322,21 +395,149 @@ export function RocketBar() {
     [layout, setPanel, panelRef],
   );
 
-  // Un archivo arrastrado encima: el cohete se ilumina; al soltarlo, dice qué le pasa (quién lo tiene, dónde está…).
+  // V3: enseña (o quita, con null) la etiqueta de una herramienta a su altura. La ventana se ensancha para ella solo
+  // con la barra abierta y sin panel; con un panel al lado no se enseña (lo taparía).
+  const showTip = useCallback(
+    (t: string | null) => {
+      window.clearTimeout(tipTimer.current);
+      const el = t ? btnRefs.current[t] : null;
+      const next = t && el && openRef.current && !toolRef.current && !kindRef.current ? t : null;
+      const top = next && el ? (el.getBoundingClientRect().top - (rowRef.current?.getBoundingClientRect().top ?? 0)) / zoom : 0;
+      const widen = !!next !== !!tipRef.current;
+      tipRef.current = next;
+      setTip(next ? { t: next, top } : null);
+      if (widen) layout(openRef.current);
+    },
+    [layout, zoom],
+  );
+
+  // Un archivo arrastrado encima. Escondida, la barra sale para elegir dónde soltarlo. Sobre el correo, Teams, la
+  // impresora o las notas, esa herramienta se ilumina y dice qué hará (M1); en cualquier otro sitio, el cohete dice
+  // qué le pasa al archivo (quién lo tiene, dónde está…).
   const [dropping, setDropping] = useState(false);
+
+  // M5: guarda la lista nueva de accesos (Personalizar, si está abierto, crece o encoge con ella).
+  const saveShortcuts = useCallback(
+    async (next: BarShortcut[]) => {
+      await saveBarShortcuts(next);
+      shortcutsRef.current = next;
+      setShortcuts(next);
+      const cur = toolRef.current;
+      if (cur?.kind === "custom") setTool({ ...cur, sc: next.length });
+    },
+    [setTool],
+  );
+  // Lo soltado sobre el lápiz: cada cosa, un botón (los que quepan).
+  const addShortcuts = useCallback(
+    async (paths: string[]) => {
+      lastToolRef.current = "edit";
+      const cur = shortcutsRef.current;
+      const room = MAX_SHORTCUTS - cur.length;
+      if (room <= 0) return setTool({ kind: "msg", text: `Ya hay ${MAX_SHORTCUTS} accesos en la barra: quita uno (clic derecho sobre él) para poner otro.`, ok: false });
+      const made: BarShortcut[] = [];
+      let err = "";
+      for (const p of paths) {
+        if (made.length >= room) break;
+        if ([...cur, ...made].some((x) => x.target.toLowerCase() === p.toLowerCase())) {
+          err ||= "Eso ya está en la barra.";
+          continue;
+        }
+        try {
+          made.push(await barApi.shortcutFromPath(p));
+        } catch (e) {
+          err = String(e);
+        }
+      }
+      if (!made.length) return setTool({ kind: "msg", text: err || "Eso no se puede poner en la barra.", ok: false });
+      try {
+        await saveShortcuts([...cur, ...made]);
+      } catch (e) {
+        return setTool({ kind: "msg", text: `No se pudo guardar: ${String(e)}`, ok: false });
+      }
+      const left = paths.length - made.length;
+      const more = left > 0 && made.length >= room ? ` No caben más de ${MAX_SHORTCUTS}.` : "";
+      setTool({ kind: "msg", text: `${made.length === 1 ? `«${made[0].name}» ya está en la barra.` : `${made.length} accesos nuevos en la barra.`} Con clic derecho se quita.${more}`, ok: true });
+    },
+    [setTool, saveShortcuts],
+  );
+  const openShortcut = (sc: BarShortcut, i: number) => {
+    showTip(null);
+    lastToolRef.current = `s:${i}`;
+    barApi.openShortcut(sc).then(
+      () => setTool(null),
+      (e) => setTool({ kind: "msg", text: String(e), ok: false }),
+    );
+  };
+
   useEffect(() => {
+    // La herramienta bajo el punto (en píxeles físicos de la ventana, como los da Windows).
+    const toolAt = (x: number, y: number): DropTarget | null => {
+      const el = document.elementFromPoint(x / window.devicePixelRatio, y / window.devicePixelRatio);
+      const t = el?.closest?.("[data-tool]")?.getAttribute("data-tool");
+      return isDropTarget(t) ? t : null;
+    };
     const un = getCurrentWebview().onDragDropEvent((e) => {
       const p = e.payload;
-      if (p.type === "enter" || p.type === "over") setDropping(true);
-      else if (p.type === "leave") setDropping(false);
-      else if (p.type === "drop") {
+      if (p.type === "enter" || p.type === "over") {
+        setDropping(true);
+        if (!openRef.current) layout(true);
+        const t = toolAt(p.position.x, p.position.y);
+        setDropTool(t);
+        showTip(t);
+      } else if (p.type === "leave") {
         setDropping(false);
+        setDropTool(null);
+        showTip(null);
+        if (openRef.current) hideRef.current();
+      } else if (p.type === "drop") {
+        setDropping(false);
+        setDropTool(null);
+        showTip(null);
         const first = p.paths[0];
-        if (first) setTool({ kind: "file", path: first });
+        if (!first) return;
+        const t = toolAt(p.position.x, p.position.y);
+        if (!t) return setTool({ kind: "file", path: first });
+        if (t === "edit") return void addShortcuts(p.paths);
+        lastToolRef.current = t;
+        barApi.drop(t, first).then(
+          (text) => setTool({ kind: "msg", text: p.paths.length > 1 ? `${text} (solo el primero de ${p.paths.length})` : text, ok: true }),
+          (err) => setTool({ kind: "msg", text: String(err), ok: false }),
+        );
       }
     });
     return () => void un.then((f) => f(), () => {});
-  }, [setTool]);
+  }, [setTool, layout, showTip, addShortcuts]);
+
+  // V5: los avisos de los iconos, cada minuto mientras la barra está despierta (dormida no se pregunta nada) y solo si
+  // lleva la impresora o la velocidad. Lee el spooler y, si Windows dice que no hay internet, una conexión de prueba.
+  const watchAlerts = tools.includes("printer") || tools.includes("speed");
+  useEffect(() => {
+    if (!watchAlerts) return setAlerts({ printer: null, offline: false });
+    let alive = true;
+    const check = () => {
+      if (sleeping.current) return;
+      barApi.alerts().then((a) => alive && setAlerts(a), () => {});
+    };
+    const first = window.setTimeout(check, 3000);
+    const every = window.setInterval(check, 60_000);
+    return () => {
+      alive = false;
+      window.clearTimeout(first);
+      window.clearInterval(every);
+    };
+  }, [watchAlerts]);
+
+  // M2: con el ratón quieto en la pestaña (o en la línea del borde) el rato de Ajustes, sale la barra. Solo con clic: nada.
+  const hoverOpen = (line: boolean) => {
+    window.clearTimeout(edgeTimer.current);
+    const ms = barHoverMs(line);
+    if (!ms) return;
+    edgeTimer.current = window.setTimeout(() => {
+      if (openRef.current || asideRef.current) return;
+      layout(true);
+      hideRef.current();
+    }, ms);
+  };
 
   // Se esconde sola a los 5 s sin el ratón, salvo con algo a la vista o grabando.
   // (Con «Pegada al borde», a los 600 ms de sacar el ratón de la barra.)
@@ -345,7 +546,15 @@ export function RocketBar() {
       window.clearTimeout(hideTimer.current);
       hideTimer.current = window.setTimeout(() => {
         if (Date.now() - openedAt.current < GRACE_MS || inside.current || toolRef.current || panelRef.current || r.phase === "working" || recSecs !== null) return scheduleHide(ms);
-        layout(false);
+        // El navegador no avisa de que el ratón entró si la ventana creció bajo él (la flecha) o se arrastra un
+        // archivo: se le pregunta a Windows dónde está de verdad. Si no responde, se esconde como siempre.
+        void rocketApi.cursorInside().then(
+          (over) => {
+            if (over) scheduleHide(ms);
+            else if (!toolRef.current && !panelRef.current) layout(false);
+          },
+          () => layout(false),
+        );
       }, ms);
     },
     [layout, panelRef, r.phase, recSecs],
@@ -370,11 +579,17 @@ export function RocketBar() {
       adminRef.current = p.admin;
       setAdmin(p.admin);
       if (!p.admin) setUpdate(null);
+      loadBarShortcuts(p.admin).then(setShortcuts, () => {});
     });
     const known = (list: string[]) => list.filter((t): t is BarTool => (BAR_TOOLS as readonly string[]).includes(t));
     workApi
       .settings()
       .then(async (s) => {
+        // Tema y «Sacarla con el ratón» de Ajustes (en el archivo de ajustes: la barra aparte de modo técnico tiene
+        // otro webview). Al cambiarlos, la barra se vuelve a abrir y pasa por aquí.
+        setBarThemeMode(s.rocketTheme ?? "auto");
+        setBarHover(s.rocketHover ?? "auto");
+        applyTheme(barTheme());
         // «Pegada al borde»: la tira fina en vez de la pestaña (la ventana se encoge a ella).
         if (!!s.rocketEdge !== edgeRef.current) {
           edgeRef.current = !!s.rocketEdge;
@@ -427,6 +642,14 @@ export function RocketBar() {
         hideRef.current();
       }),
       listen<"left" | "right" | null>(ROCKET_DOCK_EVENT, (e) => e.payload && setRight(e.payload === "right")),
+      // M3: el ratón se acerca a la X o al desplazamiento de una ventana maximizada: la pestaña se aparta (y vuelve).
+      listen<boolean>(ROCKET_ASIDE_EVENT, (e) => {
+        asideRef.current = e.payload;
+        setAside(e.payload);
+        // Iba a salir por el ratón en la pestaña, pero el ratón sigue hacia la X o el desplazamiento: no sale.
+        if (e.payload) window.clearTimeout(edgeTimer.current);
+        if (!openRef.current) layout(false);
+      }),
       listen<number>(FAULTREC_TICK_EVENT, (e) => setRecSecs(e.payload)),
       // Pausar y seguir (desde aquí, desde la píldora o desde AdminOps): el panel de controles lo refleja.
       listen<boolean>(FAULTREC_PAUSED_EVENT, (e) => toolRef.current?.kind === "recctl" && setTool({ ...toolRef.current, paused: e.payload })),
@@ -451,7 +674,7 @@ export function RocketBar() {
     ];
     const custom = () => {
       const now = toolsRef.current;
-      setTool({ kind: "custom", list: [...now.map((id) => ({ id, on: true })), ...BAR_TOOLS.filter((t) => !now.includes(t)).map((id) => ({ id, on: false }))] });
+      setTool({ kind: "custom", list: [...now.map((id) => ({ id, on: true })), ...BAR_TOOLS.filter((t) => !now.includes(t)).map((id) => ({ id, on: false }))], sc: shortcutsRef.current.length });
     };
     window.addEventListener("rocket:custom", custom);
     const key = (e: KeyboardEvent) => {
@@ -702,8 +925,8 @@ export function RocketBar() {
   return (
     <div
       ref={rowRef}
-      className={`flex h-screen w-screen select-none items-start ${right ? "flex-row-reverse" : ""} ${dropping ? "rounded-xl ring-2 ring-[#5b8def] ring-inset" : ""}`}
-      title={dropping ? "Suéltalo: te digo qué le pasa" : undefined}
+      className={`relative flex h-screen w-screen select-none items-start ${right ? "flex-row-reverse" : ""} ${dropping && !dropTool ? "rounded-xl ring-2 ring-neon ring-inset" : ""}`}
+      title={dropping && !dropTool ? "Suéltalo: te digo qué le pasa" : undefined}
       onPointerEnter={() => {
         inside.current = true;
         window.clearTimeout(hideTimer.current);
@@ -713,24 +936,19 @@ export function RocketBar() {
         if (openRef.current) scheduleHide(edgeRef.current ? EDGE_HIDE_MS : HIDE_AFTER_MS);
       }}
     >
-      {tucked && edge && (
-        // «Pegada al borde»: una tira de 4 px del color de acento. Con el ratón encima 150 ms sale la barra; la ventana
-        // mide lo mismo que la tira, así que el resto del borde de la pantalla sigue siendo de los demás programas.
+      {tucked && (edge || aside) && (
+        // «Pegada al borde» (o apartada de la X y del desplazamiento de la ventana de delante, M3): una tira de 4 px del
+        // color de acento. Con el ratón encima un momento sale la barra (M2); la ventana mide lo mismo que la tira, así
+        // que el resto del borde de la pantalla sigue siendo de los demás programas.
         <button
           type="button"
           className="block shrink-0 cursor-pointer"
-          style={{ width: EDGE_W, height: TAB_H, background: "#5b8def", borderRadius: right ? "3px 0 0 3px" : "0 3px 3px 0" }}
+          style={{ width: EDGE_W, height: TAB_H, background: "var(--color-neon)", borderRadius: right ? "3px 0 0 3px" : "0 3px 3px 0" }}
           aria-label="Sacar la barra de AdminOps"
           title="Sacar la barra (Ctrl+Alt+T)"
           onPointerDown={press}
-          onPointerEnter={() => {
-            window.clearTimeout(edgeTimer.current);
-            edgeTimer.current = window.setTimeout(() => {
-              if (openRef.current) return;
-              layout(true);
-              scheduleHide();
-            }, EDGE_HOVER_MS);
-          }}
+          // Apartada (M3), el ratón va a la X o al desplazamiento de la ventana de debajo: ahí solo sale con clic.
+          onPointerEnter={() => !aside && hoverOpen(edge)}
           onPointerLeave={() => window.clearTimeout(edgeTimer.current)}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
@@ -740,8 +958,17 @@ export function RocketBar() {
           }}
         />
       )}
-      {tucked && !edge && (
-        <button type="button" className={`rkb-tab ${right ? "rkb-tab-r" : "rkb-tab-l"}`} aria-label="Sacar la barra de AdminOps" title="Sacar la barra (Ctrl+Alt+T)" onPointerDown={press}>
+      {tucked && !edge && !aside && (
+        <button
+          type="button"
+          className={`rkb-tab ${right ? "rkb-tab-r" : "rkb-tab-l"}`}
+          aria-label="Sacar la barra de AdminOps"
+          title="Sacar la barra (Ctrl+Alt+T)"
+          onPointerDown={press}
+          // M2: basta con dejar el ratón en la pestaña (en el borde de la pantalla) un momento.
+          onPointerEnter={() => hoverOpen(false)}
+          onPointerLeave={() => window.clearTimeout(edgeTimer.current)}
+        >
           {right ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
         </button>
       )}
@@ -783,15 +1010,20 @@ export function RocketBar() {
             )}
             <div className="rkb-tools" style={{ maxHeight: toolsH }}>
             {tools.map((t, i) => (
+              <Fragment key={t}>
+              {sepBefore(tools, i) && <div className="rkb-sep" aria-hidden />}
               <button
-                key={t}
                 type="button"
-                className={`rkb-btn ${t === "rec" && recSecs !== null ? "rkb-on" : ""}`}
+                data-tool={t}
+                className={`rkb-btn ${t === "rec" && recSecs !== null ? "rkb-on" : ""} ${dropTool === t ? "rkb-drop" : ""}`}
                 aria-label={LABEL[t]}
-                title={`${t === "rec" && recSecs !== null ? "Controles de la grabación" : LABEL[t]}${KEY[t] ? ` (${KEY[t]})` : ""}${i < 9 ? ` · Ctrl+Alt+Mayús+${i + 1}` : ""}`}
                 ref={(el) => {
                   btnRefs.current[t] = el;
                 }}
+                // V3: su nombre y su atajo al lado, al instante (no el aviso de Windows, que tarda y sale pequeño).
+                onPointerEnter={() => showTip(t)}
+                onFocus={() => showTip(t)}
+                onBlur={() => showTip(null)}
                 // Mantener pulsada la herramienta (500 ms) abre su menú, y ese clic no la ejecuta.
                 onPointerDown={(e) => {
                   if (e.button !== 0) return;
@@ -807,9 +1039,15 @@ export function RocketBar() {
                   if (Math.hypot(e.clientX - pressStart.current.x, e.clientY - pressStart.current.y) > 6) window.clearTimeout(pressTimer.current);
                 }}
                 onPointerUp={() => window.clearTimeout(pressTimer.current)}
-                onPointerLeave={() => window.clearTimeout(pressTimer.current)}
+                onPointerLeave={() => {
+                  window.clearTimeout(pressTimer.current);
+                  // Un momento antes de quitarla: de una herramienta a la de al lado no parpadea.
+                  window.clearTimeout(tipTimer.current);
+                  tipTimer.current = window.setTimeout(() => showTip(null), 120);
+                }}
                 onPointerCancel={() => window.clearTimeout(pressTimer.current)}
                 onClick={() => {
+                  showTip(null);
                   if (pressFired.current) {
                     pressFired.current = false;
                     return;
@@ -831,13 +1069,70 @@ export function RocketBar() {
               >
                 {icon(t, t === "rec" && recSecs !== null)}
                 {t === "speed" && <SpeedRing />}
-                {t === "rec" && recSecs !== null && <span className="rkb-badge rkb-rec">{pillText(recSecs).replace(/^.*?(\d+:\d+).*$/, "$1")}</span>}
+                {t === "rec" && recSecs !== null && <span className="rkb-badge rkb-rec rkb-blink">{pillText(recSecs).replace(/^.*?(\d+:\d+).*$/, "$1")}</span>}
                 {t === "fix" && fixDot && <span className="rkb-dot" />}
-                {t === "speed" && lastSpeed !== null && <span className="rkb-badge rkb-ok">{lastSpeed}</span>}
+                {/* V5: sin internet, el punto rojo en vez de la última medida. */}
+                {t === "speed" && alerts.offline && <span className="rkb-dot rkb-dot-bad" />}
+                {t === "speed" && !alerts.offline && lastSpeed !== null && <span className="rkb-badge rkb-ok">{lastSpeed}</span>}
+                {t === "printer" && alerts.printer && <span className="rkb-dot" />}
+              </button>
+              </Fragment>
+            ))}
+            {shortcuts.length > 0 && <div className="rkb-sep" aria-hidden />}
+            {shortcuts.map((sc, i) => (
+              <button
+                key={`s:${i}:${sc.target}`}
+                type="button"
+                data-tool={`s:${i}`}
+                className="rkb-btn"
+                aria-label={sc.name}
+                ref={(el) => {
+                  btnRefs.current[`s:${i}`] = el;
+                }}
+                onPointerEnter={() => showTip(`s:${i}`)}
+                onFocus={() => showTip(`s:${i}`)}
+                onBlur={() => showTip(null)}
+                onPointerLeave={() => {
+                  window.clearTimeout(tipTimer.current);
+                  tipTimer.current = window.setTimeout(() => showTip(null), 120);
+                }}
+                onClick={() => openShortcut(sc, i)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  showTip(null);
+                  lastToolRef.current = `s:${i}`;
+                  setTool({ kind: "scmenu", i });
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+                    e.preventDefault();
+                    setTool({ kind: "scmenu", i });
+                  }
+                }}
+              >
+                <ScIcon s={sc} />
               </button>
             ))}
             </div>
-            <button type="button" className="rkb-btn rkb-edit" aria-label="Personalizar la barra" title="Personalizar la barra" onClick={() => window.dispatchEvent(new Event("rocket:custom"))}>
+            {/* El lápiz: Personalizar y, soltando encima un programa, una carpeta o una web, un acceso nuevo (M5). */}
+            <button
+              type="button"
+              data-tool="edit"
+              className={`rkb-btn rkb-edit ${dropTool === "edit" ? "rkb-drop" : ""}`}
+              aria-label="Personalizar la barra"
+              ref={(el) => {
+                btnRefs.current.edit = el;
+              }}
+              onPointerEnter={() => showTip("edit")}
+              onPointerLeave={() => {
+                window.clearTimeout(tipTimer.current);
+                tipTimer.current = window.setTimeout(() => showTip(null), 120);
+              }}
+              onClick={() => {
+                showTip(null);
+                window.dispatchEvent(new Event("rocket:custom"));
+              }}
+            >
               <Pencil size={15} />
             </button>
             {/* Esconderla a mano (además de sola a los 5 s y Ctrl+Alt+T): la flecha apunta al borde donde se guarda. */}
@@ -858,17 +1153,122 @@ export function RocketBar() {
         )}
       </div>
       )}
+      {tip && !tool && !r.panel && (
+        <div className={`rkb-tip2 ${right ? "rkb-tip2-l" : "rkb-tip2-r"}`} style={{ top: tip.top + 18, [right ? "right" : "left"]: BUBBLE + 6 }} role="tooltip">
+          {dropTool === tip.t ? (
+            <b>{DROP_TARGET_TEXT[dropTool]}</b>
+          ) : tip.t === "edit" ? (
+            <>
+              <b>Personalizar la barra</b>
+              <small>Suelta aquí un programa, una carpeta o una web para tenerlo a mano</small>
+            </>
+          ) : tip.t.startsWith("s:") ? (
+            (() => {
+              const sc = shortcuts[Number(tip.t.slice(2))];
+              return (
+                sc && (
+                  <>
+                    <b>{sc.name}</b>
+                    <small>{tail(sc.kind === "web" ? sc.target.replace(/^https?:\/\//i, "") : friendlyPath(sc.target))}</small>
+                  </>
+                )
+              );
+            })()
+          ) : (
+            <>
+              <b>{tip.t === "rec" && recSecs !== null ? "Controles de la grabación" : LABEL[tip.t as BarTool]}</b>
+              {(() => {
+                const i = tools.indexOf(tip.t as BarTool);
+                const key = KEY[tip.t as BarTool] ?? (i >= 0 && i < 9 ? `Ctrl+Alt+Mayús+${i + 1}` : "");
+                return key && <small>{key}</small>;
+              })()}
+              {tip.t === "printer" && alerts.printer && <em className="rkb-tip-warn">{alerts.printer}</em>}
+              {tip.t === "speed" && alerts.offline && <em className="rkb-tip-bad">Sin internet en este momento</em>}
+              {tip.t === "fix" && fixDot && <em className="rkb-tip-warn">Hay cosas por arreglar</em>}
+              {tip.t === "rec" && recSecs !== null && <em className="rkb-tip-bad">Grabando · {clock(recSecs)}</em>}
+            </>
+          )}
+        </div>
+      )}
       {r.panel && <SidePanel panel={r.panel} side={side} inApp={false} setPanel={r.setPanel} act={r.act} ops={r.ops} />}
       {tool && (
         <div className="min-w-0 flex-1" style={{ marginTop: panelTop, maxWidth: 274 }}>
-          <ToolSide tool={tool} recSecs={recSecs} side={side} setTool={setTool} tools={tools} setTools={setTools} onOption={(t, o) => void option(t, o)} onSpeedAgain={() => void speedAgain()} />
+          <ToolSide tool={tool} recSecs={recSecs} side={side} setTool={setTool} tools={tools} setTools={setTools} shortcuts={shortcuts} onShortcuts={saveShortcuts} onOpenShortcut={openShortcut} onOption={(t, o) => void option(t, o)} onSpeedAgain={() => void speedAgain()} />
         </div>
       )}
     </div>
   );
 }
 
-const btn = "rounded-md px-2 py-[4px] text-left text-[11.5px] font-medium text-[#e8eef4] transition-colors hover:bg-[#2e3b49] disabled:opacity-50";
+/** M4: lo que ocupa en el menú la tira de lo último (título, dos filas de tres miniaturas y la ayuda). */
+const RECENT_H = 158;
+
+/**
+ * M4: las últimas seis capturas o grabaciones, en miniatura, arriba del menú de Captura y de Grabar. Se arrastran a
+ * un correo, a Teams o a un ticket (el arrastre del Explorador, lanzado desde aquí); un clic la copia.
+ */
+function RecentStrip({ kind }: { kind: "clip" | "rec" }) {
+  const [list, setList] = useState<BarRecent[] | null>(null);
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const press = useRef<{ x: number; y: number; id: string; dragged: boolean } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    barApi.recent(kind).then(
+      (l) => alive && setList(l),
+      () => alive && setList([]),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [kind]);
+  const copy = (id: string) =>
+    barApi.copyRecent(id).then(
+      (text) => setMsg({ text, ok: true }),
+      (e) => setMsg({ text: String(e), ok: false }),
+    );
+  const what = kind === "clip" ? "capturas" : "grabaciones";
+  return (
+    <div className="mb-1.5 border-b border-line-2 pb-1.5" style={{ height: RECENT_H - 8 }}>
+      <div className="mb-1 text-[10.5px] text-mute">{kind === "clip" ? "Las últimas capturas" : "Las últimas grabaciones"}</div>
+      {list === null ? (
+        <div className="text-[11px] text-mute">Buscando…</div>
+      ) : list.length === 0 ? (
+        <div className="text-[11px] leading-[15px] text-mute">{kind === "clip" ? "Aún no hay capturas en la carpeta «Capturas de pantalla»." : "Aún no hay grabaciones."}</div>
+      ) : (
+        <div className="grid grid-cols-3 gap-1.5">
+          {list.map((it) => (
+            <button
+              key={it.id}
+              type="button"
+              className="group relative h-[50px] overflow-hidden rounded-md border border-line-2 bg-void hover:border-neon"
+              title={`${it.name} · arrástrala a un correo o a Teams; clic para copiarla`}
+              aria-label={`${it.name}: clic para copiarla`}
+              onPointerDown={(e) => {
+                if (e.button === 0) press.current = { x: e.clientX, y: e.clientY, id: it.id, dragged: false };
+              }}
+              onPointerMove={(e) => {
+                const p = press.current;
+                if (!p || p.dragged || !(e.buttons & 1) || Math.hypot(e.clientX - p.x, e.clientY - p.y) < 6) return;
+                p.dragged = true;
+                barApi.dragOut(p.id).catch((err) => setMsg({ text: String(err), ok: false }));
+              }}
+              onClick={() => {
+                const p = press.current;
+                press.current = null;
+                if (!p?.dragged) void copy(it.id);
+              }}
+            >
+              {it.thumb ? <img src={it.thumb} alt="" draggable={false} className="h-full w-full object-cover" /> : <span className="text-[10px] text-mute">{it.name.split(".").pop()?.toUpperCase()}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className={`mt-1 truncate text-[10.5px] ${msg ? (msg.ok ? "text-ok" : "text-bad") : "text-mute"}`}>{msg ? msg.text : list?.length ? `Arrastra las ${what} a un correo o a Teams; clic para copiar` : ""}</div>
+    </div>
+  );
+}
+
+const btn = "rounded-md px-2 py-[4px] text-left text-[11.5px] font-medium text-ink transition-colors hover:bg-line-2 disabled:opacity-50";
 
 /** Las opciones del clic derecho de cada herramienta: [id, texto]. «main» es lo mismo que un clic normal. */
 const OPTIONS: Record<BarTool, [string, string][]> = {
@@ -894,9 +1294,11 @@ const OPTIONS: Record<BarTool, [string, string][]> = {
   cmd: [["main", "Abrir CMD"], ["cmd-admin", "CMD como administrador"], ["powershell", "Abrir PowerShell"]],
 };
 
-function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onSpeedAgain }: { tool: Exclude<ToolPanel, null>; recSecs: number | null; side: "left" | "right"; setTool: (t: ToolPanel) => void; tools: BarTool[]; setTools: (t: BarTool[]) => void; onOption: (t: BarTool, o: string) => void; onSpeedAgain: () => void }) {
+function ToolSide({ tool, recSecs, side, setTool, tools, setTools, shortcuts, onShortcuts, onOpenShortcut, onOption, onSpeedAgain }: { tool: Exclude<ToolPanel, null>; recSecs: number | null; side: "left" | "right"; setTool: (t: ToolPanel) => void; tools: BarTool[]; setTools: (t: BarTool[]) => void; shortcuts: BarShortcut[]; onShortcuts: (next: BarShortcut[]) => Promise<void>; onOpenShortcut: (s: BarShortcut, i: number) => void; onOption: (t: BarTool, o: string) => void; onSpeedAgain: () => void }) {
   const base = `rk-panel ${side === "left" ? "rk-panel-left" : "rk-panel-right"}`;
   const drag = useRef<number | null>(null);
+  // Personalizar: la web que se está escribiendo para añadirla como acceso.
+  const [web, setWeb] = useState("");
   // Ordenar en «Personalizar»: soltar el botón en cualquier sitio termina el arrastre.
   useEffect(() => {
     const up = () => (drag.current = null);
@@ -933,7 +1335,7 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
       );
     return (
       <div className={base} role="menu">
-        <div className="mb-1 text-[12px] font-semibold text-[#e8eef4]">Grabar pantalla</div>
+        <div className="mb-1 text-[12px] font-semibold text-ink">Grabar pantalla</div>
         <button type="button" className={`${btn} block w-full`} onClick={() => void start({})}>
           Pantalla entera
         </button>
@@ -950,23 +1352,23 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
           Una ventana…
         </button>
         {tool.windows?.map((w) => (
-          <button key={w.id} type="button" className={`${btn} ml-3 block w-[calc(100%-12px)] truncate text-[#a8b4c0]`} onClick={() => void start({ window: w.id })}>
+          <button key={w.id} type="button" className={`${btn} ml-3 block w-[calc(100%-12px)] truncate text-dim`} onClick={() => void start({ window: w.id })}>
             {w.title}
           </button>
         ))}
         <button type="button" className={`${btn} block w-full`} onClick={() => void faultRecApi.pickRegion(null).catch((e) => setTool({ ...tool, msg: String(e) }))}>
           Una zona (dibujarla)
         </button>
-        <label className="mt-1 flex items-center gap-2 px-2 text-[11px] text-[#a8b4c0]">
-          <input type="checkbox" className="accent-[#5b8def]" checked={tool.mic} onChange={(e) => setTool({ ...tool, mic: e.target.checked })} /> Con mi voz
+        <label className="mt-1 flex items-center gap-2 px-2 text-[11px] text-dim">
+          <input type="checkbox" className="accent-neon" checked={tool.mic} onChange={(e) => setTool({ ...tool, mic: e.target.checked })} /> Con mi voz
         </label>
-        <label className="flex items-center gap-2 px-2 text-[11px] text-[#a8b4c0]">
-          <input type="checkbox" className="accent-[#5b8def]" checked={tool.system} onChange={(e) => setTool({ ...tool, system: e.target.checked })} /> Con el sonido del equipo
+        <label className="flex items-center gap-2 px-2 text-[11px] text-dim">
+          <input type="checkbox" className="accent-neon" checked={tool.system} onChange={(e) => setTool({ ...tool, system: e.target.checked })} /> Con el sonido del equipo
         </label>
-        <label className="flex items-center gap-2 px-2 text-[11px] text-[#a8b4c0]" title="Sale en el vídeo con la pantalla entera o una zona; no al grabar una ventana">
-          <input type="checkbox" className="accent-[#5b8def]" checked={tool.camera} onChange={(e) => setTool({ ...tool, camera: e.target.checked })} /> Con mi cámara en una esquina
+        <label className="flex items-center gap-2 px-2 text-[11px] text-dim" title="Sale en el vídeo con la pantalla entera o una zona; no al grabar una ventana">
+          <input type="checkbox" className="accent-neon" checked={tool.camera} onChange={(e) => setTool({ ...tool, camera: e.target.checked })} /> Con mi cámara en una esquina
         </label>
-        {tool.msg && <div className="mt-1 text-[11px] text-[#f2706b]">{tool.msg}</div>}
+        {tool.msg && <div className="mt-1 text-[11px] text-bad">{tool.msg}</div>}
       </div>
     );
   }
@@ -975,7 +1377,7 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
     const act = (p: Promise<unknown>, ok?: string) => p.then(() => ok && setTool({ ...tool, msg: ok }), (e) => setTool({ ...tool, msg: String(e) }));
     return (
       <div className={base} role="dialog" aria-label="Controles de la grabación">
-        <div className="mb-1 text-[12px] font-semibold text-[#e8eef4]">{tool.paused ? "En pausa" : "● Grabando"} {recSecs !== null ? clock(recSecs) : ""}</div>
+        <div className="mb-1 text-[12px] font-semibold text-ink">{tool.paused ? "En pausa" : "● Grabando"} {recSecs !== null ? clock(recSecs) : ""}</div>
         <div className="flex flex-wrap gap-1">
           <button type="button" className={btn} onClick={() => void (tool.paused ? faultRecApi.resume() : faultRecApi.pause()).then((s) => setTool({ ...tool, paused: !!s.paused, msg: undefined }), (e) => setTool({ ...tool, msg: String(e) }))}>
             {tool.paused ? "Seguir" : "Pausar"}
@@ -989,24 +1391,24 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
           <button type="button" className={btn} onClick={() => void faultRecApi.camera(!tool.camera).then((on) => setTool({ ...tool, camera: on, msg: on ? "Cámara en la esquina: arrástrala para moverla" : undefined }), (e) => setTool({ ...tool, msg: String(e) }))}>
             {tool.camera ? "Quitar cámara" : "Cámara"}
           </button>
-          <button type="button" className="rounded-md bg-[#f2706b] px-2.5 py-[3px] text-[11.5px] font-semibold text-[#0c1422]" onClick={() => void act(faultRecApi.stop())}>
+          <button type="button" className="rounded-md bg-bad px-2.5 py-[3px] text-[11.5px] font-semibold text-on-neon" onClick={() => void act(faultRecApi.stop())}>
             Parar
           </button>
         </div>
-        {tool.msg && <div className="mt-1 text-[11px] text-[#a8b4c0]">{tool.msg}</div>}
+        {tool.msg && <div className="mt-1 text-[11px] text-dim">{tool.msg}</div>}
       </div>
     );
   }
   if (tool.kind === "update")
     return (
       <div className={base} role="dialog" aria-label="Actualizar AdminOps">
-        <div className="text-[12px] font-semibold text-[#e8eef4]">AdminOps {tool.latest} está lista</div>
+        <div className="text-[12px] font-semibold text-ink">AdminOps {tool.latest} está lista</div>
         {tool.state === "ask" ? (
           <>
-            <div className="mt-0.5 text-[11px] text-[#a8b4c0]">Se descarga{tool.size ? ` (${bytes(tool.size)})` : ""}, se comprueba y se instala sola; AdminOps se vuelve a abrir al terminar.</div>
+            <div className="mt-0.5 text-[11px] text-dim">Se descarga{tool.size ? ` (${bytes(tool.size)})` : ""}, se comprueba y se instala sola; AdminOps se vuelve a abrir al terminar.</div>
             <button
               type="button"
-              className="mt-1.5 rounded-md bg-[#3ecf8e] px-2.5 py-[3px] text-[11.5px] font-semibold text-[#0c1422]"
+              className="mt-1.5 rounded-md bg-ok px-2.5 py-[3px] text-[11.5px] font-semibold text-on-neon"
               onClick={() => {
                 setTool({ ...tool, state: "busy" });
                 appcareApi.installUpdate().then(
@@ -1019,11 +1421,34 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
             </button>
           </>
         ) : (
-          <div className="mt-1 text-[11px] text-[#a8b4c0]">{tool.state === "busy" ? "Descargando y comprobando…" : tool.msg}</div>
+          <div className="mt-1 text-[11px] text-dim">{tool.state === "busy" ? "Descargando y comprobando…" : tool.msg}</div>
         )}
-        {tool.state === "ask" && tool.msg && <div className="mt-1 text-[11px] text-[#f2706b]">{tool.msg}</div>}
+        {tool.state === "ask" && tool.msg && <div className="mt-1 text-[11px] text-bad">{tool.msg}</div>}
       </div>
     );
+  if (tool.kind === "scmenu") {
+    const sc = shortcuts[tool.i];
+    if (!sc) return null;
+    const remove = () =>
+      onShortcuts(shortcuts.filter((_, j) => j !== tool.i)).then(
+        () => setTool(null),
+        (e) => setTool({ kind: "msg", text: `No se pudo quitar: ${String(e)}`, ok: false }),
+      );
+    return (
+      <div className={base} role="menu" aria-label={sc.name}>
+        <div className="mb-1 truncate text-[12px] font-semibold text-ink">{sc.name}</div>
+        <button type="button" role="menuitem" autoFocus className={`${btn} block w-full`} onClick={() => onOpenShortcut(sc, tool.i)}>
+          Abrir
+        </button>
+        <button type="button" role="menuitem" className={`${btn} block w-full`} onClick={() => void remove()}>
+          Quitar de la barra
+        </button>
+        <button type="button" role="menuitem" className={`${btn} block w-full`} onClick={() => window.dispatchEvent(new Event("rocket:custom"))}>
+          Personalizar la barra
+        </button>
+      </div>
+    );
+  }
   if (tool.kind === "menu") {
     // Grabando, las formas de empezar no valen: queda abrir los controles. Al final, siempre quitarla y personalizar.
     const items: [string, string][] = [...(tool.tool === "rec" && recSecs !== null ? [["main", "Controles de la grabación"] as [string, string]] : OPTIONS[tool.tool]), ["remove", "Quitar de la barra"], ["custom", "Personalizar la barra"]];
@@ -1037,7 +1462,8 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
     };
     return (
       <div className={base} role="menu" aria-label={LABEL[tool.tool]} onKeyDown={move}>
-        <div className="mb-1 text-[12px] font-semibold text-[#e8eef4]">{LABEL[tool.tool]}</div>
+        <div className="mb-1 text-[12px] font-semibold text-ink">{LABEL[tool.tool]}</div>
+        {(tool.tool === "clip" || tool.tool === "rec") && <RecentStrip kind={tool.tool} />}
         {items.map(([id, label], i) => (
           <button
             key={id}
@@ -1060,7 +1486,7 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
   if (tool.kind === "msg")
     return (
       <div className={base} role="status">
-        <div className={`text-[11.5px] leading-[15px] ${tool.ok ? "text-[#3ecf8e]" : "text-[#f2706b]"}`}>{tool.text}</div>
+        <div className={`text-[11.5px] leading-[15px] ${tool.ok ? "text-ok" : "text-bad"}`}>{tool.text}</div>
         <button type="button" className={`${btn} mt-1`} onClick={() => setTool(null)}>
           Cerrar
         </button>
@@ -1076,14 +1502,14 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
       );
     return (
       <div className={base} role="dialog" aria-label="Datos del equipo">
-        <div className="mb-1 text-[12px] font-semibold text-[#e8eef4]">Datos del equipo</div>
+        <div className="mb-1 text-[12px] font-semibold text-ink">Datos del equipo</div>
         {tool.rows === null ? (
-          <div className="text-[11px] text-[#a8b4c0]">Leyendo… (Windows tarda unos segundos)</div>
+          <div className="text-[11px] text-dim">Leyendo… (Windows tarda unos segundos)</div>
         ) : (
           <>
             {tool.rows.map(([k, v]) => (
               <div key={k} className="flex items-center justify-between gap-2 py-[2px] text-[11.5px]">
-                <span className="min-w-0 truncate text-[#e8eef4]" title={k}>
+                <span className="min-w-0 truncate text-ink" title={k}>
                   {v}
                 </span>
                 <button type="button" className={`${btn} shrink-0 py-[1px] text-[10.5px]`} onClick={() => void copy(k, v)}>
@@ -1091,13 +1517,13 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
                 </button>
               </div>
             ))}
-            {tool.since && <div className="mt-1 text-[10.5px] text-[#a8b4c0]">Actualizado {ago(tool.since)} · leyendo de nuevo…</div>}
-            <button type="button" className="mt-1 rounded-md bg-[#5b8def] px-2.5 py-[3px] text-[11.5px] font-semibold text-[#0c1422]" onClick={() => void copy("todo", tool.rows!.map(([k, v]) => `${k}: ${v}`).join("\n"))}>
+            {tool.since && <div className="mt-1 text-[10.5px] text-dim">Actualizado {ago(tool.since)} · leyendo de nuevo…</div>}
+            <button type="button" className="mt-1 rounded-md bg-neon px-2.5 py-[3px] text-[11.5px] font-semibold text-on-neon" onClick={() => void copy("todo", tool.rows!.map(([k, v]) => `${k}: ${v}`).join("\n"))}>
               {tool.copied === "todo" ? "✓ Copiado todo" : "Copiar todo"}
             </button>
           </>
         )}
-        {tool.msg && <div className="mt-1 text-[11px] text-[#f2706b]">{tool.msg}</div>}
+        {tool.msg && <div className="mt-1 text-[11px] text-bad">{tool.msg}</div>}
       </div>
     );
   }
@@ -1113,17 +1539,17 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
     const gifFrom = tool.secs !== null ? Math.max(0, tool.secs - 8) : 0;
     return (
       <div className={base} role="dialog" aria-label="Grabación terminada">
-        <div className="mb-1 text-[12px] font-semibold text-[#e8eef4]">Grabación{tool.secs !== null ? ` de ${pillText(tool.secs).replace(/^.*?(\d+:\d+).*$/, "$1")}` : ""}</div>
-        {tool.thumb ? <img src={tool.thumb} alt="" className="mb-1 h-[86px] w-full rounded-md object-cover" /> : <div className="mb-1 h-[86px] rounded-md bg-[#0e1319]" />}
+        <div className="mb-1 text-[12px] font-semibold text-ink">Grabación{tool.secs !== null ? ` de ${pillText(tool.secs).replace(/^.*?(\d+:\d+).*$/, "$1")}` : ""}</div>
+        {tool.thumb ? <img src={tool.thumb} alt="" className="mb-1 h-[86px] w-full rounded-md object-cover" /> : <div className="mb-1 h-[86px] rounded-md bg-void" />}
         <button
           type="button"
-          className="mb-1 w-full rounded-md bg-[#3ecf8e] px-2.5 py-[5px] text-[12px] font-semibold text-[#0c1422]"
+          className="mb-1 w-full rounded-md bg-ok px-2.5 py-[5px] text-[12px] font-semibold text-on-neon"
           onClick={() => void barApi.saveDesktop(tool.id).then((name) => setTool({ ...tool, msg: `Guardado en el Escritorio: «${name}»`, ok: true }), (e) => setTool({ ...tool, msg: String(e), ok: false }))}
         >
           Guardar en el Escritorio
         </button>
         <div className="flex flex-wrap gap-1">
-          <button type="button" className="rounded-md bg-[#5b8def] px-2.5 py-[3px] text-[11.5px] font-semibold text-[#0c1422]" onClick={() => void done(faultRecApi.attachCase(tool.id).then((already) => already), "En el caso")}>
+          <button type="button" className="rounded-md bg-neon px-2.5 py-[3px] text-[11.5px] font-semibold text-on-neon" onClick={() => void done(faultRecApi.attachCase(tool.id).then((already) => already), "En el caso")}>
             Al caso
           </button>
           <button type="button" className={btn} onClick={() => void done(faultRecApi.copyFile(tool.id), "Copiada: pégala en Teams o en el correo")}>
@@ -1138,11 +1564,11 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
           <button type="button" className={btn} disabled={!!tool.busy || tool.secs === null} title="Los últimos 8 segundos" onClick={() => slow("gif", () => faultRecApi.exportGif(tool.id, gifFrom * 1000, (gifFrom + 8) * 1000), "GIF copiado: pégalo en Teams o en el correo")}>
             {tool.busy === "gif" ? "Preparando…" : "GIF de 8 s"}
           </button>
-          <button type="button" className={`${btn} ml-auto text-[#a8b4c0]`} onClick={() => setTool(null)}>
+          <button type="button" className={`${btn} ml-auto text-dim`} onClick={() => setTool(null)}>
             Cerrar
           </button>
         </div>
-        {tool.msg && <div className={`mt-1 text-[11px] ${tool.ok ? "text-[#3ecf8e]" : "text-[#f2706b]"}`}>{tool.msg}</div>}
+        {tool.msg && <div className={`mt-1 text-[11px] ${tool.ok ? "text-ok" : "text-bad"}`}>{tool.msg}</div>}
       </div>
     );
   }
@@ -1156,18 +1582,18 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
       );
     return (
       <div className={base} role="dialog" aria-label="Mis notas">
-        <div className="mb-1 text-[12px] font-semibold text-[#e8eef4]">Mis notas</div>
+        <div className="mb-1 text-[12px] font-semibold text-ink">Mis notas</div>
         {tool.notes === null ? (
-          <div className="text-[11px] text-[#a8b4c0]">Cargando…</div>
+          <div className="text-[11px] text-dim">Cargando…</div>
         ) : list.length === 0 ? (
-          <div className="text-[11px] text-[#a8b4c0]">Aún no hay notas. Apunta una con «Nota nueva» o Ctrl+Alt+N.</div>
+          <div className="text-[11px] text-dim">Aún no hay notas. Apunta una con «Nota nueva» o Ctrl+Alt+N.</div>
         ) : (
           <div className="max-h-[218px] overflow-y-auto">
             {list.map((n) => (
-              <div key={n.id} className="flex items-start justify-between gap-2 border-b border-[#2e3b49] py-[3px] last:border-0">
+              <div key={n.id} className="flex items-start justify-between gap-2 border-b border-line-2 py-[3px] last:border-0">
                 <div className="min-w-0">
-                  <div className="truncate text-[11.5px] font-medium text-[#e8eef4]">{n.pinned ? "📌 " : ""}{n.title || n.text.split("\n")[0] || "Sin título"}</div>
-                  {n.title && n.text && <div className="line-clamp-2 text-[10.5px] text-[#a8b4c0]">{n.text}</div>}
+                  <div className="truncate text-[11.5px] font-medium text-ink">{n.pinned ? "📌 " : ""}{n.title || n.text.split("\n")[0] || "Sin título"}</div>
+                  {n.title && n.text && <div className="line-clamp-2 text-[10.5px] text-dim">{n.text}</div>}
                 </div>
                 <button type="button" className={`${btn} shrink-0 py-[1px] text-[10.5px]`} onClick={() => void copy(n)}>
                   {tool.copied === n.id ? "✓" : "Copiar"}
@@ -1176,10 +1602,10 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
             ))}
           </div>
         )}
-        <button type="button" className="mt-1.5 rounded-md bg-[#5b8def] px-2.5 py-[3px] text-[11.5px] font-semibold text-[#0c1422]" onClick={() => void noteApi.open().then(() => setTool(null), (e) => setTool({ ...tool, msg: String(e) }))}>
+        <button type="button" className="mt-1.5 rounded-md bg-neon px-2.5 py-[3px] text-[11.5px] font-semibold text-on-neon" onClick={() => void noteApi.open().then(() => setTool(null), (e) => setTool({ ...tool, msg: String(e) }))}>
           Nota nueva
         </button>
-        {tool.msg && <div className="mt-1 text-[11px] text-[#f2706b]">{tool.msg}</div>}
+        {tool.msg && <div className="mt-1 text-[11px] text-bad">{tool.msg}</div>}
       </div>
     );
   }
@@ -1188,11 +1614,11 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
   if (tool.kind === "fix")
     return (
       <div className={base} role="menu">
-        <div className="mb-1 text-[12px] font-semibold text-[#e8eef4]">Arreglos rápidos</div>
+        <div className="mb-1 text-[12px] font-semibold text-ink">Arreglos rápidos</div>
         {tool.fixes === null ? (
-          <div className="text-[11px] text-[#a8b4c0]">Cargando…</div>
+          <div className="text-[11px] text-dim">Cargando…</div>
         ) : tool.fixes.length === 0 ? (
-          <div className="text-[11px] text-[#a8b4c0]">Ninguno activado (Ajustes → General → Icono junto al reloj).</div>
+          <div className="text-[11px] text-dim">Ninguno activado (Ajustes → General → Icono junto al reloj).</div>
         ) : (
           tool.fixes.map(([id, label]) => (
             <button
@@ -1210,7 +1636,7 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
             </button>
           ))
         )}
-        {tool.msg && <div className={`mt-1 text-[11px] ${tool.msg.startsWith("Hecho") ? "text-[#3ecf8e]" : "text-[#f2706b]"}`}>{tool.msg}</div>}
+        {tool.msg && <div className={`mt-1 text-[11px] ${tool.msg.startsWith("Hecho") ? "text-ok" : "text-bad"}`}>{tool.msg}</div>}
       </div>
     );
   // Personalizar: marcar y arrastrar para ordenar.
@@ -1233,10 +1659,10 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
   };
   return (
     <div className={base} role="dialog" aria-label="Personalizar la barra">
-      <div className="mb-1 text-[12px] font-semibold text-[#e8eef4]">Personalizar la barra</div>
-      <div className="mb-1 text-[10.5px] text-[#76869a]">Marca las que quieres y arrástralas para ordenarlas.</div>
+      <div className="mb-1 text-[12px] font-semibold text-ink">Personalizar la barra</div>
+      <div className="mb-1 text-[10.5px] text-mute">Marca las que quieres y arrástralas para ordenarlas.</div>
       {/* En una pantalla baja la lista hace scroll y «Guardar» queda siempre a la vista. */}
-      <div className="overflow-y-auto" style={{ maxHeight: screenMaxH() - CUSTOM_HEAD }}>
+      <div className="overflow-y-auto" style={{ maxHeight: Math.max(CUSTOM_ROW * 3, screenMaxH() - CUSTOM_HEAD - scSectionH(shortcuts.length)) }}>
       {tool.list.map((x, i) => (
         <div
           key={x.id}
@@ -1253,25 +1679,78 @@ function ToolSide({ tool, recSecs, side, setTool, tools, setTools, onOption, onS
             }
           }}
           onPointerUp={() => (drag.current = null)}
-          className="flex cursor-grab items-center gap-2 rounded-md px-1.5 py-[3px] text-[11.5px] text-[#e8eef4] hover:bg-[#1b242e]"
+          className="flex cursor-grab items-center gap-2 rounded-md px-1.5 py-[3px] text-[11.5px] text-ink hover:bg-panel-2"
         >
-          <GripHorizontal size={12} className="text-[#76869a]" />
-          <input type="checkbox" className="accent-[#5b8def]" checked={x.on} onChange={(e) => setTool({ ...tool, list: tool.list.map((y) => (y.id === x.id ? { ...y, on: e.target.checked } : y)) })} />
+          <GripHorizontal size={12} className="text-mute" />
+          <input type="checkbox" className="accent-neon" checked={x.on} onChange={(e) => setTool({ ...tool, list: tool.list.map((y) => (y.id === x.id ? { ...y, on: e.target.checked } : y)) })} />
           <span className="flex h-[22px] w-[22px] scale-[0.8] items-center justify-center">{icon(x.id)}</span>
           {LABEL[x.id]}
         </div>
       ))}
       </div>
+      {/* M5: los accesos propios. Se guardan al momento (no esperan a «Guardar», que es de la lista de arriba). */}
+      <div className="mt-1.5 border-t border-line pt-1.5">
+        <div className="text-[11.5px] font-semibold text-ink">Tus accesos</div>
+        <div className="mb-1 text-[10.5px] leading-[13px] text-mute">Arrastra al lápiz un programa, una carpeta o un archivo, o escribe una web.</div>
+        {shortcuts.map((sc, i) => (
+          <div key={`${i}:${sc.target}`} className="flex items-center gap-2 rounded-md px-1.5 py-[1px] text-[11.5px] text-ink hover:bg-panel-2">
+            <span className="flex h-[22px] w-[22px] shrink-0 scale-[0.8] items-center justify-center">
+              <ScIcon s={sc} />
+            </span>
+            <span className="min-w-0 flex-1 truncate" title={sc.kind === "web" ? sc.target : friendlyPath(sc.target)}>
+              {sc.name}
+            </span>
+            <button
+              type="button"
+              className="rounded p-0.5 text-mute hover:bg-line-2 hover:text-ink"
+              aria-label={`Quitar ${sc.name}`}
+              onClick={() => void onShortcuts(shortcuts.filter((_, j) => j !== i)).catch((e) => setTool({ ...tool, msg: `No se pudo quitar: ${String(e)}` }))}
+            >
+              <X size={12} />
+            </button>
+          </div>
+        ))}
+        {shortcuts.length < MAX_SHORTCUTS && (
+          <form
+            className="mt-0.5 flex gap-1"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!web.trim()) return;
+              barApi
+                .shortcutFromUrl(web)
+                .then((sc) => {
+                  if (shortcuts.some((x) => x.target.toLowerCase() === sc.target.toLowerCase())) throw new Error("Esa web ya está en la barra.");
+                  return onShortcuts([...shortcuts, sc]);
+                })
+                .then(
+                  () => setWeb(""),
+                  (err) => setTool({ ...tool, msg: err instanceof Error ? err.message : String(err) }),
+                );
+            }}
+          >
+            <input
+              value={web}
+              onChange={(e) => setWeb(e.target.value)}
+              placeholder="intranet.empresa.com"
+              aria-label="Dirección web para añadir a la barra"
+              className="min-w-0 flex-1 rounded-md border border-line bg-panel-2 px-2 py-[3px] text-[11.5px] text-ink outline-none placeholder:text-mute focus:border-neon"
+            />
+            <button type="submit" className={btn} disabled={!web.trim()}>
+              Añadir
+            </button>
+          </form>
+        )}
+      </div>
       <div className="mt-1.5 flex gap-1">
-        <button type="button" className="rounded-md bg-[#5b8def] px-2.5 py-[3px] text-[11.5px] font-semibold text-[#0c1422]" onClick={save}>
+        <button type="button" className="rounded-md bg-neon px-2.5 py-[3px] text-[11.5px] font-semibold text-on-neon" onClick={save}>
           Guardar
         </button>
         <button type="button" className={btn} onClick={() => setTool(null)}>
           Cancelar
         </button>
-        <span className="ml-auto self-center text-[10.5px] text-[#76869a]">{tools.length} en la barra</span>
+        <span className="ml-auto self-center text-[10.5px] text-mute">{tools.length} en la barra</span>
       </div>
-      {tool.msg && <div className="mt-1 text-[11px] text-[#f2706b]">{tool.msg}</div>}
+      {tool.msg && <div className="mt-1 text-[11px] text-bad">{tool.msg}</div>}
     </div>
   );
 }
@@ -1308,19 +1787,19 @@ function Glance({ base }: { base: string }) {
   const pts = cpu.map((v, i) => `${(i / 29) * 180},${16 - (v / 100) * 15}`).join(" ");
   const row = (k: string, v: ReactNode, warn = false) => (
     <div className="flex justify-between text-[11px]">
-      <span className="text-[#a8b4c0]">{k}</span>
-      <b className={warn ? "text-[#f5b84b]" : "text-[#e8eef4]"}>{v}</b>
+      <span className="text-dim">{k}</span>
+      <b className={warn ? "text-warn" : "text-ink"}>{v}</b>
     </div>
   );
   return (
     <div className={base} role="status">
       {!m ? (
-        <div className="text-[11px] text-[#a8b4c0]">Midiendo…</div>
+        <div className="text-[11px] text-dim">Midiendo…</div>
       ) : (
         <>
           {row("Procesador", `${Math.round(last)} %`, last >= 85)}
           <svg width="180" height="18" className="my-[2px]">
-            <polyline points={pts} fill="none" stroke="#5b8def" strokeWidth="1.5" />
+            <polyline points={pts} fill="none" stroke="var(--color-neon)" strokeWidth="1.5" />
           </svg>
           {row("Memoria", `${m.mem} %`, m.mem >= 80)}
           {row("Disco del sistema", m.disk)}
@@ -1341,7 +1820,7 @@ function SpeedRing() {
   const p = Math.max(0.05, speedProgress(st));
   return (
     <svg className="pointer-events-none absolute inset-0" width="38" height="36" viewBox="0 0 38 36" aria-hidden>
-      <circle cx="19" cy="18" r="16" fill="none" stroke="#232e3a" strokeWidth="2" />
+      <circle cx="19" cy="18" r="16" fill="none" stroke="var(--color-line)" strokeWidth="2" />
       <circle cx="19" cy="18" r="16" fill="none" stroke="#22d3ee" strokeWidth="2" strokeLinecap="round" strokeDasharray={`${(p * C).toFixed(1)} ${C.toFixed(1)}`} transform="rotate(-90 19 18)" style={{ transition: "stroke-dasharray .3s" }} />
     </svg>
   );
@@ -1354,10 +1833,10 @@ function SpeedGauge({ v, max, color }: { v: number; max: number; color: string }
   const y = 58 - 46 * Math.sin(a);
   return (
     <svg width="150" height="76" viewBox="0 0 120 64" className="mx-auto block">
-      <path d="M14 58 A46 46 0 0 1 106 58" fill="none" stroke="#232e3a" strokeWidth="8" strokeLinecap="round" />
+      <path d="M14 58 A46 46 0 0 1 106 58" fill="none" stroke="var(--color-line)" strokeWidth="8" strokeLinecap="round" />
       {v > 0 && <path d={`M14 58 A46 46 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)}`} fill="none" stroke={color} strokeWidth="8" strokeLinecap="round" />}
-      <line x1="60" y1="58" x2={x.toFixed(1)} y2={y.toFixed(1)} stroke="#e8eef4" strokeWidth="2.5" strokeLinecap="round" style={{ transition: "all .25s" }} />
-      <circle cx="60" cy="58" r="4" fill="#e8eef4" />
+      <line x1="60" y1="58" x2={x.toFixed(1)} y2={y.toFixed(1)} stroke="var(--color-ink)" strokeWidth="2.5" strokeLinecap="round" style={{ transition: "all .25s" }} />
+      <circle cx="60" cy="58" r="4" fill="var(--color-ink)" />
     </svg>
   );
 }
@@ -1385,32 +1864,32 @@ function SpeedPanel({ base, tool, onAgain }: { base: string; tool: Extract<ToolP
   const mbps = res ? res.downloadMbps : live && live.phase !== "latency" ? live.mbps : 0;
   const max = plan > 0 ? plan * 1.2 : mbps > 500 ? 1000 : mbps > 150 ? 500 : 150;
   const pct = res && plan > 0 ? Math.round((res.downloadMbps / plan) * 100) : null;
-  const color = pct === null ? "#5b8def" : pct >= 70 ? "#3ecf8e" : pct >= 40 ? "#f5b84b" : "#f2706b";
+  const color = pct === null ? "var(--color-neon)" : pct >= 70 ? "var(--color-ok)" : pct >= 40 ? "var(--color-warn)" : "var(--color-bad)";
   // «Ver las mediciones anteriores»: solo la lista, sin la aguja a 0.
   const historyOnly = only;
   const phaseLabel = res ? "Bajada" : live?.phase === "upload" ? "Subida · midiendo" : live?.phase === "download" ? "Bajada · midiendo" : "Midiendo el ping…";
   return (
     <div className={base} role="status">
-      <div className="text-[12px] font-semibold text-[#e8eef4]">{historyOnly ? "Mediciones anteriores" : "Velocidad de internet"}</div>
+      <div className="text-[12px] font-semibold text-ink">{historyOnly ? "Mediciones anteriores" : "Velocidad de internet"}</div>
       {historyOnly ? (
-        history.length === 0 && <div className="mt-1 text-[11px] text-[#a8b4c0]">Aún no hay ninguna medición.</div>
+        history.length === 0 && <div className="mt-1 text-[11px] text-dim">Aún no hay ninguna medición.</div>
       ) : msg ? (
-        <div className={`mt-1 text-[11px] ${/cancelado/i.test(msg) ? "text-[#a8b4c0]" : "text-[#f2706b]"}`}>{msg}</div>
+        <div className={`mt-1 text-[11px] ${/cancelado/i.test(msg) ? "text-dim" : "text-bad"}`}>{msg}</div>
       ) : (
         <>
           <SpeedGauge v={mbps} max={max} color={color} />
           <div className="-mt-1 text-center">
-            <b className="text-[22px] text-[#e8eef4]">{Math.round(mbps)}</b> <span className="text-[11px] text-[#76869a]">Mb/s</span>
-            <div className="text-[10.5px] text-[#76869a]">{phaseLabel}</div>
+            <b className="text-[22px] text-ink">{Math.round(mbps)}</b> <span className="text-[11px] text-mute">Mb/s</span>
+            <div className="text-[10.5px] text-mute">{phaseLabel}</div>
           </div>
           <div className="mt-1.5 flex gap-1">
             {[["Ping", res ? `${Math.round(res.latencyMs)} ms` : live?.latencyMs ? `${Math.round(live.latencyMs)} ms` : ""], ["Bajada", res ? `${res.downloadMbps.toFixed(0)}` : ""], ["Subida", res ? `${res.uploadMbps.toFixed(0)}` : ""]].map(([l, v], i) => (
               <div key={l} className="flex-1 text-center text-[10px]">
-                <div className="h-1 overflow-hidden rounded bg-[#232e3a]">
-                  <div className="h-full rounded" style={{ width: i < cur ? "100%" : i === cur && live ? `${Math.round(live.progress * 100)}%` : "0%", background: i < cur ? "#3ecf8e" : "#5b8def" }} />
+                <div className="h-1 overflow-hidden rounded bg-line">
+                  <div className="h-full rounded" style={{ width: i < cur ? "100%" : i === cur && live ? `${Math.round(live.progress * 100)}%` : "0%", background: i < cur ? "var(--color-ok)" : "var(--color-neon)" }} />
                 </div>
-                <span className={i < cur ? "text-[#3ecf8e]" : i === cur ? "font-semibold text-[#e8eef4]" : "text-[#76869a]"}>{l}</span>
-                {v && <div className="font-mono text-[#a8b4c0]">{v}</div>}
+                <span className={i < cur ? "text-ok" : i === cur ? "font-semibold text-ink" : "text-mute"}>{l}</span>
+                {v && <div className="font-mono text-dim">{v}</div>}
               </div>
             ))}
           </div>
@@ -1423,7 +1902,7 @@ function SpeedPanel({ base, tool, onAgain }: { base: string; tool: Extract<ToolP
                   type="number"
                   min={1}
                   placeholder="Mb contratados"
-                  className="w-24 rounded border border-[#2e3b49] bg-[#0e1319] px-1 text-[11px] text-[#e8eef4]"
+                  className="w-24 rounded border border-line-2 bg-void px-1 text-[11px] text-ink"
                   onKeyDown={(e) => {
                     if (e.key !== "Enter") return;
                     const n = Math.max(0, Math.round(Number((e.target as HTMLInputElement).value) || 0));
@@ -1433,7 +1912,7 @@ function SpeedPanel({ base, tool, onAgain }: { base: string; tool: Extract<ToolP
                   }}
                 />
               ) : (
-                <button type="button" className="text-[#5b8def] hover:underline" onClick={() => setEditPlan(true)}>
+                <button type="button" className="text-neon hover:underline" onClick={() => setEditPlan(true)}>
                   {plan > 0 ? "cambiar" : "¿Cuánto tienes contratado?"}
                 </button>
               )}
@@ -1455,12 +1934,12 @@ function SpeedPanel({ base, tool, onAgain }: { base: string; tool: Extract<ToolP
         </div>
       )}
       {history.length > 0 && !running && (
-        <div className="mt-1.5 border-t border-[#2e3b49] pt-1">
+        <div className="mt-1.5 border-t border-line-2 pt-1">
           {history
             .slice(-3)
             .reverse()
             .map((h) => (
-              <div key={h.timestamp} className="flex justify-between text-[10.5px] text-[#a8b4c0]">
+              <div key={h.timestamp} className="flex justify-between text-[10.5px] text-dim">
                 <span>{new Date(h.timestamp * (h.timestamp < 1e12 ? 1000 : 1)).toLocaleString("es", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span>
                 <span className="font-mono">
                   {h.downloadMbps.toFixed(0)} / {h.uploadMbps.toFixed(0)} · {Math.round(h.latencyMs)} ms

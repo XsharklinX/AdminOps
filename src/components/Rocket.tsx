@@ -95,8 +95,8 @@ export function RocketBubble({ phase, mem, hung, pulse, holding }: { phase: Phas
   );
 }
 
-const btn = "rounded-md px-2 py-[3px] text-[11.5px] font-medium text-[#e8eef4] transition-colors hover:bg-[#2e3b49] disabled:opacity-50";
-const primary = "rounded-md bg-[#5b8def] px-2.5 py-[3px] text-[11.5px] font-semibold text-[#0c1422] transition-colors hover:bg-[#7fa6f3] disabled:opacity-50";
+const btn = "rounded-md px-2 py-[3px] text-[11.5px] font-medium text-ink transition-colors hover:bg-line-2 disabled:opacity-50";
+const primary = "rounded-md bg-neon px-2.5 py-[3px] text-[11.5px] font-semibold text-on-neon transition-colors hover:bg-[#7fa6f3] disabled:opacity-50";
 
 function Bars({ list }: { list: { name: string; bytes: number }[] }) {
   const max = Math.max(0, ...list.map((x) => x.bytes));
@@ -104,11 +104,11 @@ function Bars({ list }: { list: { name: string; bytes: number }[] }) {
     <>
       {list.map((x) => (
         <div key={x.name} className="mt-[3px] flex items-center gap-2 text-[11px]">
-          <span className="w-[118px] truncate text-[#a8b4c0]">{x.name}</span>
-          <span className="h-[5px] flex-1 overflow-hidden rounded bg-[#0e1319]">
-            <i className="block h-full rounded bg-[#5b8def]" style={{ width: `${share(x.bytes, max)}%` }} />
+          <span className="w-[118px] truncate text-dim">{x.name}</span>
+          <span className="h-[5px] flex-1 overflow-hidden rounded bg-void">
+            <i className="block h-full rounded bg-neon" style={{ width: `${share(x.bytes, max)}%` }} />
           </span>
-          <span className="w-[58px] text-right font-mono text-[10.5px] text-[#a8b4c0]">{bytes(x.bytes)}</span>
+          <span className="w-[58px] text-right font-mono text-[10.5px] text-dim">{bytes(x.bytes)}</span>
         </div>
       ))}
     </>
@@ -120,11 +120,25 @@ export type Ops = { restartHung: (h: RocketHung) => void; deepClean: (picked: st
 
 export function SidePanel({ panel, side, inApp, setPanel, act, ops }: { panel: Panel; side: "left" | "right"; inApp: boolean; setPanel: (p: Panel | null) => void; act: (a: Action) => void; ops: Ops }) {
   const base = `rk-panel ${side === "left" ? "rk-panel-left" : "rk-panel-right"}`;
+  // «No arrancar conmigo» / «Arrancar con Windows» (solo la barra del escritorio): se mira al abrir el menú.
+  const isMenu = panel.kind === "menu";
+  const [startOn, setStartOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!isMenu || inApp) return;
+    let alive = true;
+    rocketApi.startupEnabled().then(
+      (v) => alive && setStartOn(v),
+      () => alive && setStartOn(null),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [isMenu, inApp]);
   switch (panel.kind) {
     case "menu":
       return (
         <div className={base} role="menu">
-          <div className="mb-1 text-[10.5px] text-[#76869a]">Optimizar ya · arrástralo a donde quieras</div>
+          <div className="mb-1 text-[10.5px] text-mute">Optimizar ya · arrástralo a donde quieras</div>
           {(
             [
               ["boost", "Optimizar ya", "Ctrl+Alt+O"],
@@ -139,31 +153,47 @@ export function SidePanel({ panel, side, inApp, setPanel, act, ops }: { panel: P
           ).map(([a, label, hint]) => (
             <button key={a} type="button" role="menuitem" className={`${btn} flex w-full items-center justify-between py-[5px] text-left`} onClick={() => act(a)}>
               {label}
-              {hint && <span className="text-[10.5px] font-normal text-[#76869a]">{hint}</span>}
+              {hint && <span className="text-[10.5px] font-normal text-mute">{hint}</span>}
             </button>
           ))}
-          <div className="mt-1 text-[10.5px] leading-[14px] text-[#76869a]">Se vuelve a activar en la barra lateral de AdminOps o en Ajustes</div>
+          {!inApp && startOn !== null && (
+            <button
+              type="button"
+              role="menuitem"
+              className={`${btn} flex w-full items-center justify-between py-[5px] text-left`}
+              onClick={() =>
+                void rocketApi.setStartup(!startOn).then(
+                  () => setPanel(null),
+                  (e) => setPanel({ kind: "error", line: String(e) }),
+                )
+              }
+            >
+              {startOn ? "No arrancar conmigo" : "Arrancar con Windows"}
+              <span className="text-[10.5px] font-normal text-mute">esta cuenta</span>
+            </button>
+          )}
+          <div className="mt-1 text-[10.5px] leading-[14px] text-mute">Se vuelve a activar en la barra lateral de AdminOps o en Ajustes</div>
         </div>
       );
     case "error":
       return (
         <div className={base} role="status">
-          <div className="text-[12px] font-medium text-[#f2706b]">No se pudo optimizar</div>
-          <div className="line-clamp-2 text-[10.5px] leading-[14px] text-[#a8b4c0]">{panel.line}</div>
+          <div className="text-[12px] font-medium text-bad">No se pudo optimizar</div>
+          <div className="line-clamp-2 text-[10.5px] leading-[14px] text-dim">{panel.line}</div>
         </div>
       );
     case "nudge":
       return (
         <button type="button" className={`${base} text-left`} onClick={() => act("boost")}>
-          <div className="text-[12px] font-semibold text-[#f5b84b]">Memoria al {panel.pct} %</div>
-          <div className="text-[11px] text-[#a8b4c0]">Tócame para aligerar el equipo</div>
+          <div className="text-[12px] font-semibold text-warn">Memoria al {panel.pct} %</div>
+          <div className="text-[11px] text-dim">Tócame para aligerar el equipo</div>
         </button>
       );
     case "auto":
       return (
         <div className={base} role="status">
-          <div className="text-[12px] font-medium text-[#e8eef4]">{panel.note.reason === "mañana" ? `${Number(panel.note.at.slice(0, 2)) < 12 ? "Buenos días" : Number(panel.note.at.slice(0, 2)) < 20 ? "Buenas tardes" : "Buenas noches"}: equipo listo (${panel.note.at})` : `Optimizado solo a las ${panel.note.at}`}</div>
-          <div className="text-[10.5px] text-[#3ecf8e]">
+          <div className="text-[12px] font-medium text-ink">{panel.note.reason === "mañana" ? `${Number(panel.note.at.slice(0, 2)) < 12 ? "Buenos días" : Number(panel.note.at.slice(0, 2)) < 20 ? "Buenas tardes" : "Buenas noches"}: equipo listo (${panel.note.at})` : `Optimizado solo a las ${panel.note.at}`}</div>
+          <div className="text-[10.5px] text-ok">
             Memoria del {panel.note.beforePct} % al {panel.note.afterPct} % · {panel.note.reason === "memoria" ? "estaba alta" : panel.note.reason === "mañana" ? "al empezar el día" : "con el equipo sin usar"}
           </div>
         </div>
@@ -171,11 +201,11 @@ export function SidePanel({ panel, side, inApp, setPanel, act, ops }: { panel: P
     case "hung":
       return (
         <div className={base} role="alert">
-          <div className="text-[12px] font-semibold text-[#f2706b]">
+          <div className="text-[12px] font-semibold text-bad">
             {panel.hung.name} no responde desde hace {panel.hung.secs} s
           </div>
           {panel.msg ? (
-            <div className={`mt-1 text-[11px] ${panel.ok ? "text-[#3ecf8e]" : "text-[#f2706b]"}`}>{panel.msg}</div>
+            <div className={`mt-1 text-[11px] ${panel.ok ? "text-ok" : "text-bad"}`}>{panel.msg}</div>
           ) : (
             <>
               <div className="mt-1 flex gap-1">
@@ -191,7 +221,7 @@ export function SidePanel({ panel, side, inApp, setPanel, act, ops }: { panel: P
                   {panel.busy ? "Cerrando…" : "Cerrar y volver a abrir"}
                 </button>
               </div>
-              <div className="mt-1 text-[10.5px] text-[#76869a]">Office, al volver a abrirse, ofrece recuperar el documento.</div>
+              <div className="mt-1 text-[10.5px] text-mute">Office, al volver a abrirse, ofrece recuperar el documento.</div>
             </>
           )}
         </div>
@@ -200,25 +230,25 @@ export function SidePanel({ panel, side, inApp, setPanel, act, ops }: { panel: P
       const total = panel.items.filter((i) => panel.picked.includes(i.id)).reduce((s, i) => s + i.bytes, 0);
       return (
         <div className={base} role="dialog" aria-label="Optimizar a fondo">
-          <div className="text-[12px] font-semibold text-[#e8eef4]">{panel.state === "done" ? `A fondo: ${bytes(panel.freed ?? 0)} liberados` : "Optimizar a fondo"}</div>
+          <div className="text-[12px] font-semibold text-ink">{panel.state === "done" ? `A fondo: ${bytes(panel.freed ?? 0)} liberados` : "Optimizar a fondo"}</div>
           {panel.error || (panel.state === "pick" && panel.items.length === 0) ? (
             <>
-              <div className={`mt-1 text-[11px] ${panel.error ? "text-[#f2706b]" : "text-[#3ecf8e]"}`}>{panel.error ?? "No hay nada que merezca la pena: el equipo está limpio."}</div>
+              <div className={`mt-1 text-[11px] ${panel.error ? "text-bad" : "text-ok"}`}>{panel.error ?? "No hay nada que merezca la pena: el equipo está limpio."}</div>
               <button type="button" className={`${btn} mt-1`} onClick={() => setPanel(null)}>
                 Cerrar
               </button>
             </>
           ) : panel.state === "scan" ? (
-            <div className="mt-1 text-[11px] text-[#a8b4c0]">Mirando cuánto ocupa cada cosa…</div>
+            <div className="mt-1 text-[11px] text-dim">Mirando cuánto ocupa cada cosa…</div>
           ) : panel.state === "done" ? (
-            <div className="mt-1 text-[11px] text-[#3ecf8e]">Solo lo seguro: lo que estaba en uso se dejó.</div>
+            <div className="mt-1 text-[11px] text-ok">Solo lo seguro: lo que estaba en uso se dejó.</div>
           ) : (
             <>
               {panel.items.map((i) => (
-                <label key={i.id} className="mt-[3px] flex cursor-pointer items-center gap-2 text-[11.5px] text-[#a8b4c0]">
+                <label key={i.id} className="mt-[3px] flex cursor-pointer items-center gap-2 text-[11.5px] text-dim">
                   <input
                     type="checkbox"
-                    className="accent-[#5b8def]"
+                    className="accent-neon"
                     checked={panel.picked.includes(i.id)}
                     disabled={panel.state === "clean"}
                     onChange={(e) => setPanel({ ...panel, picked: e.target.checked ? [...panel.picked, i.id] : panel.picked.filter((x) => x !== i.id) })}
@@ -248,19 +278,19 @@ export function SidePanel({ panel, side, inApp, setPanel, act, ops }: { panel: P
     case "progress":
       return (
         <div className={base} role="status">
-          <div className="text-[12px] font-semibold text-[#e8eef4]">Optimizando…</div>
+          <div className="text-[12px] font-semibold text-ink">Optimizando…</div>
           {panel.mem !== null && (
-            <div className="mt-1 flex items-center gap-2 text-[11px] text-[#a8b4c0]">
+            <div className="mt-1 flex items-center gap-2 text-[11px] text-dim">
               Memoria
-              <span className="h-[7px] flex-1 overflow-hidden rounded bg-[#0e1319]">
-                <i className="block h-full rounded bg-[#3ecf8e] transition-[width] duration-500" style={{ width: `${panel.mem}%` }} />
+              <span className="h-[7px] flex-1 overflow-hidden rounded bg-void">
+                <i className="block h-full rounded bg-ok transition-[width] duration-500" style={{ width: `${panel.mem}%` }} />
               </span>
-              <b className="font-mono text-[#e8eef4]">{panel.mem} %</b>
+              <b className="font-mono text-ink">{panel.mem} %</b>
             </div>
           )}
-          {panel.memStart !== null && <div className="text-[10px] text-[#76869a]">antes {panel.memStart} %</div>}
+          {panel.memStart !== null && <div className="text-[10px] text-mute">antes {panel.memStart} %</div>}
           {panel.steps.map((s) => (
-            <div key={s.id} className={`mt-[2px] text-[11px] ${s.done ? "text-[#3ecf8e]" : "text-[#a8b4c0]"}`}>
+            <div key={s.id} className={`mt-[2px] text-[11px] ${s.done ? "text-ok" : "text-dim"}`}>
               {s.done ? "✓" : "…"} {s.text}
             </div>
           ))}
@@ -269,9 +299,9 @@ export function SidePanel({ panel, side, inApp, setPanel, act, ops }: { panel: P
     case "call":
       return (
         <div className={base} role="status">
-          <div className="text-[12px] font-semibold text-[#e8eef4]">{panel.steps ? (panel.steps.every((s) => s.ok) ? "Lista para la llamada" : "Casi lista para la llamada") : "Preparando la llamada…"}</div>
+          <div className="text-[12px] font-semibold text-ink">{panel.steps ? (panel.steps.every((s) => s.ok) ? "Lista para la llamada" : "Casi lista para la llamada") : "Preparando la llamada…"}</div>
           {(panel.steps ?? []).map((s) => (
-            <div key={s.text} className={`mt-[3px] text-[11px] leading-[14px] ${s.ok ? "text-[#3ecf8e]" : "text-[#f5b84b]"}`}>
+            <div key={s.text} className={`mt-[3px] text-[11px] leading-[14px] ${s.ok ? "text-ok" : "text-warn"}`}>
               {s.ok ? "✓" : "!"} {s.text}
             </div>
           ))}
@@ -280,36 +310,36 @@ export function SidePanel({ panel, side, inApp, setPanel, act, ops }: { panel: P
     case "details":
       return (
         <button type="button" className={`${base} text-left`} onClick={() => setPanel(null)} title="Clic para cerrar">
-          <div className="text-[12px] font-semibold text-[#e8eef4]">Lo que se llevó</div>
-          {panel.boost.apps.length > 0 ? <Bars list={panel.boost.apps} /> : <div className="text-[11px] text-[#76869a]">Ningún programa soltó memoria que se note.</div>}
+          <div className="text-[12px] font-semibold text-ink">Lo que se llevó</div>
+          {panel.boost.apps.length > 0 ? <Bars list={panel.boost.apps} /> : <div className="text-[11px] text-mute">Ningún programa soltó memoria que se note.</div>}
           {panel.boost.folders.length > 0 && (
             <>
-              <div className="mt-1.5 text-[10.5px] text-[#76869a]">Temporales</div>
+              <div className="mt-1.5 text-[10.5px] text-mute">Temporales</div>
               <Bars list={panel.boost.folders} />
             </>
           )}
-          {!!panel.boost.kept?.length && <div className="mt-1 text-[10.5px] text-[#3ecf8e]">Respetados: {listNames(panel.boost.kept)}</div>}
-          <div className="mt-1 text-[10.5px] text-[#76869a]">{panel.boost.dns ? "Caché DNS vaciada · " : ""}sin cerrar nada</div>
+          {!!panel.boost.kept?.length && <div className="mt-1 text-[10.5px] text-ok">Respetados: {listNames(panel.boost.kept)}</div>}
+          <div className="mt-1 text-[10.5px] text-mute">{panel.boost.dns ? "Caché DNS vaciada · " : ""}sin cerrar nada</div>
         </button>
       );
     case "result": {
       const g = rocketGains(panel.boost);
       return (
         <button type="button" className={`${base} text-left`} onClick={() => setPanel({ kind: "details", boost: panel.boost })} title="Clic para ver qué se llevó">
-          <div className="line-clamp-2 text-[12px] font-medium leading-[15px] text-[#e8eef4]">{panel.line}</div>
+          <div className="line-clamp-2 text-[12px] font-medium leading-[15px] text-ink">{panel.line}</div>
           <div className="mt-1 flex justify-between text-[11px]">
-            <span className="text-[#a8b4c0]">Espacio liberado</span>
-            <b className="text-[#e8eef4]">{g.space}</b>
+            <span className="text-dim">Espacio liberado</span>
+            <b className="text-ink">{g.space}</b>
           </div>
           {g.free && (
             <div className="flex justify-between text-[11px]">
-              <span className="text-[#a8b4c0]">Memoria libre</span>
-              <b className="text-[#3ecf8e]">
+              <span className="text-dim">Memoria libre</span>
+              <b className="text-ok">
                 {g.free[0]} % → {g.free[1]} %
               </b>
             </div>
           )}
-          <div className="mt-0.5 truncate text-[10.5px] text-[#3ecf8e]">{panel.sub} · ver qué se llevó</div>
+          <div className="mt-0.5 truncate text-[10.5px] text-ok">{panel.sub} · ver qué se llevó</div>
         </button>
       );
     }

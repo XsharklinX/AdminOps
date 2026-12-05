@@ -30,7 +30,7 @@ export function holderNames(hs: Holder[]): string {
 }
 
 const ROW = "flex items-baseline justify-between gap-3 text-[11px]";
-const KEY = "shrink-0 text-[#76869a]";
+const KEY = "shrink-0 text-mute";
 
 export function BarFilePanel({ base, path, onClose }: { base: string; path: string; onClose: () => void }) {
   const [info, setInfo] = useState<BarFile | null>(null);
@@ -86,37 +86,37 @@ export function BarFilePanel({ base, path, onClose }: { base: string; path: stri
   return (
     <div className={base} role="dialog" aria-label={`Qué le pasa a ${info?.name ?? "este archivo"}`}>
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 truncate text-[12px] font-semibold text-[#e8eef4]" title={info?.shown}>
+        <div className="min-w-0 truncate text-[12px] font-semibold text-ink" title={info?.shown}>
           {info?.name ?? "Mirando el archivo…"}
         </div>
-        <button type="button" className="text-[11px] text-[#76869a] hover:text-[#e8eef4]" onClick={onClose} aria-label="Cerrar">
+        <button type="button" className="text-[11px] text-mute hover:text-ink" onClick={onClose} aria-label="Cerrar">
           ×
         </button>
       </div>
       {error ? (
-        <div className="mt-1 text-[11px] text-[#f2706b]">{error}</div>
+        <div className="mt-1 text-[11px] text-bad">{error}</div>
       ) : !info ? (
-        <div className="mt-1 text-[11px] text-[#a8b4c0]">Mirando quién lo tiene abierto y dónde está…</div>
+        <div className="mt-1 text-[11px] text-dim">Mirando quién lo tiene abierto y dónde está…</div>
       ) : (
         <div className="mt-1.5 space-y-1">
           <div className={ROW}>
             <span className={KEY}>Lo tiene abierto</span>
-            <span className={`truncate text-right ${info.holders.length ? "text-[#f5b84b]" : "text-[#3ecf8e]"}`}>
+            <span className={`truncate text-right ${info.holders.length ? "text-warn" : "text-ok"}`}>
               {info.holders.length ? holderNames(info.holders) : "Nadie en este equipo"}
               {info.network > 0 ? ` · y ${info.network} desde otro equipo` : ""}
             </span>
           </div>
           <div className={ROW}>
             <span className={KEY}>Dónde está</span>
-            <span className={`text-right ${info.whereKind === "cloud" ? "text-[#f5b84b]" : "text-[#e8eef4]"}`}>{info.place}</span>
+            <span className={`text-right ${info.whereKind === "cloud" ? "text-warn" : "text-ink"}`}>{info.place}</span>
           </div>
           <div className={ROW}>
             <span className={KEY}>{info.dir ? "Es" : "Tamaño"}</span>
-            <span className="font-mono text-[#e8eef4]">{info.dir ? "una carpeta" : bytes(info.size ?? 0)}</span>
+            <span className="font-mono text-ink">{info.dir ? "una carpeta" : bytes(info.size ?? 0)}</span>
           </div>
           <div className={ROW}>
             <span className={KEY}>Ruta</span>
-            <span className="min-w-0 truncate font-mono text-[10.5px] text-[#a8b4c0]" title={info.shown}>
+            <span className="min-w-0 truncate font-mono text-[10.5px] text-dim" title={info.shown}>
               {info.shown}
             </span>
           </div>
@@ -125,23 +125,23 @@ export function BarFilePanel({ base, path, onClose }: { base: string; path: stri
               <button
                 type="button"
                 disabled={busy}
-                className="rounded-md bg-[#5b8def] px-2.5 py-[3px] text-[11.5px] font-semibold text-[#0c1422] disabled:opacity-50"
+                className="rounded-md bg-neon px-2.5 py-[3px] text-[11.5px] font-semibold text-on-neon disabled:opacity-50"
                 title={`Se le pide a ${holderNames(closable)} que se cierre: guarda lo suyo si hace falta`}
                 onClick={() => void release()}
               >
                 {busy ? "Liberando…" : "Liberarlo"}
               </button>
             )}
-            <button type="button" className="rounded-md border border-[#2e3b49] px-2.5 py-[3px] text-[11.5px] text-[#e8eef4] hover:bg-[#1b242e]" onClick={() => void copy()}>
+            <button type="button" className="rounded-md border border-line-2 px-2.5 py-[3px] text-[11.5px] text-ink hover:bg-panel-2" onClick={() => void copy()}>
               Copiar la ruta
             </button>
           </div>
           {info.holders.length > closable.length && (
-            <div className="text-[10.5px] text-[#76869a]">Lo tiene Windows o un servicio: ciérralo desde AdminOps → Archivos en uso.</div>
+            <div className="text-[10.5px] text-mute">Lo tiene Windows o un servicio: ciérralo desde AdminOps → Archivos en uso.</div>
           )}
         </div>
       )}
-      {msg && <div className={`mt-1 text-[11px] ${msg.ok ? "text-[#3ecf8e]" : "text-[#f2706b]"}`}>{msg.text}</div>}
+      {msg && <div className={`mt-1 text-[11px] ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</div>}
     </div>
   );
 }

@@ -41,6 +41,118 @@ pub fn bar_open_comm(kind: String) -> Result<(), String> {
     }
 }
 
+/// Un archivo soltado sobre una herramienta de la barra (M1). Correo: mensaje nuevo con él adjunto (Outlook clásico;
+/// con otro programa de correo, copiado para pegarlo). Teams: copiado para pegarlo en el chat (Teams no deja adjuntar
+/// desde fuera). Impresora: se imprime con el programa que Windows tenga para ese tipo. Notas: una nota nueva con él
+/// (la imagen dentro; otro archivo, su ruta). Devuelve lo que se le dice al usuario.
+#[tauri::command(async)]
+pub fn bar_drop(app: tauri::AppHandle, tool: String, path: String) -> Result<String, String> {
+    let p = std::path::PathBuf::from(&path);
+    if path.is_empty() || path.len() > 2000 || path.contains('\0') || !p.is_absolute() {
+        return Err("Ruta no válida.".into());
+    }
+    let meta = std::fs::metadata(&p).map_err(|_| "Ese archivo ya no está.".to_string())?;
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone());
+    match tool.as_str() {
+        "mail" => {
+            if meta.is_dir() {
+                return Err("Una carpeta no se puede adjuntar: comprímela antes (clic derecho → Comprimir).".into());
+            }
+            if let Some(outlook) = classic_outlook() {
+                std::process::Command::new(outlook).arg("/a").arg(&p).spawn().map_err(|e| format!("No se pudo abrir Outlook: {e}"))?;
+                return Ok(format!("Correo nuevo con {name} adjunto"));
+            }
+            copy_file_to_clipboard(&p)?;
+            bar_open_comm("mail".into())?;
+            Ok(format!("{name} copiado: pégalo en el correo con Ctrl+V"))
+        }
+        "teams" => {
+            copy_file_to_clipboard(&p)?;
+            bar_open_comm("teams".into())?;
+            Ok(format!("{name} copiado: pégalo en el chat de Teams con Ctrl+V"))
+        }
+        "printer" => {
+            if meta.is_dir() {
+                return Err("Una carpeta no se puede imprimir: suelta los archivos de uno en uno.".into());
+            }
+            print_file(&p)?;
+            Ok(format!("{name} enviado a la impresora"))
+        }
+        "note" => {
+            let image = image_mime(&p).filter(|_| meta.is_file() && meta.len() <= 2_000_000);
+            let mut note = crate::notebook::Note { title: name.clone(), ..Default::default() };
+            match image {
+                Some(mime) => {
+                    use base64::Engine;
+                    let bytes = std::fs::read(&p).map_err(|e| format!("No se pudo leer el archivo: {e}"))?;
+                    note.images = vec![format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))];
+                }
+                // Sin el nombre del usuario (la carpeta del perfil, como «Carpeta personal»), igual que en la interfaz.
+                None => note.text = format!("Archivo: {}", friendly_path(&p.to_string_lossy())),
+            }
+            crate::notebook::notes_save(app, note)?;
+            Ok(format!("Nota nueva con {name}"))
+        }
+        _ => Err("Esa herramienta no recibe archivos.".into()),
+    }
+}
+
+/// El tipo de imagen que se puede meter en una nota, por la extensión.
+fn image_mime(p: &std::path::Path) -> Option<&'static str> {
+    match p.extension()?.to_string_lossy().to_ascii_lowercase().as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "bmp" => Some("image/bmp"),
+        _ => None,
+    }
+}
+
+/// El Outlook clásico (el que acepta `/a archivo`), por su entrada en «App Paths». El nuevo Outlook no la tiene.
+fn classic_outlook() -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    {
+        use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+        let sub = r"Software\Microsoft\Windows\CurrentVersion\App Paths\OUTLOOK.EXE";
+        [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].into_iter().find_map(|root| {
+            let v: String = winreg::RegKey::predef(root).open_subkey(sub).ok()?.get_value("").ok()?;
+            let p = std::path::PathBuf::from(v.trim().trim_matches('"'));
+            p.is_file().then_some(p)
+        })
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+/// Imprime un archivo con el programa que Windows tenga para ese tipo (el verbo «imprimir»), en la predeterminada.
+fn print_file(p: &std::path::Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWMINNOACTIVE;
+        let wide = |s: &std::ffi::OsStr| {
+            use std::os::windows::ffi::OsStrExt;
+            s.encode_wide().chain(Some(0)).collect::<Vec<u16>>()
+        };
+        let (verb, file) = (wide("print".as_ref()), wide(p.as_os_str()));
+        let dir = p.parent().map(|d| wide(d.as_os_str()));
+        // SAFETY: cadenas terminadas en cero, vivas durante la llamada.
+        let r = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), dir.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()), SW_SHOWMINNOACTIVE) } as isize;
+        match r {
+            r if r > 32 => Ok(()),
+            // SE_ERR_NOASSOC: ningún programa sabe imprimir ese tipo.
+            31 => Err("Windows no sabe imprimir este tipo de archivo: ábrelo e imprímelo desde su programa.".into()),
+            r => Err(format!("No se pudo imprimir (código {r}).")),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = p;
+        Err("Solo en Windows.".into())
+    }
+}
+
 /// Pone un archivo en el portapapeles como si se hubiera copiado en el Explorador (CF_HDROP).
 #[cfg(windows)]
 pub fn copy_file_to_clipboard(path: &std::path::Path) -> Result<(), String> {
@@ -394,6 +506,15 @@ static HK_SUSPENDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 /// Suspende (`on`) o reactiva los atajos de la barra. Reactivar los vuelve a registrar con lo guardado.
 #[tauri::command]
 pub fn bar_hotkeys_suspend(on: bool) {
+    // Modo técnico: los atajos los tiene la barra aparte; se le dice que los suelte (ver `watch_hotkey_pause`).
+    if crate::rocketplus::bar_out_of_process() {
+        crate::rocketplus::signal_hotkey_pause(on);
+    }
+    set_hotkeys_suspended(on);
+}
+
+/// Suelta (`true`) o vuelve a registrar los atajos de este proceso.
+pub fn set_hotkeys_suspended(on: bool) {
     use std::sync::atomic::Ordering;
     if HK_SUSPENDED.swap(on, Ordering::SeqCst) != on {
         reload_hotkeys();
@@ -441,6 +562,14 @@ pub fn start_hotkey(app: tauri::AppHandle) {
                 return;
             }
             let wanted = effective_keys(&crate::workflow::settings(&app).rocket_keys);
+            // En modo técnico la barra va en su proceso aparte (sin elevar): los atajos son suyos (esta no tiene barra
+            // que sacar). Lo que se enseña en Ajustes es lo pedido; si otro programa tiene uno, lo apunta su registro.
+            if crate::rocketplus::bar_out_of_process() {
+                if let Ok(mut s) = HK_STATUS.lock() {
+                    *s = wanted.iter().map(|(id, c)| HotkeyStatus { id: (*id).into(), combo: c.text(), ok: true }).collect();
+                }
+                return;
+            }
             let mut status = Vec::new();
             for (id, c) in wanted {
                 let hk = if id == "bar" { 5 } else { 20 + id.parse::<i32>().unwrap_or(0) };
@@ -659,6 +788,70 @@ $u = if ($h) { $h.InstalledOn.ToString('dd/MM/yyyy') } else { '' }
 ConvertTo-Json -Compress @{ printer = "$p"; antivirus = $av; lastUpdate = $u }
 "#;
 
+/// Los avisos en los iconos de la barra (V5): la impresora predeterminada con problemas y si no hay internet.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BarAlerts {
+    /// Qué le pasa a la impresora predeterminada (sin conexión, un error, documentos atascados).
+    pub printer: Option<String>,
+    /// Sin salida a internet (no responde ninguna de las direcciones de prueba en 2 s).
+    pub offline: bool,
+}
+
+/// Lo pregunta la barra cada minuto mientras está despierta: el spooler (milisegundos) y una conexión de prueba.
+#[tauri::command(async)]
+pub fn bar_alerts() -> BarAlerts {
+    BarAlerts { printer: crate::printers::default_alert(), offline: windows_says_no_internet() && !crate::context::probe().online }
+}
+
+/// «C:\Users\ana\Desktop\x.pdf» → «Carpeta personal\Desktop\x.pdf» (lo mismo que `friendlyPath` en la interfaz).
+fn friendly_path(p: &str) -> String {
+    let b = p.as_bytes();
+    let users = b.len() > 9 && b[1] == b':' && p.is_char_boundary(9) && p[2..9].eq_ignore_ascii_case(r"\users\");
+    if !users {
+        return p.to_string();
+    }
+    match p[9..].find('\\') {
+        Some(i) => format!("Carpeta personal{}", &p[9 + i..]),
+        None => "Carpeta personal".to_string(),
+    }
+}
+
+/// ¿Windows cree que no hay internet (lo mismo que enseña su icono de red)? Con proxy o cortafuegos de empresa la prueba
+/// directa falla aunque haya internet: el aviso rojo solo sale si los dos lo dicen. Sin respuesta de Windows: «no lo sé»
+/// (`false`: sin punto rojo).
+fn windows_says_no_internet() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Networking::WinSock::{NetworkConnectivityLevelHintLocalAccess, NetworkConnectivityLevelHintNone, NL_NETWORK_CONNECTIVITY_HINT};
+        use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
+        // Se busca al llamarla, no al arrancar: solo existe desde Windows 10 2004, y en un 1809 (LTSC) importarla
+        // impediría abrir AdminOps. Sin ella, «no lo sé».
+        type Hint = unsafe extern "system" fn(*mut NL_NETWORK_CONNECTIVITY_HINT) -> u32;
+        let dll: Vec<u16> = "iphlpapi.dll".encode_utf16().chain(Some(0)).collect();
+        // SAFETY: DLL del sistema (solo de System32) que no se descarga; la firma es la de la documentación de
+        // GetNetworkConnectivityHint; la estructura es sencilla (enteros y booleanos), a cero y viva durante la llamada.
+        unsafe {
+            let module = LoadLibraryExW(dll.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+            if module.is_null() {
+                return false;
+            }
+            let Some(f) = GetProcAddress(module, c"GetNetworkConnectivityHint".as_ptr().cast()) else {
+                return false;
+            };
+            let f: Hint = std::mem::transmute(f);
+            let mut hint: NL_NETWORK_CONNECTIVITY_HINT = std::mem::zeroed();
+            if f(&mut hint) != 0 {
+                return false;
+            }
+            let level = hint.ConnectivityLevel;
+            level == NetworkConnectivityLevelHintNone || level == NetworkConnectivityLevelHintLocalAccess
+        }
+    }
+    #[cfg(not(windows))]
+    false
+}
+
 /// Impresora predeterminada, antivirus y última actualización, para «Datos del equipo» y «Para el ticket».
 #[tauri::command(async)]
 pub fn bar_ticket_extras() -> TicketExtras {
@@ -714,6 +907,16 @@ pub fn bar_set_user_tools(tools: Option<Vec<String>>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rutas_sin_el_usuario() {
+        use super::friendly_path as f;
+        assert_eq!(f(r"C:\Users\ana\Desktop\x.pdf"), r"Carpeta personal\Desktop\x.pdf");
+        assert_eq!(f(r"c:\USERS\ana"), "Carpeta personal");
+        assert_eq!(f(r"D:\Datos\x.pdf"), r"D:\Datos\x.pdf");
+        assert_eq!(f(r"\\servidor\users\ana\x"), r"\\servidor\users\ana\x");
+        assert_eq!(f("C:ñ"), "C:ñ");
+    }
+
     #[test]
     fn nombre_en_el_escritorio() {
         let n = super::desktop_name(1_764_239_000);

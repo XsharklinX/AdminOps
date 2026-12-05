@@ -24,6 +24,17 @@ try {
   } finally {
     Pop-Location
   }
+  # AdminOps Barra (barra/): lo que arranca con Windows para abrir la barra. Va antes que tauri build: el instalador
+  # NSIS lo incluye desde src-tauri\target\release (ver src-tauri\nsis\hooks.nsh).
+  $env:CARGO_TARGET_DIR = Join-Path $root 'src-tauri\target'
+  Push-Location (Join-Path $root 'barra')
+  try {
+    cargo build --release
+    if ($LASTEXITCODE) { throw "AdminOps Barra no compiló ($LASTEXITCODE)" }
+  } finally {
+    Pop-Location
+    Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
+  }
   npx tauri build
   if ($LASTEXITCODE) { throw "tauri build falló ($LASTEXITCODE)" }
   # Instalador con interfaz propia: lleva dentro el instalador NSIS recién generado.
@@ -43,7 +54,7 @@ try {
 }
 
 # Comprobación: los ejecutables no deben contener el nombre del usuario que compila.
-foreach ($name in 'adminops.exe', 'adminops-setup.exe') {
+foreach ($name in 'adminops.exe', 'adminops-setup.exe', 'adminops-barra.exe') {
   $exe = Join-Path $root "src-tauri\target\release\$name"
   $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
   $leaks = [regex]::Matches($text, [regex]::Escape($env:USERPROFILE)).Count

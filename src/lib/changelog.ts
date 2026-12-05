@@ -18,6 +18,23 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.6.1",
+    title: "La barra de uso rápido arranca siempre, recibe archivos y se adapta",
+    added: [
+      "La barra arranca con Windows para todas las cuentas desde la instalación, con un lanzador pequeño aparte («AdminOps Barra») y tres caminos de arranque: si el antivirus bloquea uno, entra por otro. Cada usuario puede quitarla para su cuenta desde el menú del cohete.",
+      "Suelta un archivo sobre Correo (correo nuevo con el adjunto), Teams (listo para pegar en un chat), la impresora (se imprime) o Notas (nota nueva con el archivo). La herramienta se ilumina y dice qué hará.",
+      "Tus accesos en la barra: suelta un programa, una carpeta, un archivo o una web sobre el lápiz y queda como botón con su icono. En Ajustes se le pueden poner los tuyos a la barra de los usuarios del equipo.",
+      "Clic derecho en Captura o Grabar: las seis últimas en miniatura, para arrastrarlas al correo, a Teams o a un ticket, o copiarlas.",
+      "Sale al dejar el ratón en el borde de la pantalla (el tiempo se ajusta en Ajustes) y se aparta a una línea fina cuando vas a la X o a la barra de desplazamiento de una ventana a pantalla completa.",
+      "Sigue el tema claro u oscuro de Windows (o uno fijo), con paneles sólidos que se leen bien.",
+      "El nombre y el atajo de cada herramienta al instante, herramientas en grupos con separador y avisos en los iconos: impresora atascada, sin internet y grabando.",
+    ],
+    fixed: [
+      "Tocar la flecha para sacar la barra ya no la vuelve a esconder.",
+      "Soltar un archivo sobre la barra funciona también cuando AdminOps está en modo técnico.",
+    ],
+  },
+  {
     version: "1.6.0",
     title: "Siete problemas de oficina más, Espacio en una sola vista y la barra que entiende archivos",
     added: [

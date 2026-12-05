@@ -25,6 +25,8 @@ mod connected;
 mod displays;
 mod netusage;
 mod faultrec;
+mod barrecent;
+mod barshortcuts;
 mod onedrive;
 mod scanfolder;
 mod kbdlang;
@@ -365,6 +367,7 @@ pub fn run() {
                 rocketplus::start_brain(app.handle().clone());
                 rocketguard::start(app.handle().clone());
                 rocketplus::watch_full(app.handle().clone());
+                rocketplus::watch_hotkey_pause();
                 // Avisos de las notas también con AdminOps cerrada (solo avisa si la entera no está abierta).
                 notebook::start(app.handle().clone());
                 return Ok(());
@@ -375,6 +378,10 @@ pub fn run() {
             // algo pintado, para que nunca se vea un rectángulo negro.
             window_state::watch_first_paint(app.handle().clone());
             let settings = boottime::step("Ajustes", || workflow::settings(app.handle()));
+            // Modo técnico con la barra apagada u oculta: la del inicio de sesión no se queda como barra aparte.
+            if elevation::is_elevated() && (settings.rocket != "desktop" || rocketguard::hidden_now(app.handle())) {
+                rocketplus::signal_bar_apart(false);
+            }
             tweaks::set_restore_point_policy(&settings.restore_points);
             window_state::set_close_minimizes(settings.close_minimizes);
             if settings.tray_icon {
@@ -486,6 +493,16 @@ pub fn run() {
             rocketbar::bar_print_jobs,
             rocketbar::bar_cancel_print_job,
             rocketbar::bar_ticket_extras,
+            rocketbar::bar_alerts,
+            rocketbar::bar_drop,
+            barrecent::bar_recent,
+            barrecent::bar_drag_out,
+            barrecent::bar_copy_recent,
+            barshortcuts::bar_shortcut_from_path,
+            barshortcuts::bar_shortcut_from_url,
+            barshortcuts::bar_open_shortcut,
+            barshortcuts::bar_set_user_shortcuts,
+            barshortcuts::bar_user_shortcuts,
             appcare::selfcheck_after_update,
             usbpolicy::usb_hidden,
             winupdate::update_uninstall,
@@ -570,6 +587,7 @@ pub fn run() {
             rocket::rocket_peek,
             rocket::rocket_memory,
             rocket::rocket_dock_state,
+            rocket::rocket_cursor_inside,
             rocketplus::rocket_deep_scan,
             rocketplus::rocket_deep_clean,
             rocketplus::rocket_restart_hung,

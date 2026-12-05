@@ -26,6 +26,10 @@ static BRAIN: AtomicBool = AtomicBool::new(false);
 /// Este proceso es «solo el cohete» (`--rocket`).
 static ONLY: AtomicBool = AtomicBool::new(false);
 const MUTEX_FULL: &str = "Local\\AdminOps-ventana-principal";
+/// Un solo «solo el cohete» (normal o acompañante) por sesión.
+const MUTEX_ONLY: &str = "Local\\AdminOpsCoheteSolo";
+/// AdminOps en modo técnico abierta: su barra va en un «solo el cohete» sin elevar.
+const MUTEX_APART: &str = "Local\\AdminOps-barra-aparte";
 pub const TASK: &str = "AdminOps cohete al iniciar sesión";
 
 pub fn rocket_only() -> bool {
@@ -606,59 +610,171 @@ pub fn mark_rocket_only() {
     ONLY.store(true, Ordering::SeqCst);
 }
 
-/// La ventana principal de AdminOps está abierta: lo marca para que un «solo el cohete» se retire.
+/// La ventana principal de AdminOps está abierta: lo marca para que un «solo el cohete» se retire. En modo técnico
+/// (elevada) marca además que su barra va aparte, antes que lo otro: un «solo el cohete» nunca la ve abierta sin saber
+/// que tiene que quedarse.
 pub fn mark_full_running() {
+    if crate::elevation::is_elevated() {
+        signal_bar_apart(true);
+    }
+    make_shared_mutex(MUTEX_FULL);
+}
+
+/// Mientras Ajustes (en modo técnico) captura un atajo nuevo: la barra aparte suelta los suyos.
+const MUTEX_HOTKEY_PAUSE: &str = "Local\\AdminOps-atajos-en-pausa";
+static HOTKEY_PAUSE: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+
+/// Modo técnico: pide a la barra aparte que suelte (`true`) o vuelva a coger sus atajos.
+pub fn signal_hotkey_pause(on: bool) {
+    hold_mutex(&HOTKEY_PAUSE, MUTEX_HOTKEY_PAUSE, on);
+}
+
+/// En «solo el cohete»: sigue esa petición (la mira cada 300 ms; abrir un mutex por nombre no cuesta nada). Si la
+/// AdminOps que la pidió se cierra a mitad, el mutex desaparece con ella y los atajos vuelven.
+pub fn watch_hotkey_pause() {
+    std::thread::spawn(|| {
+        let mut paused = false;
+        loop {
+            std::thread::sleep(Duration::from_millis(300));
+            let now = mutex_exists(MUTEX_HOTKEY_PAUSE);
+            if now != paused {
+                paused = now;
+                crate::rocketbar::set_hotkeys_suspended(now);
+            }
+        }
+    });
+}
+
+/// Crea (`on`) o cierra el mutex con nombre que guarda `slot` (0: no lo tiene).
+fn hold_mutex(slot: &std::sync::Mutex<usize>, name: &str, on: bool) {
+    let Ok(mut h) = slot.lock() else { return };
+    if on && *h == 0 {
+        *h = make_shared_mutex(name);
+    } else if !on && *h != 0 {
+        #[cfg(windows)]
+        // SAFETY: el handle es nuestro y se cierra una sola vez (se pone a 0 justo después).
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(*h as windows_sys::Win32::Foundation::HANDLE);
+        }
+        *h = 0;
+    }
+}
+
+/// El mutex de la barra aparte mientras esta AdminOps elevada la quiere (0: no lo tiene).
+static APART: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+
+/// Modo técnico: dice a la barra aparte si sigue (`true`) o se cierra (`false`: barra apagada u oculta en AdminOps).
+/// Es el mutex, no los ajustes, lo que manda: la barra aparte puede ser de otra cuenta o de la copia portable, que
+/// tienen sus propios ajustes. Sin el mutex y con AdminOps abierta, la barra aparte se cierra (ver `watch_full`).
+pub fn signal_bar_apart(on: bool) {
+    hold_mutex(&APART, MUTEX_APART, on);
+}
+
+/// Mutex con nombre, sin lista de permisos (DACL nula): en modo técnico (elevada) el «solo el cohete» sin elevar
+/// también tiene que poder verlo, y al revés. Devuelve su handle (0 si no se pudo); vive lo que el proceso salvo que
+/// se cierre.
+fn make_shared_mutex(name: &str) -> usize {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Security::{InitializeSecurityDescriptor, SetSecurityDescriptorDacl, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR};
         use windows_sys::Win32::System::Threading::CreateMutexW;
-        let name: Vec<u16> = MUTEX_FULL.encode_utf16().chain(Some(0)).collect();
-        // SAFETY: nombre propio; el mutex vive lo que el proceso (no se cierra a propósito). Sin lista de permisos
-        // (DACL nula): en modo técnico (elevada) el «solo el cohete» sin elevar también tiene que poder verlo.
+        let name: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+        // SAFETY: nombre propio; el mutex vive lo que el proceso (no se cierra a propósito).
         unsafe {
             let mut sd: SECURITY_DESCRIPTOR = std::mem::zeroed();
             let sd_ptr = (&mut sd as *mut SECURITY_DESCRIPTOR).cast();
             let sa = SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd_ptr, bInheritHandle: 0 };
             let ok = InitializeSecurityDescriptor(sd_ptr, 1) != 0 && SetSecurityDescriptorDacl(sd_ptr, 1, std::ptr::null(), 0) != 0;
-            CreateMutexW(if ok { &sa } else { std::ptr::null() }, 0, name.as_ptr());
+            CreateMutexW(if ok { &sa } else { std::ptr::null() }, 0, name.as_ptr()) as usize
         }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        0
     }
 }
 
-#[cfg(windows)]
-pub fn full_running() -> bool {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
-    let name: Vec<u16> = MUTEX_FULL.encode_utf16().chain(Some(0)).collect();
-    // SAFETY: solo se abre y se cierra el mutex con nombre.
-    unsafe {
-        let h = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, name.as_ptr());
-        if h.is_null() {
-            false
-        } else {
-            CloseHandle(h);
-            true
+/// ¿Existe este mutex con nombre (de otro proceso de la sesión)?
+fn mutex_exists(name: &str) -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ACCESS_DENIED};
+        use windows_sys::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
+        let name: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+        // SAFETY: solo se abre y se cierra el mutex con nombre.
+        unsafe {
+            let h = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, name.as_ptr());
+            if h.is_null() {
+                // Sin permiso para abrirlo (lo creó otra cuenta): existe igual.
+                GetLastError() == ERROR_ACCESS_DENIED
+            } else {
+                CloseHandle(h);
+                true
+            }
         }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        false
     }
 }
 
-#[cfg(not(windows))]
 pub fn full_running() -> bool {
-    false
+    mutex_exists(MUTEX_FULL)
 }
 
-/// En «solo el cohete»: cuando se abre AdminOps entera (que trae su propio cohete), este se retira.
+/// ¿Hay una AdminOps en modo técnico abierta, que no puede tener la barra como ventana suya?
+fn full_wants_bar_apart() -> bool {
+    mutex_exists(MUTEX_APART)
+}
+
+/// En «solo el cohete»: cuando se abre AdminOps entera (que trae su propio cohete), este se retira. Si la que se abre
+/// está en modo técnico, no: la barra sigue siendo esta (ver «La barra aparte»), y obedece a los Ajustes, que relee
+/// cada 2 s (apagarla u ocultarla la cierra; otro tamaño o borde, la vuelve a abrir).
 pub fn watch_full(app: tauri::AppHandle) {
     // Solo cuenta una AdminOps que se abre DESPUÉS: la que dejó este cohete al cerrarse puede tardar unos segundos en
     // terminar (cerrando una grabación…), y verla todavía no es motivo para irse.
     std::thread::spawn(move || {
         let mut seen_gone = !full_running();
         let started = Instant::now();
+        let first = crate::workflow::settings(&app);
+        let mut look = (first.rocket_size, first.rocket_edge, first.rocket_theme, first.rocket_hover);
+        let mut keys = first.rocket_keys;
         loop {
             crate::energy::wait(Duration::from_secs(2), true);
+            if full_wants_bar_apart() {
+                let s = crate::workflow::settings(&app);
+                // Se mira otra vez al segundo: apagarla y volver a encenderla seguido no la deja sin barra.
+                let off = |app: &tauri::AppHandle| {
+                    let s = crate::workflow::settings(app);
+                    s.rocket != "desktop" || crate::rocketguard::hidden_now(app)
+                };
+                if off(&app) && { std::thread::sleep(Duration::from_secs(1)); off(&app) } {
+                    log::info!("Barra aparte: apagada u oculta en AdminOps; este proceso se cierra.");
+                    app.exit(0);
+                    break;
+                }
+                let now = (s.rocket_size.clone(), s.rocket_edge, s.rocket_theme.clone(), s.rocket_hover.clone());
+                if now != look {
+                    look = now;
+                    crate::rocket::reopen(&app, "desktop");
+                }
+                // Los atajos de la barra los tiene este proceso: si se cambian en Ajustes, se registran de nuevo aquí.
+                if s.rocket_keys != keys {
+                    keys = s.rocket_keys;
+                    crate::rocketbar::reload_hotkeys();
+                }
+                continue;
+            }
             let running = full_running();
             // Pasados 15 s, una AdminOps entera que sigue ahí no se está cerrando: está abierta, y trae su cohete.
-            if running && (seen_gone || started.elapsed() >= Duration::from_secs(15)) {
+            if running && (seen_gone || started.elapsed() >= Duration::from_secs(15)) && {
+                // Recién apagada y vuelta a encender en modo técnico: la señal vuelve enseguida; se espera un segundo.
+                std::thread::sleep(Duration::from_secs(1));
+                !full_wants_bar_apart()
+            } {
                 log::info!("Solo el cohete: AdminOps se abrió entera; este proceso se cierra.");
                 app.exit(0);
                 break;
@@ -761,19 +877,63 @@ fn is_reparse_point(p: &std::path::Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
 }
 
+// ---------- La barra aparte (AdminOps en modo técnico) ----------
+//
+// Con AdminOps elevada, la barra no puede ser una ventana suya: Windows no deja arrastrar desde el Explorador (sin
+// elevar) a una ventana elevada, y soltar archivos en la barra no funcionaría. Entonces la barra va en un «solo el
+// cohete» sin elevar (el del inicio de sesión, si ya está, o uno que se abre como el usuario), que no se retira al
+// verla abierta (ver `watch_full`).
+
+static COMPANION_SPAWNED: AtomicBool = AtomicBool::new(false);
+
+/// ¿La barra va en un proceso aparte porque este está elevado? (El vigilante y `rocket::open` no la abren aquí.)
+pub fn bar_out_of_process() -> bool {
+    !rocket_only() && (crate::elevation::is_elevated() || COMPANION_SPAWNED.load(Ordering::SeqCst))
+}
+
+/// ¿Esta AdminOps ya abrió (o encontró) su barra aparte?
+pub fn companion_spawned() -> bool {
+    COMPANION_SPAWNED.load(Ordering::SeqCst)
+}
+
+/// ¿Hay ya un «solo el cohete» en esta sesión?
+pub fn rocket_only_running() -> bool {
+    mutex_exists(MUTEX_ONLY)
+}
+
+/// Abre la barra acompañante como el usuario de la sesión (sin elevar), si no hay ya una barra aparte.
+pub fn ensure_companion() -> Result<(), String> {
+    // Antes de abrirla (o de contar con la que hay): sin el mutex, la barra aparte se cerraría al ver AdminOps.
+    signal_bar_apart(true);
+    if rocket_only_running() {
+        COMPANION_SPAWNED.store(true, Ordering::SeqCst);
+        return Ok(());
+    }
+    // La prueba del .exe en modo técnico no deja procesos detrás.
+    if std::env::var_os("ADMINOPS_NO_ROCKET_BEHIND").is_some() {
+        return Err("Prueba del programa: la barra aparte no se abre.".into());
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // Portable: no corre desde la memoria USB (no dejaría expulsarla).
+    let exe = if crate::paths::is_portable() { local_copy(&exe).unwrap_or(exe) } else { exe };
+    crate::shellopen::run_as_user_visible(&exe.to_string_lossy(), "--rocket").map_err(|e| format!("No se pudo abrir la barra: {e}"))?;
+    COMPANION_SPAWNED.store(true, Ordering::SeqCst);
+    log::info!("Barra de uso rápido: en su propio proceso sin elevar (AdminOps está en modo técnico)");
+    Ok(())
+}
+
 /// Un solo «solo el cohete» por sesión: el del inicio de sesión, el que deja AdminOps al cerrarse y el de una tarea
 /// antigua no se juntan. Devuelve `false` si ya hay otro (este se cierra).
 pub fn claim_rocket_only() -> bool {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
-        use windows_sys::Win32::System::Threading::CreateMutexW;
-        let name: Vec<u16> = "Local\\AdminOpsCoheteSolo".encode_utf16().chain(Some(0)).collect();
-        // SAFETY: nombre propio; el mutex vive lo que el proceso (no se cierra a propósito).
-        unsafe {
-            let h = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
-            !(h.is_null() || GetLastError() == ERROR_ALREADY_EXISTS)
-        }
+        use windows_sys::Win32::Foundation::{GetLastError, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS};
+        // Sin lista de permisos: la AdminOps elevada con la cuenta del técnico tiene que verlo (ver `rocket_only_running`).
+        // El error se lee justo después de crearlo (ya existía, o lo tiene otra cuenta y no se puede abrir).
+        let h = make_shared_mutex(MUTEX_ONLY);
+        // SAFETY: sin punteros; es el error de la llamada de arriba, en este hilo.
+        let err = unsafe { GetLastError() };
+        !(h == 0 || err == ERROR_ALREADY_EXISTS || err == ERROR_ACCESS_DENIED)
     }
     #[cfg(not(windows))]
     true
@@ -833,8 +993,7 @@ pub fn fix_startup_path() -> Option<bool> {
     {
         let key = session_run_key(false).ok()?;
         let now: String = key.get_value(RUN_VALUE).ok()?;
-        let exe = std::env::current_exe().ok()?;
-        let want = format!("\"{}\" --rocket", exe.to_string_lossy());
+        let want = startup_command().ok()?;
         if now.eq_ignore_ascii_case(&want) {
             return Some(false);
         }
@@ -852,6 +1011,71 @@ fn startup_exe(value: &str) -> Option<std::path::PathBuf> {
         None => v.split(" --").next()?.trim(),
     };
     (!path.is_empty()).then(|| std::path::PathBuf::from(path))
+}
+
+/// AdminOps Barra (adminops-barra.exe), el programa pequeño que arranca la barra, si está junto a este AdminOps
+/// instalado: el arranque de cada cuenta lo usa a él (el antivirus tiene menos motivos para pararlo).
+fn launcher() -> Option<std::path::PathBuf> {
+    if crate::paths::is_portable() {
+        return None;
+    }
+    let l = std::env::current_exe().ok()?.parent()?.join("adminops-barra.exe");
+    l.is_file().then_some(l)
+}
+
+/// Lo que se apunta en la clave Run de la cuenta: AdminOps Barra si está; si no, este AdminOps con `--rocket`.
+fn startup_command() -> Result<String, String> {
+    if let Some(l) = launcher() {
+        return Ok(format!("\"{}\"", l.to_string_lossy()));
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    Ok(format!("\"{}\" --rocket", exe.to_string_lossy()))
+}
+
+/// El instalador dejó la barra arrancando para todas las cuentas (el «Ejecutar» del equipo; ver nsis/hooks.nsh).
+fn machine_startup_set() -> bool {
+    #[cfg(windows)]
+    {
+        use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY};
+        winreg::RegKey::predef(HKEY_LOCAL_MACHINE)
+            .open_subkey_with_flags(RUN_KEY, KEY_READ | KEY_WOW64_64KEY)
+            .and_then(|k| k.get_value::<String, _>(MACHINE_RUN_VALUE))
+            .is_ok()
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+const MACHINE_RUN_VALUE: &str = "AdminOps Barra";
+/// «No arrancar conmigo» de la cuenta (HKCU\Software\AdminOps): AdminOps Barra no abre la barra.
+const OPT_OUT_VALUE: &str = "BarraNoArrancar";
+
+fn opted_out() -> bool {
+    #[cfg(windows)]
+    {
+        session_key(MARK_KEY, false).and_then(|k| k.get_value::<u32, _>(OPT_OUT_VALUE).map_err(|e| e.to_string())).is_ok_and(|v| v == 1)
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+fn set_opted_out(out: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let k = session_key(MARK_KEY, true)?;
+        if out {
+            k.set_value(OPT_OUT_VALUE, &1u32).map_err(|e| format!("No se pudo guardar: {e}"))?;
+        } else {
+            match k.delete_value(OPT_OUT_VALUE) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("No se pudo guardar: {e}")),
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = out;
+    Ok(())
 }
 
 /// «Solo el cohete» arrancó (al iniciar sesión, o lo dejó AdminOps): si el arranque de la clave Run de este usuario apunta
@@ -887,12 +1111,16 @@ pub fn fix_legacy_task() -> Option<bool> {
 }
 
 fn startup_enabled() -> bool {
-    run_value_set() || legacy_task_exists()
+    !opted_out() && (run_value_set() || machine_startup_set() || legacy_task_exists())
 }
 
+/// Error en la portable (ahí no se puede poner): el menú del cohete no ofrece «Arrancar con Windows».
 #[tauri::command(async)]
-pub fn rocket_startup_enabled() -> bool {
-    startup_enabled()
+pub fn rocket_startup_enabled() -> Result<bool, String> {
+    if crate::paths::is_portable() {
+        return Err("En la versión portable no hay arranque con Windows.".into());
+    }
+    Ok(startup_enabled())
 }
 
 /// Pone o quita el arranque del cohete al iniciar sesión, para el usuario de la sesión. Sin administrador.
@@ -903,9 +1131,10 @@ fn set_startup(enabled: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
         let key = session_run_key(true)?;
+        // «No arrancar conmigo»: lo respetan AdminOps Barra (los arranques del equipo) y este valor.
+        set_opted_out(!enabled)?;
         if enabled {
-            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            key.set_value(RUN_VALUE, &format!("\"{}\" --rocket", exe.to_string_lossy())).map_err(|e| format!("No se pudo poner el arranque: {e}"))?;
+            key.set_value(RUN_VALUE, &startup_command()?).map_err(|e| format!("No se pudo poner el arranque: {e}"))?;
         } else {
             match key.delete_value(RUN_VALUE) {
                 Ok(()) => {}
@@ -988,6 +1217,8 @@ mod tests {
     fn el_exe_del_arranque_se_saca_con_o_sin_comillas() {
         use std::path::PathBuf;
         assert_eq!(startup_exe(r#""C:\Archivos de programa\AdminOps\AdminOps.exe" --rocket"#), Some(PathBuf::from(r"C:\Archivos de programa\AdminOps\AdminOps.exe")));
+        // AdminOps Barra, sin argumentos.
+        assert_eq!(startup_exe(r#""C:\Archivos de programa\AdminOps\adminops-barra.exe""#), Some(PathBuf::from(r"C:\Archivos de programa\AdminOps\adminops-barra.exe")));
         assert_eq!(startup_exe(r"C:\AdminOps\AdminOps.exe --rocket"), Some(PathBuf::from(r"C:\AdminOps\AdminOps.exe")));
         assert_eq!(startup_exe(r"C:\AdminOps\AdminOps.exe"), Some(PathBuf::from(r"C:\AdminOps\AdminOps.exe")));
         assert_eq!(startup_exe(""), None);

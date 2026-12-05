@@ -169,6 +169,35 @@ fn list_native() -> Result<Vec<Printer>, String> {
     Ok(out)
 }
 
+/// Desde cuándo tiene documentos esperando la impresora predeterminada (nombre, momento en que se vio la cola).
+static QUEUED_SINCE: std::sync::Mutex<Option<(String, std::time::Instant)>> = std::sync::Mutex::new(None);
+/// Documentos esperando más que esto: atascados (un documento normal sale en segundos).
+const STUCK_AFTER: Duration = Duration::from_secs(120);
+
+/// El aviso de la impresora predeterminada para el icono de la barra: sin conexión, con un error, o con documentos que
+/// llevan más de dos minutos en la cola. `None` si está bien (o no hay predeterminada real). Lee el spooler: milisegundos.
+pub fn default_alert() -> Option<String> {
+    let p = list_native().ok()?.into_iter().find(|p| p.default && !p.is_virtual);
+    let mut since = QUEUED_SINCE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(p) = p else {
+        *since = None;
+        return None;
+    };
+    if p.jobs == 0 {
+        *since = None;
+    } else if since.as_ref().is_none_or(|(n, _)| n != &p.name) {
+        *since = Some((p.name.clone(), std::time::Instant::now()));
+    }
+    if p.offline {
+        return Some(format!("{}: sin conexión", p.name));
+    }
+    if let Some(e) = &p.error {
+        return Some(format!("{}: {}", p.name, e.to_lowercase()));
+    }
+    let stuck = since.as_ref().is_some_and(|(_, t)| t.elapsed() >= STUCK_AFTER);
+    (p.jobs > 0 && stuck).then(|| format!("{}: {} {} esperando desde hace rato", p.name, p.jobs, if p.jobs == 1 { "documento" } else { "documentos" }))
+}
+
 #[tauri::command(async)]
 pub fn list_printers() -> Result<Vec<Printer>, String> {
     let mut v = match list_native() {

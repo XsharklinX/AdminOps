@@ -101,6 +101,11 @@ pub struct Settings {
     pub rocket_keys: std::collections::BTreeMap<String, String>,
     /// «No tocar nunca»: programas (su .exe, como «Contabilidad.exe») a los que «Optimizar rápido» no les quita memoria.
     pub rocket_keep: Vec<String>,
+    /// Tema de la barra: auto (el de Windows) | dark | light. En los ajustes (no en el webview) para que lo vea también
+    /// la barra aparte de modo técnico, que tiene otra carpeta de WebView2.
+    pub rocket_theme: String,
+    /// Cuánto dejar el ratón en el borde para sacarla: auto | fast | slow | click.
+    pub rocket_hover: String,
 }
 
 /// ¿Es un color #rrggbb?
@@ -265,6 +270,8 @@ impl Default for Settings {
             rocket_tools: None,
             rocket_keys: Default::default(),
             rocket_keep: vec![],
+            rocket_theme: "auto".into(),
+            rocket_hover: "auto".into(),
         }
     }
 }
@@ -325,6 +332,9 @@ pub fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), St
     if !["s", "m", "l"].contains(&settings.rocket_size.as_str()) {
         return Err("Tamaño del cohete no válido.".into());
     }
+    if !["auto", "dark", "light"].contains(&settings.rocket_theme.as_str()) || !["auto", "fast", "slow", "click"].contains(&settings.rocket_hover.as_str()) {
+        return Err("Ajuste de la barra no válido.".into());
+    }
     if !crate::rocket::valid_mode(&settings.rocket) {
         return Err("Modo del cohete no válido.".into());
     }
@@ -336,7 +346,7 @@ pub fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), St
     crate::window_state::set_close_minimizes(settings.close_minimizes);
     crate::tray::set_visible(&app, settings.tray_icon);
     crate::tray::refresh(&app);
-    let rocket_changed = settings_on_disk(&app).is_none_or(|old| old.rocket != settings.rocket || old.rocket_size != settings.rocket_size || old.rocket_edge != settings.rocket_edge);
+    let rocket_changed = settings_on_disk(&app).is_none_or(|old| old.rocket != settings.rocket || old.rocket_size != settings.rocket_size || old.rocket_edge != settings.rocket_edge || old.rocket_theme != settings.rocket_theme || old.rocket_hover != settings.rocket_hover);
     let keys_changed = settings_on_disk(&app).is_none_or(|old| old.rocket_keys != settings.rocket_keys);
     let old_mode = settings_on_disk(&app).map(|old| old.rocket);
     crate::paths::write_json(&settings_path(&app), &settings)?;

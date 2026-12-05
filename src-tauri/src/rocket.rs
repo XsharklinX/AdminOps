@@ -617,6 +617,10 @@ pub fn apply_mode(app: &tauri::AppHandle, mode: &str) {
     let app2 = app.clone();
     // Oculto hasta reiniciar (ver `rocketguard`): sigue en «escritorio» pero no se abre.
     let desktop = mode == "desktop" && !crate::rocketguard::hidden_now(app);
+    // Modo técnico: apagada u oculta, la barra aparte se cierra (con «desktop», `open` la mantiene o la abre).
+    if !desktop && crate::rocketplus::bar_out_of_process() {
+        crate::rocketplus::signal_bar_apart(false);
+    }
     std::thread::spawn(move || {
         if desktop {
             if let Err(e) = open(&app2) {
@@ -634,6 +638,10 @@ pub fn apply_mode(app: &tauri::AppHandle, mode: &str) {
 pub fn reopen(app: &tauri::AppHandle, mode: &str) {
     let app2 = app.clone();
     let desktop = mode == "desktop" && !crate::rocketguard::hidden_now(app);
+    // Modo técnico: apagada u oculta, la barra aparte se cierra (con «desktop», `open` la mantiene o la abre).
+    if !desktop && crate::rocketplus::bar_out_of_process() {
+        crate::rocketplus::signal_bar_apart(false);
+    }
     std::thread::spawn(move || {
         close(&app2);
         if desktop {
@@ -671,6 +679,11 @@ pub fn rocket_open_main(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 pub fn open(app: &tauri::AppHandle) -> Result<(), String> {
+    // AdminOps elevada (modo técnico): la barra va en su propio proceso sin elevar (ver rocketplus, «acompañante»),
+    // para que se puedan soltar archivos en ella desde el Explorador.
+    if crate::rocketplus::bar_out_of_process() {
+        return crate::rocketplus::ensure_companion();
+    }
     if let Some(w) = app.get_webview_window(LABEL) {
         if !crate::rocketguard::dead() {
             let _ = w.show();
@@ -718,6 +731,7 @@ pub fn open(app: &tauri::AppHandle) -> Result<(), String> {
     // Si se guardó pegada a un borde, sigue pegada.
     dock_check(app, &w, false);
     watch_fullscreen(app.clone());
+    watch_aside(app.clone());
     Ok(())
 }
 
@@ -732,6 +746,31 @@ pub fn close(app: &tauri::AppHandle) {
     }
     if let Ok(mut a) = ANCHOR.lock() {
         *a = None;
+    }
+}
+
+/// ¿El ratón está de verdad encima de la barra? La interfaz no siempre se entera: si la ventana se ensancha bajo un
+/// ratón quieto (al darle a la flecha) o mientras se arrastra un archivo, el navegador no avisa de que entró, y sin
+/// esto la barra se escondería con el ratón encima.
+#[tauri::command]
+pub fn rocket_cursor_inside(app: tauri::AppHandle) -> bool {
+    let Some(w) = app.get_webview_window(LABEL) else { return false };
+    let (Ok(pos), Ok(size)) = (w.outer_position(), w.outer_size()) else { return false };
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let mut p = POINT { x: 0, y: 0 };
+        // SAFETY: puntero a una POINT viva.
+        if unsafe { GetCursorPos(&mut p) } == 0 {
+            return false;
+        }
+        p.x >= pos.x && p.x < pos.x + size.width as i32 && p.y >= pos.y && p.y < pos.y + size.height as i32
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (pos, size);
+        false
     }
 }
 
@@ -1132,6 +1171,100 @@ fn watch_fullscreen(app: tauri::AppHandle) {
         }
         WATCHER.store(false, Ordering::SeqCst);
     });
+}
+
+/// M3: escondida, la pestaña de la barra puede quedar encima de la barra de desplazamiento o de la X de una ventana
+/// maximizada (o encajada contra ese borde). Cuando el ratón se acerca a esa zona, la pestaña se aparta y queda como
+/// una línea fina (la interfaz lo hace al recibir `rocket://aside`); al alejarse, vuelve. Solo se mira el ratón deprisa
+/// (cada 80 ms) mientras hay una ventana así delante; si no, cada 0,7 s.
+pub const ASIDE_EVENT: &str = "rocket://aside";
+static ASIDE_WATCHER: AtomicBool = AtomicBool::new(false);
+static ASIDE: AtomicBool = AtomicBool::new(false);
+
+fn watch_aside(app: tauri::AppHandle) {
+    if ASIDE_WATCHER.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        loop {
+            let Some(w) = app.get_webview_window(LABEL) else { break };
+            let right = DOCK.lock().ok().and_then(|d| *d).map(|d| d.right);
+            let zone = match (right, w.hwnd()) {
+                (Some(right), Ok(h)) if !WIDE.load(Ordering::SeqCst) && !HIDDEN_FULLSCREEN.load(Ordering::SeqCst) => aside_zone(h.0 as isize, right),
+                _ => None,
+            };
+            let aside = zone.is_some_and(cursor_in);
+            if aside != ASIDE.swap(aside, Ordering::SeqCst) {
+                let _ = app.emit(ASIDE_EVENT, aside);
+            }
+            crate::energy::wait(Duration::from_millis(if zone.is_some() { 80 } else { 700 }), true);
+        }
+        ASIDE.store(false, Ordering::SeqCst);
+        ASIDE_WATCHER.store(false, Ordering::SeqCst);
+    });
+}
+
+/// Si la ventana de delante llega al borde donde está la barra (maximizada o encajada) y pasa por su altura: la zona
+/// (izquierda, arriba, derecha, abajo, en píxeles de pantalla) donde, con el ratón dentro, la pestaña se aparta.
+#[cfg(windows)]
+fn aside_zone(own: isize, right: bool) -> Option<(i32, i32, i32, i32)> {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetWindowRect, IsIconic};
+    // SAFETY: ventanas y estructuras propias, vivas durante cada llamada.
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_null() || fg as isize == own || IsIconic(fg) != 0 {
+            return None;
+        }
+        // El Escritorio y la barra de tareas no tapan nada.
+        let mut class = [0u16; 64];
+        let n = GetClassNameW(fg, class.as_mut_ptr(), class.len() as i32).max(0) as usize;
+        let class = String::from_utf16_lossy(&class[..n]);
+        if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+            return None;
+        }
+        let (mut fr, mut or) = (std::mem::zeroed::<RECT>(), std::mem::zeroed::<RECT>());
+        if GetWindowRect(fg, &mut fr) == 0 || GetWindowRect(own as _, &mut or) == 0 {
+            return None;
+        }
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(MonitorFromWindow(own as _, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 {
+            return None;
+        }
+        let work = mi.rcWork;
+        // El marco invisible de Windows 10/11 sobresale unos píxeles: hasta 12 cuenta como «llega al borde».
+        let touches = if right { fr.right >= work.right - 2 && fr.right <= work.right + 12 } else { fr.left <= work.left + 2 && fr.left >= work.left - 12 };
+        let crosses = fr.top < or.bottom && fr.bottom > or.top;
+        if !(touches && crosses) {
+            return None;
+        }
+        let scale = GetDpiForWindow(own as _).max(96) as i32;
+        let near = 64 * scale / 96;
+        let pad = 24 * scale / 96;
+        Some(if right { (work.right - near, or.top - pad, work.right + 1, or.bottom + pad) } else { (work.left - 1, or.top - pad, work.left + near, or.bottom + pad) })
+    }
+}
+
+#[cfg(not(windows))]
+fn aside_zone(_: isize, _: bool) -> Option<(i32, i32, i32, i32)> {
+    None
+}
+
+#[cfg(windows)]
+fn cursor_in((l, t, r, b): (i32, i32, i32, i32)) -> bool {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let mut p = POINT { x: 0, y: 0 };
+    // SAFETY: puntero a una POINT viva.
+    unsafe { GetCursorPos(&mut p) != 0 && p.x >= l && p.x < r && p.y >= t && p.y < b }
+}
+
+#[cfg(not(windows))]
+fn cursor_in(_: (i32, i32, i32, i32)) -> bool {
+    false
 }
 
 #[cfg(windows)]

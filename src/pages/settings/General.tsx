@@ -7,10 +7,12 @@ import { useToast } from "../../components/feedback";
 import { ViewCommand } from "../../components/ActionCommand";
 import { Button, Card, Explain, inputClass, resetIntros, Toggle } from "../../components/ui";
 import { openOnboarding } from "../../lib/navigate";
-import { api, appcareApi, configApi, logQuietly, rocketApi, type Settings, storageApi, type StorageInfo, toolsApi } from "../../lib/api";
-import { barApi, BAR_TOOLS, DEFAULT_TOOLS, TOOL_LABEL, USER_TOOLS, type BarTool } from "../../lib/api/rocketbar";
+import { api, appApi, appcareApi, configApi, logQuietly, rocketApi, type Settings, storageApi, type StorageInfo, systemApi, toolsApi } from "../../lib/api";
+import { barApi, BAR_TOOLS, DEFAULT_TOOLS, TOOL_LABEL, USER_TOOLS, type BarShortcut, type BarTool } from "../../lib/api/rocketbar";
 import { checkCombo, comboFromEvent, effectiveKeys, FACTORY_KEYS, KEY_IDS, withKey, type KeyId } from "../../lib/barKeys";
 import { exportPrefs, importPrefs, setPrefs, usePrefs } from "../../lib/prefs";
+import { type BarThemeMode } from "../../lib/theme";
+import { loadBarShortcuts, type BarHover } from "../../lib/barPrefs";
 import { DataSafety } from "./DataSafety";
 import { AutoBackup } from "./AutoBackup";
 import { CompanyConfig } from "../../components/CompanyConfig";
@@ -125,6 +127,9 @@ export function StartWindow({ s, set }: SettingsProps) {
             <Row title="Pegada al borde" sub="Con la barra escondida queda una tira fina en el borde; la barra sale al acercar el ratón, como la barra de tareas oculta.">
               <Toggle checked={!!s.rocketEdge} onChange={(v) => set({ rocketEdge: v })} />
             </Row>
+            {(s.rocket ?? "desktop") === "desktop" && <RocketTheme v={s.rocketTheme ?? "auto"} set={(v) => set({ rocketTheme: v })} />}
+            {(s.rocket ?? "desktop") === "desktop" && <RocketHover v={s.rocketHover ?? "auto"} set={(v) => set({ rocketHover: v })} />}
+            {(s.rocket ?? "desktop") === "desktop" && <BarApartNote />}
             <Row
               title="Que despegue solo cuando haga falta"
               sub="Si la memoria pasa del 90 % durante dos minutos, o el equipo lleva un rato sin usarse con la memoria alta, el cohete optimiza solo y lo dice en la burbuja. Nunca con una presentación, un vídeo a pantalla completa o el micrófono en uso; como mucho una vez cada media hora."
@@ -706,9 +711,14 @@ function UserBar() {
   const [custom, setCustom] = useState(false);
   // Es la de todos los usuarios del equipo: solo se cambia en modo técnico.
   const [tech, setTech] = useState(false);
+  // M5: los accesos que lleva su barra (los pone el técnico) y los del técnico, para pasárselos.
+  const [theirs, setTheirs] = useState<BarShortcut[]>([]);
+  const [mine, setMine] = useState<BarShortcut[]>([]);
   const toast = useToast();
   useEffect(() => {
     api.isAdmin().then(setTech, () => setTech(false));
+    barApi.userShortcuts().then(setTheirs, () => setTheirs([]));
+    loadBarShortcuts(true).then(setMine, () => setMine([]));
     barApi.profile().then(
       (p) => {
         const known = (p.userTools ?? []).filter((t): t is BarTool => (BAR_TOOLS as readonly string[]).includes(t));
@@ -724,6 +734,14 @@ function UserBar() {
         setCustom(!!next);
         setList(next ?? [...USER_TOOLS]);
         toast("ok", next ? "Barra de los usuarios guardada." : "Barra de los usuarios: la de fábrica.");
+      },
+      (e) => toast("error", String(e)),
+    );
+  const saveShortcuts = (next: BarShortcut[] | null) =>
+    barApi.setUserShortcuts(next).then(
+      () => {
+        setTheirs(next ?? []);
+        toast("ok", next ? `Su barra lleva ahora tus ${next.length === 1 ? "acceso" : `${next.length} accesos`}.` : "Accesos quitados de la barra de los usuarios.");
       },
       (e) => toast("error", String(e)),
     );
@@ -747,12 +765,96 @@ function UserBar() {
             Volver a la de fábrica
           </button>
         )}
+        {/* M5: sus accesos (programas, carpetas, webs) son los que el técnico tiene en su propia barra. */}
+        <div className="flex w-full flex-wrap items-center justify-end gap-2 pt-1 text-xs text-mute">
+          <span>{theirs.length ? `Accesos en su barra: ${theirs.map((x) => x.name).join(", ")}` : "Sin accesos propios en su barra."}</span>
+          {tech && mine.length > 0 && (
+            <button type="button" className="rounded-md border border-line-2 px-2 py-1 text-ink hover:border-neon/50" onClick={() => void saveShortcuts(mine)}>
+              {theirs.length ? "Cambiarlos por los míos" : `Ponerles mis accesos (${mine.length})`}
+            </button>
+          )}
+          {tech && theirs.length > 0 && (
+            <button type="button" className="underline-offset-2 hover:text-ink hover:underline" onClick={() => void saveShortcuts(null)}>
+              Quitar
+            </button>
+          )}
+          {tech && !mine.length && !theirs.length && <span>Para ponérselos, añádelos primero a tu barra (suelta un programa o una carpeta sobre el lápiz).</span>}
+        </div>
       </div>
     </Row>
   );
 }
 
-/** «El cohete arranca con Windows»: una tarea al iniciar sesión que abre solo el cohete, sin AdminOps entera. */
+/**
+ * Modo técnico en la versión portable o con la cuenta de otro: la barra que se ve no es de esta AdminOps (va aparte,
+ * sin elevar, con los ajustes de la sesión del usuario o de la copia local). Lo de la barra que se cambia aquí
+ * (tema, ratón, atajos) no le llega: se dice, en vez de dejar que parezca que no funciona.
+ */
+function BarApartNote() {
+  const [why, setWhy] = useState<"portable" | "other" | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const tech = await api.isAdmin().catch(() => false);
+      if (!tech) return;
+      const info = await appApi.info().catch(() => null);
+      if (info?.portable) {
+        if (alive) setWhy("portable");
+        return;
+      }
+      const t = await systemApi.targetUser().catch(() => null);
+      if (t?.redirected && alive) setWhy("other");
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (!why) return null;
+  return (
+    <div className="mx-1 my-1 rounded-md border border-line-2 bg-panel-2 px-3 py-2 text-xs text-mute">
+      {why === "portable"
+        ? "En modo técnico, la barra que ves corre aparte desde una copia en este equipo y usa los ajustes guardados en él, no los de la memoria USB: el tema, el ratón y los atajos de la barra que cambies aquí no le llegan."
+        : "Estás en modo técnico con otra cuenta: la barra que ves es la del usuario de la sesión, con sus ajustes. El tema, el ratón y los atajos de la barra que cambies aquí no le llegan. Se cambian abriendo AdminOps en modo usuario."}
+    </div>
+  );
+}
+
+/** M2: cuánto hay que dejar el ratón en la pestaña para que salga la barra (o solo con clic). */
+function RocketHover({ v, set }: { v: BarHover; set: (v: BarHover) => void }) {
+  return (
+    <Row title="Sacarla con el ratón" sub="Escondida, basta con llevar el ratón al borde de la pantalla, sobre la pestaña, y esperar un momento. El clic y Ctrl+Alt+T siguen funcionando.">
+      <select
+        value={v}
+        onChange={(e) => set(e.target.value as BarHover)}
+        className={selectClass}
+      >
+        <option value="auto">Normal</option>
+        <option value="fast">Al momento</option>
+        <option value="slow">Esperando un poco más</option>
+        <option value="click">Solo con clic</option>
+      </select>
+    </Row>
+  );
+}
+
+/** El tema de la barra del escritorio: el de Windows (de fábrica) o uno fijo, aparte del de AdminOps. */
+function RocketTheme({ v, set }: { v: BarThemeMode; set: (v: BarThemeMode) => void }) {
+  return (
+    <Row title="Tema de la barra" sub="Clara u oscura como Windows, aunque AdminOps lleve otro tema. Se puede fijar aquí.">
+      <select
+        value={v}
+        onChange={(e) => set(e.target.value as BarThemeMode)}
+        className={selectClass}
+      >
+        <option value="auto">Como Windows</option>
+        <option value="dark">Oscura</option>
+        <option value="light">Clara</option>
+      </select>
+    </Row>
+  );
+}
+
+/** «La barra arranca con Windows»: AdminOps Barra (o este AdminOps con `--rocket`) al iniciar sesión, para esta cuenta. */
 function RocketStartup() {
   const [on, setOn] = useState<boolean | null>(null);
   const toast = useToast();
@@ -761,8 +863,8 @@ function RocketStartup() {
   }, []);
   return (
     <Row
-      title="El cohete arranca con Windows"
-      sub="Al iniciar sesión aparece el cohete con su barra, aunque no abras AdminOps. Es de este usuario y no necesita administrador; viene puesto de fábrica. Al cerrar AdminOps, el cohete se queda siempre (también en la versión portable)."
+      title="La barra arranca con Windows"
+      sub="Al iniciar sesión aparece la barra de uso rápido, aunque no abras AdminOps. El instalador la deja puesta para todas las cuentas del equipo, por varios caminos a la vez por si el antivirus bloquea alguno. Apagarla aquí es solo para esta cuenta («No arrancar conmigo»). Al cerrar AdminOps, la barra se queda siempre."
     >
       <Toggle
         checked={!!on}
@@ -771,7 +873,7 @@ function RocketStartup() {
           rocketApi.setStartup(v).then(
             () => {
               setOn(v);
-              toast("ok", v ? "El cohete arrancará con Windows." : "El cohete ya no arranca con Windows.");
+              toast("ok", v ? "La barra arrancará con Windows en esta cuenta." : "La barra ya no arranca con Windows en esta cuenta.");
             },
             (e) => toast("error", String(e)),
           )

@@ -309,7 +309,7 @@ const SAFE: &[&str] = &[
     "open_quick_note", "close_quick_note", "open_screen_clip", "redact_clipboard_image",
     "open_adminops_mini", "close_adminops_mini",
     // el cohete: su ventanita, su modo (ajuste de AdminOps) y abrir AdminOps
-    "rocket_size", "rocket_peek", "rocket_memory", "rocket_dock_state", "rocket_deep_scan", "rocket_startup_enabled", "rocket_set_mode", "rocket_open_main", "rocket_status", "rocket_hide_until_restart", "rocket_show_bar",
+    "rocket_size", "rocket_peek", "rocket_memory", "rocket_dock_state", "rocket_cursor_inside", "rocket_deep_scan", "rocket_startup_enabled", "rocket_set_mode", "rocket_open_main", "rocket_status", "rocket_hide_until_restart", "rocket_show_bar",
     // energía (lectura)
     "power_state", "power_profiles", "power_wake",
     // audio (escuchar y un pitido no cambian nada) y winget (comprobar)
@@ -320,7 +320,7 @@ const SAFE: &[&str] = &[
     // escucharte (graba y reproduce, no cambia nada), la cámara (lectura) y la barra de uso rápido
     "audio_echo", "cam_view", "rocket_bar", "rocket_memory_level", "bar_fixes", "bar_open_comm",
     // abrir Asistencia rápida; la grabación al caso (datos de AdminOps), copiarla al portapapeles y abrirla
-    "bar_quick_assist", "bar_screen_clip", "bar_profile", "bar_set_user_tools", "usb_hidden", "bar_ticket_extras", "device_in_use", "selfcheck_after_update", "bar_network", "bar_save_desktop", "bar_wireless", "bar_hotkey_status", "bar_hotkeys_suspend", "bar_print_jobs", "energy_state", "bar_open_folder", "bar_lock", "bar_console", "notes_list", "notes_index", "notes_save", "notes_delete", "notes_image", "ui_pref_get", "ui_pref_set", "faultrec_attach_case", "faultrec_copy_file", "faultrec_open_file",
+    "bar_quick_assist", "bar_screen_clip", "bar_profile", "bar_set_user_tools", "usb_hidden", "bar_ticket_extras", "bar_alerts", "bar_drop", "bar_recent", "bar_drag_out", "bar_copy_recent", "bar_shortcut_from_path", "bar_shortcut_from_url", "bar_open_shortcut", "bar_set_user_shortcuts", "bar_user_shortcuts", "device_in_use", "selfcheck_after_update", "bar_network", "bar_save_desktop", "bar_wireless", "bar_hotkey_status", "bar_hotkeys_suspend", "bar_print_jobs", "energy_state", "bar_open_folder", "bar_lock", "bar_console", "notes_list", "notes_index", "notes_save", "notes_delete", "notes_image", "ui_pref_get", "ui_pref_set", "faultrec_attach_case", "faultrec_copy_file", "faultrec_open_file",
     // ventanas fuera de la pantalla y avisos de webs (solo leer)
     "lost_windows", "web_notifications",
     // bandeja: lista de arreglos (lectura) y lo que queda en modo portable (lectura)

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 /// Claves permitidas: plantillas de notas, la entrada del diario de «Volver a como estaba» del teclado y lo que se elige
 /// en Ctrl+K (cuántas veces y cuándo) para enseñar lo más usado.
-const KEYS: &[&str] = &["noteTemplates", "kbdUndo", "paletteUse"];
+const KEYS: &[&str] = &["noteTemplates", "kbdUndo", "paletteUse", "barShortcuts"];
 
 static FILE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

@@ -14,7 +14,7 @@ import { RocketBar } from "./components/RocketBar";
 import { appApi } from "./lib/api";
 import { showFullTextOnHover } from "./lib/fullTextOnHover";
 import { applyAppearance } from "./lib/prefs";
-import { applyTheme, getTheme, watchTheme } from "./lib/theme";
+import { applyTheme, getTheme, watchBarTheme, watchTheme } from "./lib/theme";
 import { watchSpotlight } from "./lib/spotlight";
 import { watchCopy } from "./lib/copyFlash";
 import "./index.css";
@@ -43,8 +43,12 @@ const isNote = flags.__ADMINOPS_NOTE__ === true || isMonitor || isMini || isPill
 // muerto y recargaría, dejándolo peor. (La nota no es la ventana principal.)
 if (!isNote) void appApi.uiBooting();
 
-applyTheme(getTheme());
-watchTheme();
+// La barra de uso rápido lleva su propio tema (el de Windows, o el fijado en Ajustes); el resto, el de AdminOps.
+if (isRocket) watchBarTheme();
+else {
+  applyTheme(getTheme());
+  watchTheme();
+}
 watchSpotlight();
 watchCopy();
 // El tamaño de la interfaz se aplica a la ventana principal; la nota no lo necesita.

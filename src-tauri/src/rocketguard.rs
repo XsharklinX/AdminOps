@@ -216,6 +216,10 @@ pub fn hide_until_restart(app: &tauri::AppHandle, origin: Option<&str>) -> Resul
         s.last = Some(change);
     });
     changed(app);
+    // Modo técnico: la barra va aparte; se le dice que se cierre.
+    if crate::rocketplus::bar_out_of_process() {
+        crate::rocketplus::signal_bar_apart(false);
+    }
     // Cerrar una ventana desde el hilo de un comando puede bloquear WebView2: se hace en otro.
     let app2 = app.clone();
     std::thread::spawn(move || crate::rocket::close(&app2));
@@ -306,7 +310,20 @@ pub fn start(app: tauri::AppHandle) {
             // Con batería, el triple; con la pantalla apagada o la sesión bloqueada, parado (ver energy.rs).
             crate::energy::wait(CHECK, true);
             // En el escritorio, sin ocultación y fuera del arranque a salvo.
-            let wanted = |app: &tauri::AppHandle| crate::workflow::settings(app).rocket == "desktop" && !crate::safestart::is_safe() && !hidden_now(app);
+            // Con AdminOps elevada la barra va en su propio proceso (rocketplus, «acompañante»): aquí no hay ventana que vigilar.
+            let shown = |app: &tauri::AppHandle| crate::workflow::settings(app).rocket == "desktop" && !crate::safestart::is_safe() && !hidden_now(app);
+            // Con la barra aparte ya abierta una vez: si su proceso se cerró (se cayó, lo cerraron), se abre otra.
+            if crate::rocketplus::bar_out_of_process() && crate::rocketplus::companion_spawned() && shown(&app) && !crate::rocketplus::rocket_only_running() {
+                let ok = REOPENS.lock().map(|mut r| may_reopen(&mut r, Instant::now())).unwrap_or(false);
+                if ok {
+                    log::warn!("Cohete: la barra aparte no estaba; el vigilante la abre de nuevo");
+                    if let Err(e) = crate::rocketplus::ensure_companion() {
+                        log::warn!("Cohete: {e}");
+                    }
+                }
+                continue;
+            }
+            let wanted = |app: &tauri::AppHandle| shown(app) && !crate::rocketplus::bar_out_of_process();
             if !wanted(&app) {
                 continue;
             }

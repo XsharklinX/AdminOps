@@ -116,7 +116,79 @@ Fases (marcar HECHO):
     Revisión Opus en 2 rondas (F1–F3+F6 y F4+F5; 2.ª ronda de los arreglos): todo arreglado (F4/F5 por agente Opus vía
     parche: accesos del Escritorio público validados por el elevado, copias en el perfil del usuario, rutas de red sin SMB
     «sin comprobar», deshacer de accesos y preferencias de impresión en el Historial y solo con la misma sesión, etc.).
-    Versión 1.6.0 + changelog. cargo test 1128, clippy, tsc, eslint, vitest 598 en verde. Build 1.6.0 COMPILADA el 5 dic (release/v1.6.0, con «# huella-programa»): prueba del .exe en verde (99 pantallas × 2 temas, cohete, grabación), presupuesto de tamaño actualizado (Drivers y Solucionar problemas crecen a propósito); modo técnico SIN PROBAR (falta instalar la tarea). Falta: commit (dar +x a .githooks/commit-msg) + npm run publish:release cuando David lo pida.
+    Versión 1.6.0 + changelog. cargo test 1128, clippy, tsc, eslint, vitest 598 en verde. Build 1.6.0 COMPILADA el 5 dic (release/v1.6.0, con «# huella-programa»): prueba del .exe en verde (99 pantallas × 2 temas, cohete, grabación), presupuesto de tamaño actualizado (Drivers y Solucionar problemas crecen a propósito); modo técnico SIN PROBAR (falta instalar la tarea). PUBLICADA el 5 dic (commit f2ee334, https://github.com/XsharklinX/AdminOps/releases/tag/v1.6.0). Falta que David la pruebe en PCs reales.
+
+## La barra de uso rápido: fallos y catálogo de ideas (5 dic, tras publicar la 1.6.0)
+FALLOS que David vio (se arreglan sin votar): F1 al tocar la flecha la barra sale y se vuelve a esconder; F2 con la barra
+abierta, soltar un archivo no hace nada. Pista F2: si la barra es ventana del AdminOps ELEVADO (modo técnico), Windows
+(UIPI) no deja arrastrar desde el Explorador sin elevar a una ventana elevada: la barra debería ir siempre en su propio
+proceso sin elevar («--rocket»). Sin investigar aún F1 (GRACE_MS / dock_check / on_moved, como el fallo del 26 nov).
+PEDIDO: la barra tiene que arrancar con Windows SIEMPRE por defecto (salvo que el usuario la quite); en algunos PC Sophos
+(u otro antivirus) bloquea el arranque de AdminOps. Hoy: solo HKCU Run «AdminOps (cohete)» = AdminOps.exe --rocket.
+Catálogo «La barra de uso rápido: ideas» (https://claude.ai/artifact/3YJUdzESWz4QsaXmCCtoWW; fuente barra-ideas.html en el
+scratchpad de la sesión 541527141851): A1 barra como programa aparte, A2 arranque para todos desde el instalador (marcado;
+«No arrancar conmigo»), A3 aviso si no arrancó y por qué, A4 tres caminos (Run, carpeta Inicio, tarea) y uno gana; M1 soltar
+sobre cada herramienta (correo adjunta, impresora imprime, Teams, Notas), M2 abrir al llevar el ratón al borde, M3 no tapa
+la X ni el desplazamiento, M4 últimas capturas para arrastrar, M5 accesos propios en la barra, M6 buscar desde la barra;
+V1 paneles con fondo sólido (hoy grises translúcidos), V2 tema claro, V3 nombre al instante, V4 grupos, V5 avisos en
+iconos, V6 pestaña visible.
+ELEGIDO (5 dic): SÍ 13 = A1 A2 A4 M1 M2 M3 M4 M5 V1 V2 V3 V4 V5. NO (no volver a proponer): A3 aviso si no arrancó,
+M6 buscar desde la barra, V6 pestaña escondida más visible.
+Fases (marcar HECHO):
+ B1 HECHO (5 dic, sin commit): F1 y F2 venían de lo mismo: con la ventana creciendo bajo un ratón quieto (la flecha)
+    o arrastrando un archivo, el navegador no avisa de pointerenter y scheduleHide la escondía. Ahora, antes de
+    esconderla, pregunta a Windows (comando rocket_cursor_inside: GetCursorPos contra el rectángulo de la ventana).
+    F2 en modo técnico (UIPI): AdminOps elevada no abre la barra como ventana suya (rocket::open →
+    rocketplus::ensure_companion): la lleva un «solo el cohete» sin elevar (el del arranque si ya está, o uno que abre
+    como el usuario). Mutex nuevo Local\AdminOps-barra-aparte (DACL nula, lo crea la elevada antes que el de la
+    principal): con él, watch_full NO cierra el «solo el cohete» y lo pone a seguir Ajustes cada 2 s (apagada/oculta →
+    se cierra; otro tamaño/borde → reabre). El vigilante de la elevada la vuelve a abrir si su proceso muere
+    (may_reopen). Comprobado: cargo check/clippy/test 1128, tsc, eslint, vitest 598. SIN probar en vivo (David).
+ B2+B3 HECHO (5 dic, sin commit). Decisión: «AdminOps Barra» = barra/ (crate aparte, 228 KB, solo windows-sys, sin
+    navegador): lo que arranca con Windows; mira «No arrancar conmigo» (HKCU\Software\AdminOps BarraNoArrancar=1),
+    mutex propio Local\AdminOpsBarraArranque (los caminos llegan a la vez), y si no hay barra ni AdminOps abre
+    adminops.exe --rocket de su carpeta (2 intentos de 30 s). La barra en sí sigue en AdminOps (grabación, notas,
+    archivos bloqueados… viven ahí: duplicarlo sería mantener dos AdminOps); si un día el antivirus bloquea
+    adminops.exe entero, ese sería el paso siguiente. Instalador (nsis/hooks.nsh, POSTINSTALL): copia
+    adminops-barra.exe y deja HKLM Run «AdminOps Barra» + «AdminOps Barra.lnk» en Inicio común + tarea «AdminOps
+    Barra» (XML UTF-16, LogonTrigger, grupo S-1-5-32-545, LeastPrivilege, retraso 10 s). /BARRA=0|1 (casilla del
+    instalador propio, solo al instalar de cero) → HKLM\SOFTWARE\AdminOps BarraParaTodos; las actualizaciones lo
+    respetan; sin valor = puesta. PREUNINSTALL: taskkill + borra el exe; quita los 3 caminos y el valor solo al
+    desinstalar de verdad. AdminOps: el Run de la cuenta apunta a AdminOps Barra si está (fix_startup_path lo corrige
+    tras actualizar); startup_enabled = !No arrancar conmigo && (Run cuenta || HKLM Run || tarea antigua);
+    set_startup(false) pone BarraNoArrancar=1. Menú del cohete: «No arrancar conmigo / Arrancar con Windows» (esta
+    cuenta; menú 320 px). Ajustes: «La barra arranca con Windows» con texto nuevo. build-release.ps1 compila barra/
+    antes de tauri build (CARGO_TARGET_DIR=src-tauri\target) y la incluye en la comprobación de rutas; CI: clippy de
+    barra/. Comprobado: AdminOps Barra sale al ver AdminOps abierta. SIN probar: el camino que abre la barra, el
+    instalador con los 3 caminos (se verá en la build) y en un PC con Sophos.
+ B4 mecánica — HECHO (5 dic, sin commit). M1: onDragDropEvent + elementFromPoint → data-tool; bar_drop (correo:
+    Outlook clásico `outlook /a`, si no portapapeles + mailto; Teams: portapapeles + msteams; impresora: ShellExecute
+    «print»; notas: imagen ≤ 2 MB como data URL o «Archivo: ruta»). M2: barPrefs.ts barHoverMs (Ajustes «Sacarla
+    con el ratón»). M3: rocket.rs watch_aside + evento rocket://aside (línea fina mientras el ratón está en la X o el
+    desplazamiento de una ventana a pantalla completa). M4: barrecent.rs (bar_recent / bar_drag_out con SHDoDragDrop /
+    bar_copy_recent CF_DIB) + RecentStrip en el menú de Captura y Grabar. M5: barshortcuts.rs (from_path con icono
+    del Explorador por IShellItemImageFactory, COM iniciado en el hilo —sin eso no salía ningún icono—; .url → web;
+    from_url; open por shellopen; los de los usuarios en ProgramData/AdminOps/barra-usuarios-accesos.json, solo modo
+    técnico) + uipref «barShortcuts» (los propios; un no administrador sin propios ve los del técnico); soltar sobre
+    el lápiz (data-tool="edit") los añade (máx. 8); clic abre, clic derecho «Abrir / Quitar / Personalizar»;
+    Personalizar tiene «Tus accesos» con quitar y campo de web; Ajustes «La barra de los usuarios»: «Ponerles mis
+    accesos» / «Quitar». Comprobado: icono real del Bloc de notas (prueba ignorada icono_de_verdad, PNG mirado).
+ B5 visual — HECHO (5 dic, sin commit). V1: animación solo transform (la de opacidad dejaba el panel translúcido).
+    V2: colores de la barra pasados a tokens + theme.ts barTheme/watchBarTheme (Ajustes «Tema de la barra»). V3:
+    .rkb-tip2 al instante (ventana se ensancha TIP_W). V4: GROUP + .rkb-sep. V5: bar_alerts (impresora con trabajo
+    parado > 120 s, sin internet con GetNetworkConnectivityHint + sondeo), grabando parpadea; el aviso lo explica.
+    Pruebas tras B4+B5: cargo test 1130 + clippy, tsc, eslint, vitest 598: todo verde. Sin probar en vivo la barra.
+ B6 cierre — EN CURSO (5 dic). Versión 1.6.1 puesta (setversion), changelog y docs/notas-1.6.1.md (387/391).
+    Revisión Opus 1: 1 grave + 3 medios + 4 leves + 3 posibles, todos arreglados: rutas con el usuario fuera de la
+    barra (friendlyPath); atajos en modo técnico los tiene la barra aparte; tema y «Sacarla con el ratón» en Settings
+    (rocket_theme/rocket_hover) en vez de localStorage; mutex de la barra aparte como señal (se cierra al apagarla u
+    ocultarla, sirve con otra cuenta o portable); NSIS borra lanzador y arranques en POSTUNINSTALL (cancelar ya no los
+    quita); línea apartada solo con clic; SEP_H 5; el lanzador no insiste si --rocket sale con 0; portable sin
+    «Arrancar con Windows»; GetNetworkConnectivityHint cargada al llamarla (1809); arrastre de grabación con error a
+    la vista y copia reutilizada. Queda sin resolver (a propósito): técnico elevado con OTRA cuenta → «Ponerles mis
+    accesos» lee los accesos de la cuenta del técnico, no los de la barra de la sesión; mientras Ajustes captura un
+    atajo, la barra aparte sigue teniendo los suyos. Revisión Opus 2 de los arreglos: lanzada.
+    Falta: build (solo si David la pide) → publicar al pasar; probar F1/F2 y el arranque en PC con Sophos.
 
 ## Tanda «lo que sigue» (elegida el 28 nov) · catálogo https://claude.ai/artifact/4mNea2rPBRdbJVhVv6eLLt
 Fuente: adminops-sigue.html + ideas16.js en el scratchpad de la sesión 4862ee06. Las maquetas son lo aprobado.

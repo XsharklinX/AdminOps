@@ -60,6 +60,10 @@ export interface Settings {
   rocketKeys?: Record<string, string>;
   /** «No tocar nunca»: programas (su .exe) a los que «Optimizar rápido» no les quita memoria. */
   rocketKeep?: string[];
+  /** Tema de la barra: el de Windows (auto) o uno fijo. */
+  rocketTheme?: "auto" | "dark" | "light";
+  /** Cuánto dejar el ratón en el borde para sacar la barra. */
+  rocketHover?: "auto" | "fast" | "slow" | "click";
 }
 
 export interface CatalogItem {
