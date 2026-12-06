@@ -753,9 +753,19 @@ pub fn close(app: &tauri::AppHandle) {
 /// ratón quieto (al darle a la flecha) o mientras se arrastra un archivo, el navegador no avisa de que entró, y sin
 /// esto la barra se escondería con el ratón encima.
 #[tauri::command]
-pub fn rocket_cursor_inside(app: tauri::AppHandle) -> bool {
+pub fn rocket_cursor_inside(app: tauri::AppHandle, band: Option<f64>) -> bool {
     let Some(w) = app.get_webview_window(LABEL) else { return false };
     let (Ok(pos), Ok(size)) = (w.outer_position(), w.outer_size()) else { return false };
+    // Con `band` (píxeles lógicos desde el borde donde está pegada): solo la franja de la barra, no lo vacío de al lado.
+    let (mut left, mut width) = (pos.x, size.width as i32);
+    if let Some(b) = band {
+        let b = ((b * w.scale_factor().unwrap_or(1.0)) as i32).clamp(1, width);
+        let right = DOCK.lock().ok().and_then(|d| *d).is_none_or(|d| d.right);
+        if right {
+            left += width - b;
+        }
+        width = b;
+    }
     #[cfg(windows)]
     {
         use windows_sys::Win32::Foundation::POINT;
@@ -765,11 +775,11 @@ pub fn rocket_cursor_inside(app: tauri::AppHandle) -> bool {
         if unsafe { GetCursorPos(&mut p) } == 0 {
             return false;
         }
-        p.x >= pos.x && p.x < pos.x + size.width as i32 && p.y >= pos.y && p.y < pos.y + size.height as i32
+        p.x >= left && p.x < left + width && p.y >= pos.y && p.y < pos.y + size.height as i32
     }
     #[cfg(not(windows))]
     {
-        let _ = (pos, size);
+        let _ = (left, width);
         false
     }
 }
@@ -1063,15 +1073,14 @@ pub fn rocket_bar(app: tauri::AppHandle, open: bool, width: f64, height: f64) ->
         center = pos.y + w.outer_size().map_or(side, |s| s.height as i32) / 2;
         BAR_Y.store(center, Ordering::SeqCst);
     }
-    let (ww, hh) = ((width * scale) as i32, (height * scale) as i32);
+    let (ww, hh) = ((width * scale).round() as i32, (height * scale).round() as i32);
     let x = if right { ax + aw - ww } else { ax };
     // Abierta: el cohete (arriba) a la altura de la pestaña, o lo más cerca que quepa toda la barra.
     let y = if open { center - (side / 2) } else { center - hh / 2 }.clamp(ay, (ay + ah - hh).max(ay));
     let _ = s;
     WIDE.store(open, Ordering::SeqCst);
     quiet();
-    let _ = w.set_size(tauri::LogicalSize::new(width, height));
-    let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+    place(&w, x, y, ww, hh, width, height);
     no_frame(&w);
     if let Ok(mut d) = DOCK.lock() {
         *d = Some(Dock { right, docked_x: x, peek_x: x });
@@ -1079,6 +1088,22 @@ pub fn rocket_bar(app: tauri::AppHandle, open: bool, width: f64, height: f64) ->
     Ok(right)
 }
 
+
+/// Posición y tamaño de una vez: en dos pasos (tamaño y luego sitio), pegada a la derecha se veía un instante la
+/// barra en otro sitio (el parpadeo al abrirla, cerrarla o cambiar de panel).
+fn place(w: &tauri::WebviewWindow, x: i32, y: i32, ww: i32, hh: i32, width: f64, height: f64) {
+    #[cfg(windows)]
+    if let Ok(h) = w.hwnd() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER};
+        // SAFETY: la ventana es nuestra y está viva; sin punteros más allá de su handle.
+        if unsafe { SetWindowPos(h.0 as _, std::ptr::null_mut(), x, y, ww, hh, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE) } != 0 {
+            return;
+        }
+    }
+    let _ = (ww, hh);
+    let _ = w.set_size(tauri::LogicalSize::new(width, height));
+    let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+}
 
 /// Con la barra escondida mucho rato, pide a WebView2 que gaste menos memoria (`low`) y, al sacarla, que vuelva a
 /// su nivel normal. WebView2 libera cachés y suelta lo que no usa; si el sistema no lo admite (WebView2 anterior a
@@ -1204,8 +1229,9 @@ fn watch_aside(app: tauri::AppHandle) {
     });
 }
 
-/// Si la ventana de delante llega al borde donde está la barra (maximizada o encajada) y pasa por su altura: la zona
-/// (izquierda, arriba, derecha, abajo, en píxeles de pantalla) donde, con el ratón dentro, la pestaña se aparta.
+/// Si la ventana de delante llega al borde donde está la barra (maximizada o encajada) y la pestaña le tapa los botones
+/// de la barra de título: la esquina de esos botones (izquierda, arriba, derecha, abajo, en píxeles de pantalla) donde,
+/// con el ratón dentro, la pestaña se aparta.
 #[cfg(windows)]
 fn aside_zone(own: isize, right: bool) -> Option<(i32, i32, i32, i32)> {
     use windows_sys::Win32::Foundation::RECT;
@@ -1237,14 +1263,20 @@ fn aside_zone(own: isize, right: bool) -> Option<(i32, i32, i32, i32)> {
         let work = mi.rcWork;
         // El marco invisible de Windows 10/11 sobresale unos píxeles: hasta 12 cuenta como «llega al borde».
         let touches = if right { fr.right >= work.right - 2 && fr.right <= work.right + 12 } else { fr.left <= work.left + 2 && fr.left >= work.left - 12 };
-        let crosses = fr.top < or.bottom && fr.bottom > or.top;
-        if !(touches && crosses) {
+        // Solo si la pestaña tapa los botones de la ventana (minimizar, maximizar, cerrar): la franja de su barra de
+        // título. A media altura no se aparta nunca: ir hacia ella es ir a abrir la barra (apartarse ahí la hacía huir
+        // del ratón y parpadear con cualquier ventana maximizada delante).
+        let scale = GetDpiForWindow(own as _).max(96) as i32;
+        let cap_top = fr.top.max(work.top);
+        let cap_bottom = cap_top + 44 * scale / 96;
+        let covers_buttons = or.top < cap_bottom && or.bottom > cap_top;
+        if !(touches && covers_buttons) {
             return None;
         }
-        let scale = GetDpiForWindow(own as _).max(96) as i32;
-        let near = 64 * scale / 96;
-        let pad = 24 * scale / 96;
-        Some(if right { (work.right - near, or.top - pad, work.right + 1, or.bottom + pad) } else { (work.left - 1, or.top - pad, work.left + near, or.bottom + pad) })
+        // Los tres botones miden unos 140 px: con el ratón en esa esquina, se aparta. Más abajo (el resto de la
+        // pestaña) es ir a la barra.
+        let near = 150 * scale / 96;
+        Some(if right { (work.right - near, cap_top - 1, work.right + 1, cap_bottom) } else { (work.left - 1, cap_top - 1, work.left + near, cap_bottom) })
     }
 }
 

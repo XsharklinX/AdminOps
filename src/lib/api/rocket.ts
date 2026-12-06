@@ -106,7 +106,8 @@ export const rocketApi = {
   restartHung: (pid: number, expected: string) => invoke<string>("rocket_restart_hung", { pid, expected }),
   dockState: () => invoke<"left" | "right" | null>("rocket_dock_state"),
   /** ¿El ratón está de verdad encima de la barra? (El navegador no se entera si la ventana crece bajo el ratón.) */
-  cursorInside: () => invoke<boolean>("rocket_cursor_inside"),
+  /** ¿El ratón está en la ventana de la barra? Con `band` (píxeles desde el borde donde está pegada), solo en esa franja. */
+  cursorInside: (band: number | null) => invoke<boolean>("rocket_cursor_inside", { band }),
   prepareCall: () => invoke<CallStep[]>("rocket_prepare_call"),
   startupEnabled: () => invoke<boolean>("rocket_startup_enabled"),
   setStartup: (enabled: boolean) => invoke<void>("rocket_set_startup", { enabled }),

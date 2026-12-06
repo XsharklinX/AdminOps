@@ -178,7 +178,23 @@ Fases (marcar HECHO):
     .rkb-tip2 al instante (ventana se ensancha TIP_W). V4: GROUP + .rkb-sep. V5: bar_alerts (impresora con trabajo
     parado > 120 s, sin internet con GetNetworkConnectivityHint + sondeo), grabando parpadea; el aviso lo explica.
     Pruebas tras B4+B5: cargo test 1130 + clippy, tsc, eslint, vitest 598: todo verde. Sin probar en vivo la barra.
- B6 cierre — EN CURSO (5 dic). Versión 1.6.1 puesta (setversion), changelog y docs/notas-1.6.1.md (387/391).
+ B6 cierre — HECHO: 1.6.1 PUBLICADA el 5 dic (commit 725e3e4, release v1.6.1). Revisión Opus 2 (1 medio + 4 leves
+    + 3 posibles) y 3 (APRUEBA, 2 leves + 1 posible): todo arreglado (Inicio común con SetShellVarContext all,
+    taskkill + Sleep antes de copiar el lanzador, pausa de atajos por mutex para la barra aparte, segunda mirada antes
+    de cerrarse, aviso en Ajustes con portable u otra cuenta, rutas sin usuario en notas). Build: prueba del .exe
+    bien (99+99 pantallas, cohete 13 botones); modo técnico sin probar (falta la tarea --preparar-tecnico).
+    5 dic, tras publicar: David dice que la barra «desaparece sola y parpadea». Reproducido midiendo la ventana:
+    (1) M3 encogía la pestaña a línea con CUALQUIER ventana maximizada delante al acercar el ratón (huía); ahora
+    aside_zone solo actúa si la pestaña tapa los botones de la barra de título. (2) V3 ensanchaba/estrechaba la
+    ventana con cada etiqueta, en dos pasos (set_size + set_position): ahora abre a BUBBLE, se ensancha UNA vez
+    (wideRef) y rocket_bar usa SetWindowPos (place). (3) La barra podía quedarse abierta si no llegaba el aviso de
+    «salió»: scheduleHide pregunta siempre a Windows (cursorInside con la franja BUBBLE). Clic en lo vacío la cierra
+    (salvo Personalizar, velocidad, grabación). Comprobado en vivo con build de prueba (repro2.py en el scratchpad).
+    2 rondas Opus: APRUEBA. David pidió que fuera dentro de la 1.6.1: recompilada y RESUBIDA el 5 dic a la release v1.6.1 (mismo número; los equipos con la primera 1.6.1 ven «1.6.1 revisada»). La prueba del .exe ahora apaga «checkUpdates» (si no, el aviso de revisada tapaba Correo).
+    PARA RETOMAR: que David pruebe en PCs reales la flecha (F1), soltar archivos (F2), M1–M5, y el arranque en el PC
+    con Sophos (¿entra por alguno de los 3 caminos?). Si el antivirus bloquea adminops.exe entero, el paso siguiente
+    es sacar la barra a un programa propio.
+    (Historial) Versión 1.6.1 puesta (setversion), changelog y docs/notas-1.6.1.md (387/391).
     Revisión Opus 1: 1 grave + 3 medios + 4 leves + 3 posibles, todos arreglados: rutas con el usuario fuera de la
     barra (friendlyPath); atajos en modo técnico los tiene la barra aparte; tema y «Sacarla con el ratón» en Settings
     (rocket_theme/rocket_hover) en vez de localStorage; mutex de la barra aparte como señal (se cierra al apagarla u

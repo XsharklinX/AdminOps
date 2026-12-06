@@ -244,8 +244,10 @@ mkdirSync(dataDir, { recursive: true });
 // «onboarded»: sin él sale el asistente de inicio, que tapa la ventana y deja el portal escondido.
 // «rocketTools»: la barra de la prueba lleva el teclado y la impresora, cuyos paneles solo leen. «netOff»: sin
 // salir a Internet (velocidad e IP pública apagadas), así la prueba no depende de la red ni gasta datos.
+// «checkUpdates» apagado: al recompilar una versión ya publicada, la app ve la suya distinta de la de
+// GitHub y abre «revisada disponible», que tapa Correo y tumba la prueba del portal.
 const ROCKET_TEST_TOOLS = ["rec", "clip", "speed", "note", "mon", "fix", "card", "help", "teams", "mail", "app", "keyboard", "printer"];
-writeFileSync(join(dataDir, "settings.json"), JSON.stringify({ onboarded: true, rocket: "off", rocketTools: ROCKET_TEST_TOOLS, netOff: ["speedtest", "publicip"] }));
+writeFileSync(join(dataDir, "settings.json"), JSON.stringify({ onboarded: true, rocket: "off", rocketTools: ROCKET_TEST_TOOLS, netOff: ["speedtest", "publicip"], checkUpdates: false }));
 
 // ── 2. Portal de prueba: una página con sesión (cookie) y un contador ──────
 let visits = 0;

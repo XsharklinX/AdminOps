@@ -31,6 +31,7 @@ export const RELEASES: Release[] = [
     ],
     fixed: [
       "Tocar la flecha para sacar la barra ya no la vuelve a esconder.",
+      "La barra ya no desaparece ni parpadea con una ventana maximizada delante ni al pasar el ratón por las herramientas, y se esconde siempre a su tiempo.",
       "Soltar un archivo sobre la barra funciona también cuando AdminOps está en modo técnico.",
     ],
   },

@@ -127,8 +127,10 @@ const SEP_H = 5;
 /** ¿Va una línea antes de la herramienta `i` de la lista? */
 const sepBefore = (list: readonly BarTool[], i: number) => i > 0 && GROUP[list[i]] !== GROUP[list[i - 1]];
 const sepCount = (list: readonly BarTool[]) => list.reduce((n, _, i) => n + (sepBefore(list, i) ? 1 : 0), 0);
-/** V3: lo que se ensancha la ventana para la etiqueta de la herramienta bajo el ratón (nombre, atajo y aviso). */
+/** V3: el sitio de la etiqueta de la herramienta bajo el ratón (nombre, atajo y aviso). */
 const TIP_W = 214;
+/** El ancho de la ventana con la barra abierta: la barra y su etiqueta, o la barra y un panel. */
+const OPEN_W = Math.max(PANEL_W, BUBBLE + TIP_W);
 
 /** M1: las herramientas que reciben un archivo soltado encima, y lo que harán con él. */
 type DropTool = "mail" | "teams" | "printer" | "note";
@@ -271,7 +273,7 @@ export function RocketBar() {
   // «Pegada al borde» (Ajustes): escondida, una tira fina de color en vez de la pestaña con la flecha.
   const [edge, setEdge] = useState(false);
   const edgeRef = useRef(false);
-  // M3: apartada (una línea fina) porque el ratón se acerca a la X o al desplazamiento de la ventana de delante.
+  // M3: apartada (una línea fina) porque el ratón va a los botones (la X) de la ventana de delante, que la pestaña tapa.
   const [aside, setAside] = useState(false);
   const asideRef = useRef(false);
   const edgeTimer = useRef(0);
@@ -326,6 +328,8 @@ export function RocketBar() {
   const [tip, setTip] = useState<{ t: string; top: number } | null>(null);
   const tipRef = useRef<string | null>(null);
   const tipTimer = useRef(0);
+  // La ventana ya se ensanchó en esta apertura (etiqueta o panel): no se vuelve a estrechar hasta cerrarla.
+  const wideRef = useRef(false);
   // V5: los avisos de los iconos (impresora predeterminada con problemas, sin internet).
   const [alerts, setAlerts] = useState<{ printer: string | null; offline: boolean }>({ printer: null, offline: false });
   // M1: la herramienta sobre la que caería el archivo que se está arrastrando.
@@ -365,8 +369,15 @@ export function RocketBar() {
         tipRef.current = null;
         setTip(null);
       }
-      // Con la etiqueta de una herramienta a la vista (y sin panel), la ventana se ensancha lo justo para ella.
-      const w = isOpen ? (k || t ? PANEL_W : BUBBLE + (tipRef.current ? TIP_W : 0)) : edgeRef.current || asideRef.current ? EDGE_W : TAB_W;
+      // Abierta, la barra sola (no tapa la barra de desplazamiento de la ventana de debajo). La primera etiqueta o el
+      // primer panel la ensanchan una vez, y así se queda hasta cerrarla: cambiar el ancho con cada herramienta la hacía
+      // parpadear. Lo vacío se cierra con un clic, como un menú.
+      if (!isOpen) {
+        wideRef.current = false;
+        window.clearTimeout(hideTimer.current);
+      }
+      else if (k || t) wideRef.current = true;
+      const w = isOpen ? (wideRef.current ? OPEN_W : BUBBLE) : edgeRef.current || asideRef.current ? EDGE_W : TAB_W;
       const h = isOpen ? Math.max(barHRef.current, panelH) : TAB_H;
       // (la tira del borde mide EDGE_W de ancho y lo mismo de alto que la pestaña: el resto de la pantalla queda libre)
       rocketApi
@@ -403,10 +414,12 @@ export function RocketBar() {
       const el = t ? btnRefs.current[t] : null;
       const next = t && el && openRef.current && !toolRef.current && !kindRef.current ? t : null;
       const top = next && el ? (el.getBoundingClientRect().top - (rowRef.current?.getBoundingClientRect().top ?? 0)) / zoom : 0;
-      const widen = !!next !== !!tipRef.current;
       tipRef.current = next;
       setTip(next ? { t: next, top } : null);
-      if (widen) layout(openRef.current);
+      if (next && !wideRef.current) {
+        wideRef.current = true;
+        layout(openRef.current);
+      }
     },
     [layout, zoom],
   );
@@ -545,20 +558,23 @@ export function RocketBar() {
     (ms: number = HIDE_AFTER_MS) => {
       window.clearTimeout(hideTimer.current);
       hideTimer.current = window.setTimeout(() => {
-        if (Date.now() - openedAt.current < GRACE_MS || inside.current || toolRef.current || panelRef.current || r.phase === "working" || recSecs !== null) return scheduleHide(ms);
-        // El navegador no avisa de que el ratón entró si la ventana creció bajo él (la flecha) o se arrastra un
-        // archivo: se le pregunta a Windows dónde está de verdad. Si no responde, se esconde como siempre.
-        void rocketApi.cursorInside().then(
+        if (Date.now() - openedAt.current < GRACE_MS || toolRef.current || panelRef.current || holdOpenRef.current) return scheduleHide(ms);
+        // Dónde está el ratón se le pregunta a Windows, no a los avisos del navegador: no llegan si la ventana creció
+        // bajo el ratón (la flecha), si se arrastra un archivo o si el ratón sale de golpe. Sin respuesta, los avisos.
+        void rocketApi.cursorInside(BUBBLE * zoom).then(
           (over) => {
             if (over) scheduleHide(ms);
             else if (!toolRef.current && !panelRef.current) layout(false);
           },
-          () => layout(false),
+          () => (inside.current ? scheduleHide(ms) : layout(false)),
         );
       }, ms);
     },
-    [layout, panelRef, r.phase, recSecs],
+    [layout, panelRef, zoom],
   );
+  // Lo que la mantiene abierta, de ahora (la cuenta se programó antes): optimizando, grabando o arrastrando un archivo.
+  const holdOpenRef = useRef(false);
+  holdOpenRef.current = r.phase === "working" || recSecs !== null || dropping;
 
   const toggle = useCallback(() => {
     if (openRef.current && !toolRef.current && !panelRef.current) layout(false);
@@ -642,11 +658,11 @@ export function RocketBar() {
         hideRef.current();
       }),
       listen<"left" | "right" | null>(ROCKET_DOCK_EVENT, (e) => e.payload && setRight(e.payload === "right")),
-      // M3: el ratón se acerca a la X o al desplazamiento de una ventana maximizada: la pestaña se aparta (y vuelve).
+      // M3: el ratón va a la X de una ventana maximizada y la pestaña la tapa: se aparta (y vuelve).
       listen<boolean>(ROCKET_ASIDE_EVENT, (e) => {
         asideRef.current = e.payload;
         setAside(e.payload);
-        // Iba a salir por el ratón en la pestaña, pero el ratón sigue hacia la X o el desplazamiento: no sale.
+        // Iba a salir por el ratón en la pestaña, pero el ratón sigue hacia la X: no sale.
         if (e.payload) window.clearTimeout(edgeTimer.current);
         if (!openRef.current) layout(false);
       }),
@@ -919,6 +935,14 @@ export function RocketBar() {
     setPanelTop(Math.max(0, Math.min(Math.round(y), barH - toolPanelH(tool))));
   }, [tool, barH, zoom]);
 
+  const trackInside = (over: boolean) => {
+    if (over === inside.current) return;
+    inside.current = over;
+    // Al entrar no se para la cuenta: al cumplirse mira dónde está el ratón y, si sigue en la barra, vuelve a contar
+    // (si el aviso de «salió» no llega, la barra no se queda abierta para siempre). Al salir, cuenta desde cero.
+    if (!over && openRef.current) scheduleHide(edgeRef.current ? EDGE_HIDE_MS : HIDE_AFTER_MS);
+  };
+
   const tucked = !open;
   const memBadge = r.mem !== null && r.mem >= 80 ? `${r.mem}%` : null;
   const side = right ? "left" : "right";
@@ -927,17 +951,23 @@ export function RocketBar() {
       ref={rowRef}
       className={`relative flex h-screen w-screen select-none items-start ${right ? "flex-row-reverse" : ""} ${dropping && !dropTool ? "rounded-xl ring-2 ring-neon ring-inset" : ""}`}
       title={dropping && !dropTool ? "Suéltalo: te digo qué le pasa" : undefined}
-      onPointerEnter={() => {
-        inside.current = true;
-        window.clearTimeout(hideTimer.current);
-      }}
-      onPointerLeave={() => {
-        inside.current = false;
-        if (openRef.current) scheduleHide(edgeRef.current ? EDGE_HIDE_MS : HIDE_AFTER_MS);
+      // Dentro es sobre la barra, la etiqueta o un panel; lo vacío de la ventana (el sitio de la etiqueta) es fuera.
+      onPointerEnter={(e) => trackInside(e.target !== e.currentTarget)}
+      onPointerMove={(e) => trackInside(e.target !== e.currentTarget)}
+      onPointerLeave={() => trackInside(false)}
+      // Un clic en lo vacío, como fuera de un menú: se cierra.
+      onPointerDown={(e) => {
+        if (e.target !== e.currentTarget || !openRef.current) return;
+        // Personalizar (cambios sin guardar), la medición de velocidad o los controles de la grabación no se cierran así.
+        const k = toolRef.current?.kind;
+        if (k === "custom" || k === "speed" || k === "recctl" || k === "rec") return;
+        setTool(null);
+        setPanel(null);
+        layout(false);
       }}
     >
       {tucked && (edge || aside) && (
-        // «Pegada al borde» (o apartada de la X y del desplazamiento de la ventana de delante, M3): una tira de 4 px del
+        // «Pegada al borde» (o apartada de la X de la ventana de delante, M3): una tira de 4 px del
         // color de acento. Con el ratón encima un momento sale la barra (M2); la ventana mide lo mismo que la tira, así
         // que el resto del borde de la pantalla sigue siendo de los demás programas.
         <button
@@ -947,7 +977,7 @@ export function RocketBar() {
           aria-label="Sacar la barra de AdminOps"
           title="Sacar la barra (Ctrl+Alt+T)"
           onPointerDown={press}
-          // Apartada (M3), el ratón va a la X o al desplazamiento de la ventana de debajo: ahí solo sale con clic.
+          // Apartada (M3), el ratón va a la X de la ventana de debajo: ahí solo sale con clic.
           onPointerEnter={() => !aside && hoverOpen(edge)}
           onPointerLeave={() => window.clearTimeout(edgeTimer.current)}
           onKeyDown={(e) => {
