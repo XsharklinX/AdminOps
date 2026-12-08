@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, Eye, EyeOff, GripVertical, LayoutDashboard, RotateCcw } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { useFlip } from "../lib/reorder";
-import { arrange, dropOn, PANEL_BLOCKS, shift, spanOf, WIDTHS, type PanelBlock } from "../lib/panelLayout";
+import { arrange, dropOn, isOff, PANEL_BLOCKS, shift, spanOf, toggleOff, WIDTHS, type PanelBlock } from "../lib/panelLayout";
 import { setPrefs, usePrefs } from "../lib/prefs";
 import { Button, iconBtn } from "./ui";
 
@@ -19,12 +19,12 @@ export function PanelGrid({ blocks }: { blocks: Record<PanelBlock, ReactNode> })
   const [over, setOver] = useState<PanelBlock | null>(null);
   const order = arrange(prefs.order);
   const grid = useRef<HTMLDivElement>(null);
-  useFlip(grid, `${order.join()}|${editing}|${prefs.hidden.join()}`);
+  useFlip(grid, `${order.join()}|${editing}|${prefs.hidden.join()}|${(prefs.shown ?? []).join()}`);
   const hidden = prefs.hidden;
   const widths = prefs.widths;
-  const save = (next: { order?: PanelBlock[]; hidden?: string[]; widths?: Record<string, number> }) =>
-    setPrefs({ panel: { order: next.order ?? order, hidden: next.hidden ?? hidden, widths: next.widths ?? widths } });
-  const custom = prefs.order.length > 0 || hidden.length > 0 || Object.keys(widths).length > 0;
+  const save = (next: { order?: PanelBlock[]; hidden?: string[]; shown?: string[]; widths?: Record<string, number> }) =>
+    setPrefs({ panel: { ...prefs, order: next.order ?? order, hidden: next.hidden ?? hidden, shown: next.shown ?? prefs.shown ?? [], widths: next.widths ?? widths } });
+  const custom = prefs.order.length > 0 || hidden.length > 0 || (prefs.shown ?? []).length > 0 || Object.keys(widths).length > 0;
 
   return (
     <>
@@ -34,7 +34,7 @@ export function PanelGrid({ blocks }: { blocks: Record<PanelBlock, ReactNode> })
           <span className="min-w-0 flex-1 text-[13px] text-dim">
             Arrastra las tarjetas para ordenarlas, o usa las flechas. ⅓ ½ ⅔ y «Todo» cambian su ancho; el ojo oculta las que no uses.
           </span>
-          <Button kind="ghost" size="sm" onClick={() => setPrefs({ panel: { order: [], hidden: [], widths: {} } })} disabled={!custom}>
+          <Button kind="ghost" size="sm" onClick={() => setPrefs({ panel: { ...prefs, order: [], hidden: [], shown: [], widths: {} } })} disabled={!custom}>
             <RotateCcw size={13} /> Como de fábrica
           </Button>
           <Button size="sm" onClick={() => setEditing(false)}>
@@ -44,7 +44,7 @@ export function PanelGrid({ blocks }: { blocks: Record<PanelBlock, ReactNode> })
       )}
       <div ref={grid} className="grid grid-flow-dense gap-4 lg:grid-cols-6">
         {order.map((id, i) => {
-          const off = hidden.includes(id);
+          const off = isOff(id, prefs);
           if (off && !editing) return null;
           const { label } = PANEL_BLOCKS[id];
           const span = spanOf(id, widths);
@@ -113,7 +113,7 @@ export function PanelGrid({ blocks }: { blocks: Record<PanelBlock, ReactNode> })
                   <ChevronRight size={13} />
                 </button>
                 <button
-                  onClick={() => save({ hidden: off ? hidden.filter((h) => h !== id) : [...hidden, id] })}
+                  onClick={() => save(toggleOff(id, prefs))}
                   className={iconBtn}
                   title={off ? "Volver a enseñarla" : "Ocultarla"}
                   aria-label={off ? `Volver a enseñar «${label}»` : `Ocultar «${label}»`}

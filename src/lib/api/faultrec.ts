@@ -18,9 +18,20 @@ export interface FaultMark {
   app?: boolean;
 }
 
+/** Dónde se deja la copia del vídeo al parar de grabar. */
+export interface FaultKeepSettings {
+  place: "desktop" | "documents" | "folder" | "none";
+  /** La carpeta elegida (se recuerda aunque ahora se use otro sitio). */
+  folder: string | null;
+}
+
 /** Una grabación guardada en este equipo. */
 export interface FaultRecording {
   id: string;
+  /** La copia que se dejó al parar: su nombre y dónde («el Escritorio»). Solo en la respuesta de «Parar». */
+  copy?: { name: string; place: string } | null;
+  /** Por qué no se pudo dejar la copia. Solo en la respuesta de «Parar». */
+  copyError?: string | null;
   /** Segundos desde 1970 del primer fotograma. */
   started: number;
   /** Lo que dura el vídeo, en segundos. */
@@ -278,6 +289,8 @@ export const faultRecApi = {
   exportSmall: (id: string) => invoke<FaultExported>("faultrec_export_small", { id }),
   /** «GIF de 8 s»: un GIF del trozo (8 s como mucho, 480 de ancho), al portapapeles como archivo. */
   exportGif: (id: string, fromMs: number, toMs: number) => invoke<FaultExported>("faultrec_export_gif", { id, fromMs: Math.round(fromMs), toMs: Math.round(toMs) }),
+  keepGet: () => invoke<FaultKeepSettings>("faultrec_keep_get"),
+  keepSet: (settings: FaultKeepSettings) => invoke<FaultKeepSettings>("faultrec_keep_set", { settings }),
   autoGet: () => invoke<FaultAutoSettings>("faultrec_auto_get"),
   autoSet: (settings: FaultAutoSettings) => invoke<FaultAutoSettings>("faultrec_auto_set", { settings }),
   autoIgnore: (key: string, label: string) => invoke<void>("faultrec_auto_ignore", { key, label }),

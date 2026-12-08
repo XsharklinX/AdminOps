@@ -11,6 +11,91 @@ local sí); un solo técnico; sin datos personales en la interfaz; textos en esp
 con lint, typecheck, pruebas de Rust y de interfaz, y `npm run test:exe` + `npm run test:perf` con un
 .exe de depuración. Antes de cambiar algo visual que no esté ya en la maqueta, enseñar el antes y el después.
 
+## TRAS LA 1.6.2 (7 dic, noche; sin commit ni build)
+**8 dic (mañana), David dijo «sigue»:** versión puesta en 1.6.3 (`npm run setversion`), entrada 1.6.3 en
+`src/lib/changelog.ts`, `NEW_IN` (`dashboard` y `machine:recorder` a 1.6.3) y `docs/notas-1.6.3.md` (ES 475, EN 474).
+`tsc` limpio, `help.test` y `whatsNew.test` en verde. Revisión Opus del diff lanzada (ver abajo su resultado).
+Revisión Opus, 1.ª ronda (NO APRUEBA) y arreglada entera el 8 dic: «Repetir» solo en acciones de riesgo bajo
+(`panelTech.ts`, con prueba); el que más memoria ocupa va siempre en `top_processes` (`metrics.rs`, hasta 11);
+quien ya tenía «Qué frena» colocada la conserva (`prefs.ts` siembra `shown: ["slow"]`); si la copia falla se dice
+dentro de AdminOps (`Meta.copy_error` → `copyError`); «Abrir carpeta» abre la carpeta o avisa si la copia ya no está;
+`PanelFindings` se reinicia con cada diagnóstico (`key`). Descartado por falso: «sin estado de ocupado» (`Button` ya
+se bloquea mientras su promesa corre). Sin confirmar, para probar en PC real: carpeta de red caída al parar (¿se
+queda esperando «Parar»?) y Escritorio redirigido a OneDrive. Tras los arreglos: `tsc`, `eslint`, vitest 661,
+clippy, `cargo test --lib` 1195, tildes 0. 2.ª ronda de Opus sobre los arreglos: APRUEBA, con un leve ya arreglado
+(los botones de arreglo de `PanelFindings` se desactivan mientras corre «Revisión completa»: prop `reviewing`);
+tras él, `tsc`, `eslint` y vitest 661 en verde. Ese último cambio (una línea) es posterior a la revisión.
+LISTA PARA BUILD 1.6.3 cuando David la pida (changelog, `NEW_IN` y notas ya están).
+**8 dic: David PIDIÓ la build («sí, lanza build») y, con ella en marcha, avisó de un fallo: la cabecera decía «Modo
+usuario» y se veía la interfaz de técnico. Build PARADA para meter el arreglo.** DECISIÓN de David: modo usuario y
+modo técnico son una sola cosa. Hecho: el modo de la interfaz sale de los permisos (`prefs.ts`: `elevated`,
+`modeNow`, `setElevated`; sin administrador = interfaz de usuario, con administrador = la de técnico); `main.tsx`
+pregunta `is_admin` antes de pintar; `ModeCard` (Ajustes) y el paso «mode» de la bienvenida relanzan AdminOps en vez
+de guardar una preferencia; guía, glosario, changelog, README y MANUAL al día. La prueba del .exe (sin
+administrador) recorre la interfaz de técnico con `sessionStorage["adminops.interfazCompleta"]="1"`. Comprobado en
+navegador con `is_admin` simulado en las 4 combinaciones; `tsc`, `eslint`, vitest 661, `test:ui` 55 pantallas.
+Consecuencia: sin administrador ya no se puede ver la interfaz de técnico (se pierden ahí clientes, casos, informes,
+portales y las pantallas de solo lectura; David avisado, por si quiere una salida para equipos sin contraseña de
+administrador). 3.ª ronda de Opus: APRUEBA, 4 leves arreglados (pantalla abierta que no es del modo → Panel;
+bienvenida del técnico la primera vez que se abre en modo técnico sin nombre puesto, `adminops.bienvenida-tecnico`;
+el PIN ya no se pide dos veces desde `ModeCard`; textos y prueba `prefsMode.test.ts`). vitest 665, `test:ui` 55.
+**Build 1.6.3 HECHA el 8 dic (release/v1.6.3).** Prueba del exe: 101 pantallas en claro y oscuro, «sin
+administrador abre con la interfaz de usuario», grabación y cohete bien; UN fallo suelto (claro › printers ›
+drivers: se veía el Panel, llegado por `navigate` desde Impresoras; en oscuro pasó). No sale de los cambios (el
+efecto nuevo usa `setPage`, sin historial): lo más probable, un clic en la ventana durante la prueba. Al repetirla,
+la pantalla no pintaba (apagada o bloqueada) y no se pudo confirmar. Rapidez dentro del presupuesto (3152 KB,
+3,1 s). Publicada con ese fallo anotado.
+OJO: vitest y demás, lanzarlos con `cd /F/Programacion/AdminOps` (unidad en mayúscula) o fallan todas.
+SIN build: David no la ha pedido. Si quiere otro número, `npm run setversion <n>` y cambiar esos tres sitios.
+PARA RETOMAR (cierre del 7 dic): las 9 ideas elegidas (T1 T2 T3 T4 T5 T7 G1 G2 U1) están HECHAS sin commit y con
+todas las comprobaciones en verde, pero sin probar en el exe. Esperar a que David diga el número (tocaría 1.6.3) y
+pida la build; entonces: changelog + `NEW_IN` + `docs/notas-<ver>.md` (ES/EN ≤ 500), revisor Opus, build y publicar.
+No compilar antes. Lo de abajo sobre `copy_to_desktop`/`Meta.desktop` quedó sustituido por `keep.rs`/`Meta.copy`.
+- HECHO: al parar una grabación a mano, el vídeo se copia solo al Escritorio (`faultrec.rs`: `copy_to_desktop`,
+  `free_name`, `notify_saved`; `Meta.desktop` solo en la respuesta de «Parar»; aviso de Windows y aviso en Grabar el
+  fallo). clippy limpio, pruebas de `faultrec` 93 ok, tsc limpio. SIN probar con una grabación real en el exe. Falta
+  changelog, guía y notas cuando David diga la versión.
+- Catálogo «el Panel del técnico, la grabación y pulido» (11 ideas: T1–T7 Panel, G1–G3 grabación, U1 avisos de error):
+  https://claude.ai/artifact/RL8KEKPcYPbWsJZjJAyQ8D · **ELEGIDO el 7 dic. SÍ (9): T1, T2, T3, T4, T5, T7, G1, G2, U1.
+  NO (descartadas, no volver a proponer): T6 (datos del equipo arriba en una línea), G3 (archivo con el nombre del
+  equipo y del caso).** Pasos (marcar al terminar cada uno):
+  - [x] P1 · T1: avisos del «Estado del equipo» con su arreglo en la fila (cifra, resultado; lo sin arreglo abre su sitio).
+  - [x] P2 · T2: «Herramientas» en rejilla con icono (con Grabar el fallo y Capturar), eligiendo cuáles; favoritas siguen.
+  - [x] P3 · T4: cada medidor de «En vivo» dice quién lo causa y qué hacer; «Qué frena» sale del Panel de fábrica.
+  - [x] P4 · T7: actividad reciente con resultado, «Deshacer» y «Repetir».
+  - [x] P5 · T3: tarjeta «Equipos de la oficina» (enlazados que piden atención; sin enlazados no sale).
+  - [x] P6 · T5: tarjeta «Desde tu última visita» (programas, Windows, cierres, disco; solo con revisión anterior).
+  - [x] P7 · G1: ajuste de dónde se guarda la grabación al parar (Escritorio, Documentos › AdminOps, otra, sin copia).
+  - [x] P8 · G2: aviso de «guardada» con duración, tamaño y botones (Copiar para enviar, Abrir carpeta, Recortar).
+  - [x] P9 · U1: avisos de error que se quedan, con su siguiente paso y «Copiar detalle».
+  - [ ] P10: guía HECHA. FALTA (cuando David diga versión y build): changelog/`NEW_IN`/notas, comprobación en el
+    exe y revisión Opus.
+  **Estado el 7 dic (noche): P1–P9 HECHOS, sin commit.** Comprobado: `tsc`, `eslint`, vitest 660, `cargo clippy`,
+  `cargo test --lib` 1195, tildes 0, `npm run test:ui` 55 pantallas sin problemas (se añadieron respuestas fijas de
+  `link_status`, `link_board` y `selfcheck_after_update` a `tests/ui/fixtures.ts`). SIN comprobar en el exe: grabar
+  y parar de verdad (copia, aviso con botones, «Copiar para enviar»), «Desde tu última visita» con una visita
+  anterior real, cerrar un programa desde un medidor, «Deshacer»/«Repetir», «Equipos de la oficina» con enlazados.
+  Dónde está cada cosa: `src/components/PanelTech.tsx` (PanelFindings, ToolTiles, Who, OfficePcs, SinceVisit,
+  RecentActivity), `src/lib/panelTech.ts`, `src/lib/sinceVisit.ts` (visita por equipo en
+  `localStorage["adminops.visit.<equipo>"]`; cambios de `whatchanged_since`, cierres de `boot_history`, disco ≥ 5 GB),
+  `src/lib/panelLayout.ts` (bloques `office`, `since`; `slow` apagado de fábrica; `isOff`/`toggleOff`),
+  `src-tauri/src/faultrec/keep.rs` (dónde va la copia: `grabacion-copia.json`; órdenes `faultrec_keep_get/set`),
+  `faultrec.rs` (`saved_notice`, `notify_saved` con botones, `Meta.copy` en vez de `desktop`), `KeepRow` en
+  `FaultRecorder.tsx`. U1 ya existía casi entero en `feedback.tsx`: solo se cambió el icono de copiar por el botón
+  «Copiar detalle»; «Reintentar» NO se hizo (el aviso no sabe qué orden repetir).
+
+## 1.6.2 PUBLICADA (7 dic) · commit 3325479, https://github.com/XsharklinX/AdminOps/releases/tag/v1.6.2
+Lleva las tres tandas del 7 dic enteras: «lo que pidió el supervisor» (iconos, Panel del usuario, Equipos de la red),
+la columna de áreas y el enlace entre equipos. Revisión Opus en 6 pasadas (la última, APRUEBA). Build: prueba del exe
+bien (101 pantallas en claro y oscuro); la de rapidez saltó por tamaño (+16 %, límite 15 %: trozo nuevo `app-icons.js`
+de 269 KB, los iconos de los programas) y se actualizó la referencia (`tests/perf/baseline.json`: 3130 KB, arranque
+3,2 s) porque el crecimiento es de lo elegido.
+PARA RETOMAR: que David la pruebe en PCs reales con administrador. Sin comprobar ahí: «Que lo atienda el equipo,
+siempre» como SYSTEM (tarea `\AdminOps\Enlace`, `protect_dir` sobre ProgramData), importar el enlace de la empresa y
+enlazar sin código de punta a punta, ganchos del instalador (parar/relanzar la tarea al actualizar, limpieza al
+desinstalar), ventana `linkask` con AdminOps en la bandeja, Encender/Avisarme/reencontrar con dos equipos, y el modo
+técnico de la prueba del exe (falta `node tests/exe/exe.mjs --preparar-tecnico`, un UAC una vez).
+
 ## Tanda «lo que pidió el supervisor» (elegida el 7 dic) · LEER ESTO PRIMERO · catálogo https://claude.ai/artifact/J1ArVePT7XytvUfFrrpuLA
 Fuente: adminops-supervisor.html en el scratchpad de la sesión 564897357069. Las maquetas son lo aprobado.
 David eligió **las 23** («vamos con todo»). Número de versión: lo decide David. Sin build ni commit hasta que lo pida.

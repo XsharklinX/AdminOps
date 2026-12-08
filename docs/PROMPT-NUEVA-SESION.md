@@ -39,8 +39,8 @@ pendrive** (datos junto al programa, separados por equipo). Interfaz 100 % en es
 6. Ideas ya **rechazadas** (no volver a proponer): alta/baja de empleados, «esto ya pasó», SLA,
    autodiagnóstico, renovar equipos, QR, oficina en PDF, avisos de red, «¿quedó resuelto?», nota
    de salud, repaso antes de visita.
-7. Los dos modos (técnico/usuario) son **un modo de interfaz, no una barrera de seguridad**;
-   dilo así siempre.
+7. Los dos modos (técnico/usuario) van con los permisos: **sin administrador, modo usuario; con
+   administrador, modo técnico** (desde la 1.6.3). No se eligen en un ajuste: se cambia relanzando.
 8. Comentarios del código en español. Mantén el estilo del código que rodea.
 9. Actualiza `ROADMAP.md`, `docs/PRUEBAS.md` y `src/lib/changelog.ts` con cada cambio.
 

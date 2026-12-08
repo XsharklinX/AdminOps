@@ -189,7 +189,7 @@ fn collect(c: &mut Collector) -> LiveMetrics {
     }
 }
 
-/// Los 10 procesos que más consumen, y cuántos hay en total.
+/// Los 10 procesos que más procesador usan (más el que más memoria ocupa, si no está entre ellos), y cuántos hay en total.
 fn top_processes(sys: &System) -> (Vec<ProcessInfo>, usize) {
     // El % de CPU por proceso de sysinfo es relativo a un núcleo (puede pasar de
     // 100), lo normalizamos al total de la máquina como hace el Administrador de tareas.
@@ -202,7 +202,10 @@ fn top_processes(sys: &System) -> (Vec<ProcessInfo>, usize) {
         .collect();
     let total = procs.len();
     procs.sort_by(|a, b| b.cpu.partial_cmp(&a.cpu).unwrap_or(std::cmp::Ordering::Equal).then(b.memory.cmp(&a.memory)));
+    // El que más memoria ocupa va siempre, aunque esté parado: el Panel lo nombra bajo el medidor de memoria.
+    let heaviest = procs.iter().skip(10).max_by_key(|p| p.memory).filter(|h| procs.iter().take(10).all(|p| p.memory < h.memory)).cloned();
     procs.truncate(10);
+    procs.extend(heaviest);
     (procs, total)
 }
 

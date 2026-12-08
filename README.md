@@ -8,7 +8,7 @@
 
 🇪🇸 **Español** · [🇬🇧 English](README.en.md)
 
-[![Versión](https://img.shields.io/badge/versión-1.6.2-22d3ee?style=flat-square)](https://github.com/XsharklinX/AdminOps/releases)
+[![Versión](https://img.shields.io/badge/versión-1.6.3-22d3ee?style=flat-square)](https://github.com/XsharklinX/AdminOps/releases)
 [![Plataforma](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?style=flat-square&logo=windows)](#requisitos)
 [![Hecho con Tauri](https://img.shields.io/badge/Tauri%202-Rust%20%2B%20React-a855f7?style=flat-square&logo=tauri)](docs/DEVELOPMENT.md)
 
@@ -31,7 +31,7 @@ para qué cliente.
 - **Portable.** Va en un pendrive, con tus clientes, contactos y ajustes, y no deja nada en el equipo del cliente.
 - **Ligero.** Rust y WebView2: instalador de unos 11 MB.
 - **Explica.** Cada error dice qué pasó y qué hacer; cada hallazgo trae el botón que lo resuelve.
-- **Dos modos.** Técnico (todo) y usuario (lo esencial, para dejarlo en el equipo de alguien). Es un modo de interfaz, no una barrera de seguridad.
+- **Dos modos.** Abre en modo usuario (lo esencial, sin administrador); el modo técnico (todo) pide el administrador de Windows. La cabecera dice siempre en cuál está.
 
 Dentro de la aplicación, **Acerca de → Guía** explica cada pantalla con detalle, con glosario y
 preguntas frecuentes.

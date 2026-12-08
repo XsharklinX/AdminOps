@@ -1,4 +1,4 @@
-import { Brush, ChevronRight, ClipboardCheck, FileText, TriangleAlert, Gauge, HardDrive, LifeBuoy, Loader2, RefreshCw, RotateCcw, Star, Stethoscope, Wifi } from "lucide-react";
+import { Brush, Camera, ClipboardCheck, FileText, Gauge, HardDrive, LifeBuoy, Loader2, RefreshCw, RotateCcw, Star, Stethoscope, Video, Wifi } from "lucide-react";
 import { PlaceNotes } from "../components/PlaceNotes";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ActionPlan } from "../components/ActionPlan";
@@ -8,7 +8,12 @@ import { Bar, Button, Card, Sparkline, Loading, Notice } from "../components/ui"
 import { useLiveMetrics } from "../hooks/useLiveMetrics";
 import { tempColor, useSensors } from "../hooks/useSensors";
 import { logQuietly, api, diagApi, toolboxApi, tweaksApi, type JournalEntry, type SystemInfo } from "../lib/api";
-import { getPrefs, usePrefs } from "../lib/prefs";
+import { getPrefs, setPrefs, usePrefs } from "../lib/prefs";
+import { OfficePcs, PanelFindings, RecentActivity, SinceVisit, ToolTiles, useCloseProgram, Who, type TechToolDef } from "../components/PanelTech";
+import { culprits } from "../lib/panelTech";
+import { faultRecApi } from "../lib/api/faultrec";
+import { barApi } from "../lib/api/rocketbar";
+import { getRecOptions } from "../lib/faultrec";
 import { UserHome } from "../components/UserHome";
 import { LastCrashNotice } from "../components/LastCrashNotice";
 import { AvStaleCard } from "../components/AvStaleCard";
@@ -25,7 +30,6 @@ import type { PanelBlock } from "../lib/panelLayout";
 import { TodayCard } from "../components/TodayCard";
 import { DIAG_COUNT_CHANGED, DIAG_UPDATED } from "../lib/diagRun";
 import { trend } from "../lib/trend";
-import { ViewCommand } from "../components/ActionCommand";
 
 type Latest = Awaited<ReturnType<typeof diagApi.latest>>;
 
@@ -48,7 +52,7 @@ function LinkButton({ onClick, children }: { onClick: () => void; children: Reac
   );
 }
 
-function Kpi({ label, value, unit, sub, children }: { label: string; value: string; unit?: string; sub?: ReactNode; children?: ReactNode }) {
+function Kpi({ label, value, unit, sub, foot, children }: { label: string; value: string; unit?: string; sub?: ReactNode; /** Quién lo causa y qué hacer. */ foot?: ReactNode; children?: ReactNode }) {
   return (
     <Card className="flex min-w-0 flex-col gap-2">
       <div className="text-[13px] text-dim">{label}</div>
@@ -58,6 +62,7 @@ function Kpi({ label, value, unit, sub, children }: { label: string; value: stri
       </div>
       {children}
       {sub && <div className="truncate text-xs text-mute">{sub}</div>}
+      {foot}
     </Card>
   );
 }
@@ -98,6 +103,15 @@ export function Dashboard({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigat
   const prefs = usePrefs();
   const userMode = prefs.mode === "user";
   const navigate = useCallback((p: PageId, f?: string | null) => onNavigate(p, f), [onNavigate]);
+  const closer = useCloseProgram();
+  const loadJournal = useCallback(
+    () =>
+      tweaksApi
+        .journal()
+        .then((j) => setJournal([...j].sort((a, b) => b.timestamp - a.timestamp).slice(0, 5)))
+        .catch(logQuietly("Dashboard")),
+    [],
+  );
 
   const loadLatest = useCallback(
     () =>
@@ -130,10 +144,7 @@ export function Dashboard({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigat
   useEffect(() => {
     api.systemInfo().then(setInfo).catch(logQuietly("Dashboard"));
     void loadLatest();
-    void tweaksApi
-        .journal()
-        .then((j) => setJournal([...j].sort((a, b) => b.timestamp - a.timestamp).slice(0, 5)))
-        .catch(logQuietly("Dashboard"));
+    void loadJournal();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al abrir el Panel; después se recarga desde los botones
   }, []);
   // Un análisis nuevo o completado, o un hallazgo aceptado en Diagnóstico: el Panel se pone al día.
@@ -156,10 +167,7 @@ export function Dashboard({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigat
     try {
       const msg = await run();
       toast("ok", msg ? `${label}: ${msg}` : `${label}: hecho.`);
-      void tweaksApi
-        .journal()
-        .then((j) => setJournal([...j].sort((a, b) => b.timestamp - a.timestamp).slice(0, 5)))
-        .catch(logQuietly("Dashboard"));
+      void loadJournal();
     } catch (e) {
       toast("error", `${label}: ${e}`);
     } finally {
@@ -189,15 +197,53 @@ export function Dashboard({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigat
           sub: `Revisado ${ago(latest.timestamp)}`,
         };
 
-  const quickActions: { key: string; label: string; icon: typeof Brush; run: () => void; /** La acción del registro, para «Ver el comando». */ command?: string }[] = [
+  // Grabar: la pantalla entera, con clics, teclas y voz como se dejaron en Grabar el fallo. Al parar, el vídeo queda
+  // en el Escritorio y AdminOps vuelve a esa pantalla.
+  const record = async () => {
+    setBusy("rec");
+    try {
+      const o = getRecOptions();
+      onNavigate("machine", "recorder");
+      const s = await faultRecApi.start(null, { input: o.input, mic: o.mic, systemAudio: o.system });
+      if (o.camera && s.recording) void faultRecApi.camera(true).catch((e) => toast("error", String(e)));
+    } catch (e) {
+      const msg = String(e);
+      toast(msg.includes("antes de empezar a grabar") ? "info" : "error", msg);
+    } finally {
+      setBusy(null);
+    }
+  };
+  // Capturar: AdminOps se aparta para que se pueda recortar lo que hay detrás.
+  const capture = async () => {
+    setBusy("clip");
+    try {
+      try {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        await getCurrentWindow().minimize();
+        await new Promise((r) => setTimeout(r, 350));
+      } catch {
+        /* fuera del programa (pruebas en el navegador) no hay ventana que apartar */
+      }
+      await barApi.screenClip();
+    } catch (e) {
+      toast("error", String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const tools: TechToolDef[] = [
     { key: "temp", label: "Limpiar temporales", icon: Brush, run: () => quick("temp", "Temporales", runTweak("cleanup.user-temp")), command: "cleanup.user-temp" },
-    { key: "dns", label: "Vaciar caché DNS", icon: Wifi, run: () => quick("dns", "Caché DNS", runTweak("cleanup.dns-cache")), command: "cleanup.dns-cache" },
-    { key: "explorer", label: "Reiniciar Explorador", icon: RefreshCw, run: () => quick("explorer", "Explorador", runTweak("repair.explorer")), command: "repair.explorer" },
-    { key: "rp", label: "Crear punto de restauración", icon: RotateCcw, run: () => quick("rp", "Punto de restauración", () => tweaksApi.createRestorePoint()), command: "restore-point" },
+    { key: "rec", label: "Grabar el fallo", icon: Video, run: () => void record() },
+    { key: "clip", label: "Capturar pantalla", icon: Camera, run: () => void capture() },
     { key: "speed", label: "Test de velocidad", icon: Gauge, run: () => onNavigate("network") },
-    { key: "space", label: "Ver qué ocupa el disco", icon: HardDrive, run: () => onNavigate("space") },
-    { key: "sfc", label: "Reparar archivos de Windows", icon: LifeBuoy, run: () => onNavigate("repair", "repair.sfc") },
+    { key: "rp", label: "Punto de restauración", icon: RotateCcw, run: () => quick("rp", "Punto de restauración", () => tweaksApi.createRestorePoint()), command: "restore-point" },
+    { key: "explorer", label: "Reiniciar Explorador", icon: RefreshCw, run: () => quick("explorer", "Explorador", runTweak("repair.explorer")), command: "repair.explorer" },
+    { key: "dns", label: "Vaciar caché DNS", icon: Wifi, run: () => quick("dns", "Caché DNS", runTweak("cleanup.dns-cache")), command: "cleanup.dns-cache" },
+    { key: "space", label: "Qué ocupa el disco", icon: HardDrive, run: () => onNavigate("space") },
+    { key: "sfc", label: "Reparar Windows", icon: LifeBuoy, run: () => onNavigate("repair", "repair.sfc") },
   ];
+  const who = culprits(m, system ? { available: system.available, total: system.total } : null);
+  const whoLine = (c: (typeof who)["cpu"] | null) => (c ? <Who c={c} closing={closer.closing} onClose={(pid, name) => void closer.close(pid, name)} onNavigate={onNavigate} /> : undefined);
 
   // Cada tarjeta del Panel por su nombre: el orden y cuáles se ven lo decide el técnico (PanelGrid).
   const blocks: Record<PanelBlock, ReactNode> = {
@@ -209,6 +255,10 @@ export function Dashboard({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigat
       </>
     ),
     // Lo que se apuntó de este equipo o de esta red la última vez.
+    // Los equipos enlazados que piden atención (sin enlazados, no sale).
+    office: <OfficePcs onNavigate={onNavigate} />,
+    // Lo que ha cambiado aquí desde la última vez (la primera vez, o sin cambios, no sale).
+    since: <SinceVisit host={info?.hostName ?? null} free={system?.available ?? null} onNavigate={onNavigate} />,
     notes: <PlaceNotes compact />,
     live: (
       <section className="grid grid-cols-2 gap-3 @3xl:grid-cols-4">
@@ -224,10 +274,11 @@ export function Dashboard({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigat
               <Trend data={history.cpu} min={8} unit="pts" />
             </>
           }
+          foot={whoLine(who.cpu)}
         >
           <Sparkline data={history.cpu} max={100} color={loadColor(m.cpuTotal)} height={32} />
         </Kpi>
-        <Kpi label="Memoria" value={bytes(m.memoryUsed).replace(/ GB$/, "")} unit={`de ${bytes(m.memoryTotal)}`} sub={
+        <Kpi label="Memoria" value={bytes(m.memoryUsed).replace(/ GB$/, "")} unit={`de ${bytes(m.memoryTotal)}`} foot={whoLine(who.mem)} sub={
           <>
             {Math.round(ramPct)} % en uso · <Trend data={history.ram} min={3} unit="pts" />
           </>
@@ -239,12 +290,13 @@ export function Dashboard({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigat
           value={system ? bytes(system.available).replace(/ GB$/, "") : "—"}
           unit="GB libres"
           sub={system ? `de ${bytes(system.total)}` : undefined}
+          foot={whoLine(who.disk)}
         >
           <div className="py-2.5">
             <Bar value={system ? ((system.total - system.available) / system.total) * 100 : 0} />
           </div>
         </Kpi>
-        <Kpi label="Red" value={rate(m.netRxPerSec)} sub={<>Subida {rate(m.netTxPerSec)} · encendido hace {duration(m.uptime)}</>}>
+        <Kpi label="Red" value={rate(m.netRxPerSec)} foot={whoLine(who.net)} sub={<>Subida {rate(m.netTxPerSec)} · encendido hace {duration(m.uptime)}</>}>
           <Sparkline data={history.rx} max={Math.max(...history.rx, ...history.tx, 1)} color="var(--color-dim)" height={32} />
         </Kpi>
       </section>
@@ -270,20 +322,15 @@ export function Dashboard({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigat
 
     ),
     quick: (
-        <Section title="Acciones rápidas" action={<LinkButton onClick={() => onNavigate("tools")}>Herramientas</LinkButton>}>
-          <div className="flex flex-col py-1">
-            {quickActions.map((q) => (
-              <div key={q.key} className="-mx-2 flex h-9 items-center rounded-lg px-2 transition-colors hover:bg-panel-2">
-                <button onClick={q.run} disabled={busy !== null} className="flex h-9 min-w-0 flex-1 items-center gap-3 text-left text-[13px] text-ink disabled:opacity-50">
-                  {busy === q.key ? <Loader2 size={16} className="animate-spin text-neon" /> : <q.icon size={16} strokeWidth={1.6} className="text-mute" />}
-                  {q.label}
-                </button>
-                {q.command && <ViewCommand id={q.command} />}
-              </div>
-            ))}
-          </div>
+        <ToolTiles
+          tools={tools}
+          busy={busy}
+          saved={prefs.panel.tools}
+          onSave={(next) => setPrefs({ panel: { ...prefs.panel, tools: next } })}
+          right={<LinkButton onClick={() => onNavigate("tools")}>Todas</LinkButton>}
+        >
           <FavoriteTools onNavigate={onNavigate} />
-        </Section>
+        </ToolTiles>
     ),
     slow: <Slowdown metrics={m} onProcesses={() => onNavigate("processes")} />,
     // Sin diagnóstico no hay de qué colorear las piezas: la tarjeta no sale.
@@ -344,21 +391,14 @@ export function Dashboard({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigat
 
     ),
     recent: (
-        <Section title="Actividad reciente" action={<LinkButton onClick={() => onNavigate("history")}>Historial</LinkButton>}>
-          {journal.length === 0 ? (
-            <p className="py-4 text-sm text-mute">Todavía no se ha cambiado nada en este equipo.</p>
-          ) : (
-            journal.map((j) => (
-              <div key={j.id} className="flex items-start gap-3 border-b border-line py-2">
-                <span className={`mt-1.5 size-2 shrink-0 rounded-full ${j.ok ? "bg-ok" : "bg-bad"}`} />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13px]">{j.title}</div>
-                  <div className="text-xs text-mute">{ago(j.timestamp)}</div>
-                </div>
-              </div>
-            ))
-          )}
-        </Section>
+        <RecentActivity
+          journal={journal}
+          onNavigate={onNavigate}
+          onChanged={() => {
+            void loadJournal();
+            void loadLatest();
+          }}
+        />
     ),
   };
 
@@ -445,39 +485,12 @@ export function Dashboard({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigat
             </Button>
           </div>
         </div>
-        {worst.length > 0 && (
-          <ul className="border-t border-line">
-            {worst.map((f) => {
-              const proof = f.proof?.[0];
-              return (
-                <li key={f.key || f.title} className="border-b border-line/60 last:border-b-0">
-                  <button type="button" onClick={() => onNavigate("diagnostics")} className="group flex w-full items-center gap-3 px-5 py-2.5 text-left hover:bg-panel-2">
-                    <TriangleAlert size={14} className={`shrink-0 ${f.severity === "bad" ? "text-bad" : "text-warn"}`} aria-label={f.severity === "bad" ? "Problema" : "Aviso"} />
-                    <span className="w-24 shrink-0 truncate text-xs text-mute">{f.area}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm text-ink">{f.title}</span>
-                      {proof && <span className="block truncate text-xs text-mute">{[proof.what, proof.when].filter(Boolean).join(" · ")}</span>}
-                    </span>
-                    <span className="flex shrink-0 items-center gap-0.5 text-xs text-dim group-hover:text-ink">
-                      Qué hacer <ChevronRight size={13} />
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-            {bad + warn > worst.length && (
-              <li>
-                <button type="button" onClick={() => onNavigate("diagnostics")} className="w-full px-5 py-2 text-left text-xs text-dim hover:bg-panel-2 hover:text-ink">
-                  Y {bad + warn - worst.length} más en el diagnóstico
-                </button>
-              </li>
-            )}
-          </ul>
-        )}
+        {worst.length > 0 && <PanelFindings key={latest?.timestamp ?? 0} worst={worst} more={bad + warn - worst.length} reviewing={reviewing} onNavigate={onNavigate} onFixed={() => void loadJournal()} />}
       </Card>
 
       <NightCard />
       <PanelGrid blocks={blocks} />
+      {closer.dialog}
     </div>
   );
 }

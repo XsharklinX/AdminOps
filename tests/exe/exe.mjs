@@ -381,9 +381,18 @@ try {
 }
 if (!(await shot(page, join(out, "00-arranque.png"), { critical: true }))) fail("arranque", "la captura no termina en 10 s (la ventana no pinta)");
 
+// Sin administrador, AdminOps tiene que haber abierto con la interfaz de usuario (sin Clientes ni Diagnóstico).
+if (!tech) {
+  const mode = await page.evaluate(() => JSON.parse(localStorage.getItem("adminops.prefs") ?? "{}").mode).catch(() => null);
+  const admin = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("is_admin")).catch(() => null);
+  if (admin === false && mode !== "user") fail("modo usuario", `sin administrador la interfaz quedó en «${mode}», no en la de usuario`);
+  else if (admin === false) log("Modo usuario: sin administrador abre con la interfaz de usuario.");
+}
 // Que no salgan las novedades ni el recorrido encima de todo.
 await page.evaluate((v) => {
   localStorage.setItem("adminops-seen-version", v);
+  // Sin administrador AdminOps enseña la interfaz de usuario; la prueba recorre la de técnico.
+  sessionStorage.setItem("adminops.interfazCompleta", "1");
 }, version);
 // Las novedades ya se abrieron al arrancar (versión «nueva» en un perfil limpio):
 // se recarga para empezar sin ellas encima, que tapan los portales.

@@ -162,6 +162,7 @@ const DEMO_FAULT_REC = (): FaultRecording => ({
 
 // Vigilar en la demo: el contador del último minuto se llena con el reloj de verdad.
 let demoWatchSince = 0;
+let demoKeep: unknown = { place: "desktop", folder: null };
 let demoAuto: FaultAutoSettings = { enabled: false, hang: true, appError: true, busy: true, ignored: [] };
 const demoFaultWatch = (): FaultWatchStatus => ({
   on: demoWatchSince !== 0,
@@ -404,6 +405,11 @@ export function demoAnswer(command: string, args?: Record<string, unknown>): unk
     case "faultrec_just_happened":
       demoFault = { ...DEMO_FAULT_REC(), id: "fr-demo", secs: 60, origin: "replay" };
       return structuredClone(demoFault);
+    case "faultrec_keep_get":
+      return structuredClone(demoKeep);
+    case "faultrec_keep_set":
+      demoKeep = structuredClone(args?.settings);
+      return structuredClone(demoKeep);
     case "faultrec_auto_get":
       return structuredClone(demoAuto);
     case "faultrec_auto_set":

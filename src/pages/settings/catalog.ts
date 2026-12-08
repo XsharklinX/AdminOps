@@ -35,7 +35,7 @@ export interface SettingEntry {
 
 export const SETTINGS_INDEX: SettingEntry[] = [
   // Inicio y ventana, avisos, datos
-  { section: "start", title: "Para quién es AdminOps en este equipo", keywords: "modo tecnico usuario sencillo cliente interfaz simple" },
+  { section: "start", title: "Para quién es AdminOps en este equipo", keywords: "modo tecnico usuario sencillo cliente interfaz simple administrador permisos reiniciar" },
   { section: "start", title: "Lo que ve el usuario en su Panel", keywords: "modo usuario panel herramientas arreglos rapidos programas de la oficina instalar grabar captura velocidad" },
   { section: "start", title: "Página al abrir AdminOps", keywords: "inicio arranque primera pagina" },
   { section: "start", title: "Volver a ver la bienvenida", keywords: "asistente inicio primera vez tutorial modo bienvenida" },

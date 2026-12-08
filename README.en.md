@@ -8,7 +8,7 @@
 
 [🇪🇸 Español](README.md) · 🇬🇧 **English**
 
-[![Version](https://img.shields.io/badge/version-1.6.2-22d3ee?style=flat-square)](https://github.com/XsharklinX/AdminOps/releases)
+[![Version](https://img.shields.io/badge/version-1.6.3-22d3ee?style=flat-square)](https://github.com/XsharklinX/AdminOps/releases)
 [![Platform](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?style=flat-square&logo=windows)](#requirements)
 [![Built with Tauri](https://img.shields.io/badge/Tauri%202-Rust%20%2B%20React-a855f7?style=flat-square&logo=tauri)](docs/DEVELOPMENT.md)
 
@@ -32,7 +32,7 @@ which client.
 - **Private.** No accounts, no telemetry, no server. Data stays on the PC or on your USB drive.
 - **Portable.** Runs from a USB drive with your clients, contacts and settings, leaving nothing on the client's PC.
 - **Lightweight.** Rust and WebView2: an installer of about 11 MB.
-- **Two modes.** Technician (everything) and user (the essentials). It is an interface mode, not a security boundary.
+- **Two modes.** It opens in user mode (the essentials, no administrator); technician mode (everything) asks for the Windows administrator. The header always shows which one is on.
 
 ## What it does
 

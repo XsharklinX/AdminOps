@@ -268,7 +268,7 @@ const SAFE: &[&str] = &[
     "faultrec_windows", "faultrec_pick_region", "faultrec_region_done",
     // Vigilar (el último minuto en memoria) y la grabación automática: solo escriben en la carpeta de AdminOps
     "faultrec_watch_start", "faultrec_watch_stop", "faultrec_watch_status", "faultrec_just_happened",
-    "faultrec_auto_get", "faultrec_auto_set", "faultrec_auto_ignore", "faultrec_auto_unignore",
+    "faultrec_keep_get", "faultrec_keep_set", "faultrec_auto_get", "faultrec_auto_set", "faultrec_auto_ignore", "faultrec_auto_unignore",
     "faultrec_thumb", "faultrec_to_report", "faultrec_report_remove", "faultrec_export", "faultrec_export_small", "faultrec_export_gif",
     "displays_list", "kbd_state", "unsaved_list", "unsaved_preview", "unsaved_versions", "unsaved_pick",
     // hardware

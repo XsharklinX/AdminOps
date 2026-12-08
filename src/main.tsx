@@ -12,9 +12,9 @@ import { CamCorner } from "./components/CamCorner";
 import { DrawLayer } from "./components/DrawLayer";
 import { RecPill } from "./components/RecPill";
 import { RocketBar } from "./components/RocketBar";
-import { appApi } from "./lib/api";
+import { api, appApi } from "./lib/api";
 import { showFullTextOnHover } from "./lib/fullTextOnHover";
-import { applyAppearance } from "./lib/prefs";
+import { applyAppearance, setElevated } from "./lib/prefs";
 import { applyTheme, getTheme, watchBarTheme, watchTheme } from "./lib/theme";
 import { watchSpotlight } from "./lib/spotlight";
 import { watchCopy } from "./lib/copyFlash";
@@ -67,18 +67,34 @@ showFullTextOnHover();
 window.addEventListener("error", (e) => appApi.logError(`${e.message} @ ${e.filename}:${e.lineno}`));
 window.addEventListener("unhandledrejection", (e) => appApi.logError(`Promesa sin capturar: ${String(e.reason)}`));
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>
-    <ErrorBoundary>{isLinkAsk ? <LinkAsk /> : isRocket ? <RocketBar /> : isDraw ? <DrawLayer /> : isCam ? <CamCorner /> : isArea ? <AreaPicker /> : isPill ? <RecPill /> : isMini ? <ToastProvider listenUndo={false}><AdminOpsMini /></ToastProvider> : isMonitor ? <MiniMonitor /> : isNote ? <QuickNote /> : <App />}</ErrorBoundary>
-  </React.StrictMode>,
-);
+// La ventana principal pregunta antes de pintar si tiene permisos de administrador: de eso sale si se ve la
+// interfaz de usuario o la de técnico, y así no se pinta una y luego la otra. Si el programa tarda, se pinta igual.
+function paint() {
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    <React.StrictMode>
+      <ErrorBoundary>{isLinkAsk ? <LinkAsk /> : isRocket ? <RocketBar /> : isDraw ? <DrawLayer /> : isCam ? <CamCorner /> : isArea ? <AreaPicker /> : isPill ? <RecPill /> : isMini ? <ToastProvider listenUndo={false}><AdminOpsMini /></ToastProvider> : isMonitor ? <MiniMonitor /> : isNote ? <QuickNote /> : <App />}</ErrorBoundary>
+    </React.StrictMode>,
+  );
 
-// Con la primera pantalla ya dibujada se quita el «Abriendo AdminOps…» y se le
-// dice al programa que enseñe la ventana: así nunca se ve vacía ni en negro.
-// Dos fotogramas: el primero encola el pintado, el segundo ocurre ya pintado.
-requestAnimationFrame(() =>
-  requestAnimationFrame(() => {
-    document.getElementById("boot")?.remove();
-    if (!isNote) void appApi.uiReady();
-  }),
-);
+  // Con la primera pantalla ya dibujada se quita el «Abriendo AdminOps…» y se le
+  // dice al programa que enseñe la ventana: así nunca se ve vacía ni en negro.
+  // Dos fotogramas: el primero encola el pintado, el segundo ocurre ya pintado.
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      document.getElementById("boot")?.remove();
+      if (!isNote) void appApi.uiReady();
+    }),
+  );
+}
+
+if (isNote) paint();
+else
+  void Promise.race([
+    api.isAdmin().then(
+      (admin) => {
+        if (typeof admin === "boolean") setElevated(admin);
+      },
+      () => {},
+    ),
+    new Promise((done) => window.setTimeout(done, 1500)),
+  ]).then(paint);

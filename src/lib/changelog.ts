@@ -18,6 +18,25 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.6.3",
+    title: "Un Panel del técnico que arregla desde la fila y grabaciones que se guardan solas",
+    added: [
+      "Panel: cada aviso de «Estado del equipo» trae su arreglo en la misma fila, con la cifra y el resultado. Lo que no se arregla con un botón abre la pantalla donde se hace.",
+      "Panel: debajo de cada medidor de «En vivo» sale quién lo causa y qué hacer. Un programa tuyo se cierra ahí mismo; lo que es de Windows lleva a Procesos.",
+      "Panel: «Herramientas» en rejilla con icono, con Grabar el fallo y Capturar entre ellas. Con «Elegir cuáles» dejas solo las que usas; tus favoritas siguen debajo.",
+      "Panel: «Actividad reciente» dice lo que consiguió cada acción y deja deshacerla o repetirla.",
+      "Panel: «Desde tu última visita» cuenta lo que cambió en el equipo desde la última vez que abriste el Panel ahí: cierres inesperados, espacio perdido, programas, actualizaciones y drivers.",
+      "Panel: con equipos enlazados, «Equipos de la oficina» enseña los que piden atención.",
+      "Grabar el fallo: al parar, el vídeo se guarda solo en el Escritorio. En «Al parar» eliges otro sitio: Documentos › AdminOps, una carpeta tuya o no dejar copia.",
+      "Grabar el fallo: el aviso de «guardada» dice la duración y el tamaño y trae «Copiar para enviar» (una versión pequeña para Teams o el correo), «Abrir carpeta» y «Recortar».",
+    ],
+    fixed: [
+      "Modo usuario y modo técnico son ya una sola cosa: con «Modo usuario» en la cabecera se ve solo la interfaz de usuario, y la de técnico sale al pasar a «Modo técnico» (con administrador). Antes se podía ver la de técnico sin serlo.",
+      "Los avisos de error ya no se van solos: se quedan con su siguiente paso y un botón «Copiar detalle».",
+      "«Qué frena el equipo ahora» viene oculta en el Panel, porque cada medidor ya lo dice. Se enciende en «Personalizar el panel».",
+    ],
+  },
+  {
     version: "1.6.2",
     title: "Los equipos de la red desde el tuyo, un Panel útil para el usuario e iconos en los programas",
     added: [

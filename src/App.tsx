@@ -25,7 +25,7 @@ import { setTabsSlot } from "./lib/tabsSlot";
 import { PageIdContext, requestSection, useCurrentSections } from "./lib/sectionState";
 import { casesApi, knowledgeApi, logQuietly, api, safeStartApi, programsApi, securityApi, updateApi, appApi, appcareApi, lockApi, noteApi, portalsApi, systemApi, troubleshootApi, tweaksApi, workApi, type AppInfo, type LockStatus, type TargetUser, type UpdateInfo, type RocketMode, ROCKET_LAUNCH_EVENT } from "./lib/api";
 import { PageActiveContext } from "./lib/pageActive";
-import { comboOf, getPrefs, usePrefs } from "./lib/prefs";
+import { comboOf, getPrefs, setElevated, usePrefs } from "./lib/prefs";
 import { analyze, analyzeQuick } from "./lib/diagRun";
 import { lastPortalKey, watchPortals } from "./lib/portalState";
 import { isModestMachine, machineSummary } from "./lib/machine";
@@ -250,6 +250,16 @@ function initialPage(): PageId {
  * o ya se actualizan solas. F5 sigue valiendo en todas.
  */
 const NO_RELOAD: PageId[] = ["dashboard", "settings", "tools", "contacts", "agenda", "knowledge", "recipes", "session"];
+
+const TECH_WELCOME = "adminops.bienvenida-tecnico";
+
+function techWelcomeSeen(): boolean {
+  try {
+    return localStorage.getItem(TECH_WELCOME) === "1";
+  } catch {
+    return true;
+  }
+}
 
 export default function App() {
   const [page, setPage] = useState<PageId>(() => {
@@ -600,6 +610,11 @@ export default function App() {
     }
   }, [page]);
 
+  // Si los permisos se supieron tarde (equipo lento) y la pantalla abierta no es de este modo, al Panel.
+  useEffect(() => {
+    if (!allowedInMode(page, prefs.mode)) setPage("dashboard");
+  }, [page, prefs.mode]);
+
   const lockRef = useRef(false);
   lockRef.current = !!lock?.enabled;
   const lockedRef = useRef(false);
@@ -682,6 +697,7 @@ export default function App() {
     trackBoot("permisos", api.isAdmin())
       .then((admin) => {
         setIsAdmin(admin);
+        if (typeof admin === "boolean") setElevated(admin);
         // «Abrir en modo técnico en este equipo»: una vez por arranque (si se dice que no al aviso, se queda en modo
         // usuario). Viniendo de «Volver a modo usuario» no se pide (lo decide el backend con `--modo-usuario`).
         if (admin) return;
@@ -707,7 +723,9 @@ export default function App() {
         if (!info.startPage)
           trackBoot("ajustes", workApi.settings())
             .then((s) => {
-              setOnboarding(!s.onboarded);
+              // AdminOps abre sin administrador, así que la bienvenida de la primera vez es la corta (la del
+              // usuario). La del técnico sale la primera vez que se abre en modo técnico, si aún no dijo quién es.
+              setOnboarding(!s.onboarded || (getPrefs().mode === "admin" && !s.technician.trim() && !techWelcomeSeen()));
               // La primera vez que se abre una versión nueva, sus novedades (una sola vez).
               // Con recorrido de esta versión, el recorrido (que acaba ofreciendo las novedades); si no, las novedades.
               if (s.onboarded && seenVersion() !== info.version) {
@@ -1055,6 +1073,11 @@ export default function App() {
           <Onboarding
             onDone={(goTo: "diagnostics" | "dashboard") => {
               setOnboarding(false);
+              try {
+                if (getPrefs().mode === "admin") localStorage.setItem(TECH_WELCOME, "1");
+              } catch {
+                /* sin almacenamiento */
+              }
               navigate(goTo);
             }}
           />

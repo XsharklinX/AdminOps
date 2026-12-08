@@ -67,15 +67,12 @@ export const DEFAULT_SIDEBAR: SidebarPrefs = {
 };
 
 /**
- * Para quién es esta instalación.
- *  - `admin`: el técnico. Todo AdminOps, y para cambiar el equipo hace falta
- *    abrirlo como administrador.
- *  - `user`: la persona que usa el equipo. Solo ver cómo está y dejar entrar al
- *    técnico; no se muestran ni los datos del técnico ni lo que puede romper algo.
+ * En qué modo está abierta AdminOps. No se elige: sale de los permisos (`modeFor`).
+ *  - `admin`: modo técnico, con permisos de administrador. Todo AdminOps.
+ *  - `user`: modo usuario, sin ellos (así abre siempre). Solo ver cómo está el equipo, lo de todos
+ *    los días y dejar entrar al técnico; no se muestran los datos del técnico ni lo que puede romper algo.
  *
- * Es un modo de la interfaz para evitar accidentes y no enseñar datos de otros
- * clientes, no una barrera de seguridad: quien tenga el equipo y sepa, puede
- * cambiarlo (por eso conviene poner un PIN en Ajustes → Seguridad).
+ * Se cambia relanzando AdminOps (el botón de modo de la cabecera): Windows pide el administrador.
  */
 export type AppMode = "admin" | "user";
 
@@ -159,6 +156,38 @@ export const ZOOMS = [
 
 let cache: Prefs | null = null;
 
+// El modo de la interfaz va con los permisos: sin administrador, la de usuario; con administrador, la de técnico.
+// Es lo que dice el botón de modo de la cabecera, y no puede haber dos cosas distintas con el mismo nombre.
+// Hasta que el programa lo dice (`setElevated`, al arrancar) vale lo último que se guardó.
+let elevated: boolean | null = null;
+
+/** La prueba del .exe abre sin administrador y aun así recorre la interfaz de técnico. */
+function fullUiForTests(): boolean {
+  try {
+    return sessionStorage.getItem("adminops.interfazCompleta") === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** La regla: mandan los permisos; mientras no se saben, lo último guardado. */
+export function modeFor(stored: unknown, admin: boolean | null, fullUi = false): AppMode {
+  if (fullUi) return "admin";
+  if (admin === null) return stored === "user" ? "user" : "admin";
+  return admin ? "admin" : "user";
+}
+
+function modeNow(stored: AppMode): AppMode {
+  return modeFor(stored, elevated, fullUiForTests());
+}
+
+/** Lo llama el arranque en cuanto sabe si AdminOps tiene permisos de administrador. */
+export function setElevated(admin: boolean) {
+  if (elevated === admin) return;
+  elevated = admin;
+  if (getPrefs().mode !== modeNow(getPrefs().mode)) setPrefs({});
+}
+
 export function getPrefs(): Prefs {
   if (cache) return cache;
   let p: Prefs;
@@ -203,6 +232,13 @@ export function getPrefs(): Prefs {
     order: Array.isArray(panel.order) ? panel.order : [],
     hidden: Array.isArray(panel.hidden) ? panel.hidden : [],
     widths: panel.widths && typeof panel.widths === "object" ? panel.widths : {},
+    // «Qué frena» pasó a venir apagada en la 1.6.3: a quien ya la tenía colocada y a la vista se le deja encendida.
+    shown: Array.isArray(panel.shown)
+      ? panel.shown.filter((s): s is string => typeof s === "string")
+      : Array.isArray(panel.order) && panel.order.includes("slow") && !(Array.isArray(panel.hidden) && panel.hidden.includes("slow"))
+        ? ["slow"]
+        : [],
+    tools: Array.isArray(panel.tools) ? panel.tools.filter((s): s is string => typeof s === "string") : null,
   };
   const c = (p.comms && typeof p.comms === "object" ? p.comms : {}) as Partial<Prefs["comms"]>;
   p.comms = { teams: modes.includes(c.teams as string) ? c.teams! : "ask", mail: modes.includes(c.mail as string) ? c.mail! : "ask" };
@@ -211,6 +247,7 @@ export function getPrefs(): Prefs {
   // se guardan enteras al tocar cualquier ajuste, ese valor quedaba escrito
   // aunque nadie lo hubiera elegido. Solo se respeta si se eligió a propósito.
   if (!p.startPageChosen && p.startPage === "last") p.startPage = "dashboard";
+  p.mode = modeNow(p.mode);
   cache = p;
   return p;
 }
@@ -281,6 +318,7 @@ export interface PrefsChange {
 export function setPrefs(patch: Partial<Prefs>) {
   const before = getPrefs();
   cache = { ...before, ...patch };
+  cache.mode = modeNow(cache.mode);
   try {
     localStorage.setItem(KEY, JSON.stringify(cache));
   } catch {

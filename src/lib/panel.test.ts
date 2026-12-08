@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrange, DEFAULT_ORDER, dropOn, PANEL_BLOCKS, shift, spanOf } from "./panelLayout";
+import { arrange, DEFAULT_ORDER, dropOn, isOff, PANEL_BLOCKS, shift, spanOf, toggleOff } from "./panelLayout";
 import { slowdown } from "./slowdown";
 import { resultPage, took, withFinished } from "./activity";
 
@@ -31,11 +31,29 @@ describe("Panel a medida", () => {
   it("mueve y suelta tarjetas", () => {
     const o = arrange([]);
     expect(shift(o, "today", -1)).toBe(o);
-    expect(shift(o, "notes", -1).slice(0, 2)).toEqual(["notes", "today"]);
+    expect(shift(o, "office", -1).slice(0, 2)).toEqual(["office", "today"]);
     expect(dropOn(o, "recent", "today")[0]).toBe("recent");
     const down = dropOn(o, "today", "live");
     expect(down.indexOf("today")).toBe(down.indexOf("live") + 1);
     expect(dropOn(o, "today", "today")).toBe(o);
+  });
+
+  it("una tarjeta apagada de fábrica no sale hasta que se enciende, y el ojo guarda cada una donde toca", () => {
+    const none = { hidden: [] as string[] };
+    expect(isOff("slow", none)).toBe(true);
+    expect(isOff("live", none)).toBe(false);
+    // Encender «slow» no toca las ocultas; apagarla otra vez la quita de las encendidas.
+    const on = toggleOff("slow", none);
+    expect(on).toEqual({ hidden: [], shown: ["slow"] });
+    expect(isOff("slow", on)).toBe(false);
+    expect(toggleOff("slow", on)).toEqual({ hidden: [], shown: [] });
+    // Una normal va a las ocultas y vuelve.
+    const hid = toggleOff("live", on);
+    expect(hid).toEqual({ hidden: ["live"], shown: ["slow"] });
+    expect(isOff("live", hid)).toBe(true);
+    expect(toggleOff("live", hid)).toEqual({ hidden: [], shown: ["slow"] });
+    // Estar en «ocultas» de una versión anterior no enciende una apagada de fábrica.
+    expect(isOff("slow", { hidden: ["slow"] })).toBe(true);
   });
 });
 

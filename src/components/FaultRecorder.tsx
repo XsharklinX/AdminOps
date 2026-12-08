@@ -2,7 +2,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { AppWindow, ArrowLeft, Check, ChevronRight, Circle, Eye, FileText, Film, FolderOutput, Mic, MousePointerClick, RefreshCw, Scissors, Send, SquareDashed, StickyNote, Video, Volume2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { casesApi, faultRecApi, FAULTREC_AUTO_EVENT, FAULTREC_DONE_EVENT, FAULTREC_REGION_EVENT, type FaultAutoSaved, FAULTREC_TICK_EVENT, type FaultInput, type FaultMark, type FaultRecDone, type FaultRecMonitor, type FaultRecStatus, type FaultRecWindow, type FaultRecording, type FaultRecordingDetail, type FaultRegion, type FaultRegionPicked } from "../lib/api";
+import { casesApi, faultRecApi, FAULTREC_AUTO_EVENT, FAULTREC_DONE_EVENT, FAULTREC_REGION_EVENT, type FaultAutoSaved, type FaultKeepSettings, FAULTREC_TICK_EVENT, type FaultInput, type FaultMark, type FaultRecDone, type FaultRecMonitor, type FaultRecStatus, type FaultRecWindow, type FaultRecording, type FaultRecordingDetail, type FaultRegion, type FaultRegionPicked } from "../lib/api";
 import { logQuietly } from "../lib/api/core";
 import { CASE_CHANGED_EVENT, caseChanged } from "../lib/currentCase";
 import { areaPath, axisTicks, bucketMax, caseNote, clock, eraseWhen, getRecOptions, inputLine, inputOverlay, KIND_STYLE, lengthLabel, markLine, markPercent, marksCount, MAX_SECS, monitorLabel, originLabel, pickRecording, rangeLabel, recSummary, regionLabel, remaining, seekTime, setRecOptions, sortedMarks, tracksOf, videoBox, whenLabel, type RecOptions, type RecTarget } from "../lib/faultrec";
@@ -10,7 +10,8 @@ import { usePageActive } from "../lib/pageActive";
 import { useConfirm, useToast } from "./feedback";
 import { Button, Card, ErrorState, Intro, Loading, inputClass, Toggle, Notice } from "./ui";
 import { FaultWatch } from "./FaultWatch";
-import { timeOfDay } from "../lib/format";
+import { friendlyPath, timeOfDay } from "../lib/format";
+import { disksApi } from "../lib/api/disks";
 
 const NO_VIDEO_IN_DEMO = "En la demo no hay vídeo; las marcas sí funcionan";
 
@@ -655,6 +656,61 @@ function Setup({ monitors, choice, onChange }: { monitors: FaultRecMonitor[]; ch
   );
 }
 
+const KEEP_PLACES: { id: FaultKeepSettings["place"]; label: string }[] = [
+  { id: "desktop", label: "Guardar el vídeo en el Escritorio" },
+  { id: "documents", label: "Guardarlo en Documentos › AdminOps" },
+  { id: "folder", label: "Guardarlo en otra carpeta…" },
+  { id: "none", label: "No dejar copia" },
+];
+
+/** Dónde queda la copia del vídeo al parar: el Escritorio, Documentos › AdminOps, otra carpeta o ninguna. */
+function KeepRow() {
+  const toast = useToast();
+  const [keep, setKeep] = useState<FaultKeepSettings | null>(null);
+  useEffect(() => {
+    faultRecApi.keepGet().then(setKeep, logQuietly("FaultRecorder.keep"));
+  }, []);
+  if (!keep) return null;
+  const save = (next: FaultKeepSettings) => faultRecApi.keepSet(next).then(setKeep, (e) => toast("error", String(e)));
+  const pick = async () => {
+    const folder = await disksApi.pickFolder();
+    if (folder) await save({ place: "folder", folder });
+  };
+  const choose = (place: FaultKeepSettings["place"]) => {
+    // «Otra carpeta» sin ninguna elegida todavía la pide; si se cancela, todo queda como estaba.
+    if (place === "folder" && !keep.folder) void pick();
+    else void save({ ...keep, place });
+  };
+  return (
+    <Row label="Al parar">
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <select aria-label="Dónde se guarda el vídeo al parar" className={`${inputClass} max-w-sm`} value={keep.place} onChange={(e) => choose(e.target.value as FaultKeepSettings["place"])}>
+            {KEEP_PLACES.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+          {keep.place === "folder" && (
+            <Button kind="ghost" size="sm" onClick={() => void pick()}>
+              <FolderOutput size={13} /> Cambiar
+            </Button>
+          )}
+        </div>
+        <p className="text-xs text-mute">
+          {keep.place === "folder" && keep.folder
+            ? `En ${friendlyPath(keep.folder)}. `
+            : keep.place === "none"
+              ? "El vídeo no sale de AdminOps hasta que lo exportes. "
+              : ""}
+          La grabación queda además en la lista de abajo, y el aviso de Windows trae «Copiar para enviar» y «Recortar».
+        </p>
+      </div>
+    </Row>
+  );
+}
+
 /** Estado del equipo → Grabar el fallo: grabar la pantalla con lo que pasa en Windows apuntado en una línea de tiempo. */
 export function FaultRecorder() {
   const [status, setStatus] = useState<FaultRecStatus | null>(null);
@@ -825,6 +881,8 @@ export function FaultRecorder() {
   const stop = async () => {
     try {
       const rec = await faultRecApi.stop();
+      if (rec.copy) toast("ok", `Guardada también en ${rec.copy.place}: ${rec.copy.name}`);
+      else if (rec.copyError) toast("error", `No se pudo dejar la copia: ${rec.copyError} La grabación sigue aquí, en la lista.`);
       setStatus((s) => (s ? { ...s, recording: false, finishing: false } : s));
       setPreparing(false);
       await loadList(rec.id);
@@ -914,6 +972,7 @@ export function FaultRecorder() {
           <Intro id="machine:recorder">Pide al usuario que haga lo de siempre hasta que falle. AdminOps graba la pantalla y apunta lo que pasa en Windows a la vez.</Intro>
           <dl className="mt-3">
             <Setup monitors={monitors} choice={choice} onChange={setChoice} />
+            <KeepRow />
             <Row label="Se borra">{eraseWhen(hasCase)}</Row>
           </dl>
           <div className="mt-4 flex flex-wrap items-center gap-2">

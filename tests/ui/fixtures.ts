@@ -4,6 +4,12 @@
 export const FIXTURES: Record<string, unknown> = {
   app_info: { version: "1.2.9", portable: true, dataDir: "D:\\AdminOps\\datos", reportsDir: "D:\\AdminOps\\informes", startPage: null },
   is_admin: true,
+  // El enlace entre equipos y la comprobación tras actualizar: sus órdenes no están en src/lib/api, y sin esto
+  // el simulador respondía null y varias piezas fallaban al leerlo.
+  link_status: { accept: false, listening: false, elevated: true, port: 0, links: [], pending: null },
+  link_board: [],
+  link_done_log: [],
+  selfcheck_after_update: [],
   // La barra de arriba con todos sus datos (nombres largos, como en un equipo de una institución).
   machine_context: { computerName: "OFICINA-PC-0042", join: "domain", joinName: "corp.ejemplo.local", systemDrive: "C:", freeBytes: 182e9, totalBytes: 476e9 },
   internet_probe: { online: true, ms: 32 },

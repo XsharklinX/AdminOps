@@ -769,6 +769,8 @@ pub fn run() {
             faultrec::faultrec_report_remove,
             faultrec::faultrec_export,
             faultrec::faultrec_export_small,
+            faultrec::faultrec_keep_get,
+            faultrec::faultrec_keep_set,
             faultrec::faultrec_export_gif,
             onedrive::onedrive_pause,
             scanfolder::scanfolder_status,

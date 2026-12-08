@@ -14,20 +14,24 @@ export const WIDTHS = [
 
 export type Span = (typeof WIDTHS)[number]["span"];
 
-export const PANEL_BLOCKS = {
+export const PANEL_BLOCKS: Record<BlockId, { label: string; span: Span; /** Apagada de fábrica: sale si el técnico la enciende. */ off?: boolean }> = {
   today: { label: "Pendiente de hoy", span: 6 },
+  office: { label: "Equipos de la oficina (enlazados)", span: 6 },
+  since: { label: "Desde tu última visita", span: 6 },
   notes: { label: "Notas de este equipo y esta red", span: 6 },
   live: { label: "En vivo: procesador, memoria, disco y red", span: 6 },
   parts: { label: "El equipo, pieza a pieza", span: 6 },
   plan: { label: "Qué hacer ahora", span: 4 },
-  quick: { label: "Acciones rápidas", span: 2 },
-  slow: { label: "Qué frena el equipo ahora", span: 6 },
+  quick: { label: "Herramientas", span: 2 },
+  // Cada medidor de «En vivo» ya dice quién lo causa: esta queda para quien quiera la lista entera.
+  slow: { label: "Qué frena el equipo ahora", span: 6, off: true },
   machine: { label: "Este equipo", span: 2 },
   disks: { label: "Discos", span: 2 },
   recent: { label: "Actividad reciente", span: 2 },
-} as const satisfies Record<string, { label: string; span: Span }>;
+};
 
-export type PanelBlock = keyof typeof PANEL_BLOCKS;
+type BlockId = "today" | "office" | "since" | "notes" | "live" | "parts" | "plan" | "quick" | "slow" | "machine" | "disks" | "recent";
+export type PanelBlock = BlockId;
 export const DEFAULT_ORDER = Object.keys(PANEL_BLOCKS) as PanelBlock[];
 
 export interface PanelPrefs {
@@ -35,6 +39,22 @@ export interface PanelPrefs {
   hidden: string[];
   /** Ancho elegido por tarjeta (columnas de seis); lo que no está, el de fábrica. */
   widths: Record<string, number>;
+  /** Las apagadas de fábrica que el técnico ha encendido. */
+  shown?: string[];
+  /** Las herramientas de la tarjeta «Herramientas» (sin elegir: las de fábrica). */
+  tools?: string[] | null;
+}
+
+/** ¿Está oculta? Las apagadas de fábrica lo están hasta que se encienden. */
+export function isOff(id: PanelBlock, p: Pick<PanelPrefs, "hidden" | "shown">): boolean {
+  return PANEL_BLOCKS[id].off ? !(p.shown ?? []).includes(id) : p.hidden.includes(id);
+}
+
+/** El ojo de una tarjeta: la oculta o la enseña, guardándolo donde toca según cómo venga de fábrica. */
+export function toggleOff(id: PanelBlock, p: Pick<PanelPrefs, "hidden" | "shown">): { hidden: string[]; shown: string[] } {
+  const shown = p.shown ?? [];
+  if (PANEL_BLOCKS[id].off) return { hidden: p.hidden, shown: shown.includes(id) ? shown.filter((s) => s !== id) : [...shown, id] };
+  return { hidden: p.hidden.includes(id) ? p.hidden.filter((h) => h !== id) : [...p.hidden, id], shown };
 }
 
 /** El ancho de una tarjeta: el elegido si es uno de los válidos, si no el de fábrica. */

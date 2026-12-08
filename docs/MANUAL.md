@@ -18,9 +18,9 @@ aprende usándolo (cada página tiene un «?» junto al título que dice para qu
 
 ## 2. Dos modos
 
-- **Técnico** (por defecto): todo AdminOps.
-- **Usuario**: una interfaz sencilla para dejar en el equipo de un cliente. Es un **modo de
-  interfaz, no una barrera de seguridad**: no impide nada que Windows no impida ya.
+- **Usuario** (así abre siempre, sin administrador): una interfaz sencilla con lo esencial.
+- **Técnico**: todo AdminOps. Se pasa desde el botón de modo de la cabecera; Windows pide el
+  administrador y AdminOps se reinicia. Lo que dice la cabecera y lo que se ve son siempre lo mismo.
 
 El **modo auditoría** (barra superior) hace que AdminOps solo mire: bloquea en un único punto todo
 lo que cambia el equipo. Útil para revisar un equipo ajeno sin tocar nada.

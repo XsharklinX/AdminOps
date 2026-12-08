@@ -25,6 +25,7 @@ mod clip;
 mod auto;
 mod capture;
 mod input;
+mod keep;
 mod mfenc;
 mod mic;
 mod ring;
@@ -87,6 +88,12 @@ pub struct Meta {
     pub note: Option<String>,
     /// Lo que se grabó: «Pantalla entera», «Ventana · Excel» (solo el programa, nunca el título) o «Zona de 800 × 600».
     pub target: String,
+    /// La copia que se dejó al parar (nombre y sitio). Solo va en la respuesta de «Parar»: no se guarda.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub copy: Option<keep::Copied>,
+    /// Por qué no se pudo dejar esa copia. Solo va en la respuesta de «Parar»: no se guarda.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub copy_error: Option<String>,
     /// Se apuntaron clics y teclas (aunque no hubiera ninguno).
     pub input_on: bool,
     /// Los clics y las teclas (las letras que se escriben nunca se guardan).
@@ -677,6 +684,8 @@ fn save(app: &tauri::AppHandle, a: &Active, done: capture::Done, started: Starte
         bytes,
         note,
         target: a.target.clone(),
+        copy: None,
+        copy_error: None,
         input_on: a.input_on,
         input,
         mic: done.with_voice && a.mic,
@@ -743,6 +752,23 @@ fn finish(app: &tauri::AppHandle, quiet: bool) -> Result<Meta, String> {
     if result.is_err() {
         let _ = std::fs::remove_file(part_file(&a.dir, &a.id));
     }
+    // Al parar a mano, el vídeo queda también donde se eligió (de fábrica, el Escritorio), listo para mandarlo: sin
+    // pasos de más. Al cerrar AdminOps no (nadie lo ha pedido), y la grabación sigue en su lista pase lo que pase.
+    let mut result = result;
+    if let (false, Ok(meta)) = (quiet, result.as_mut()) {
+        match keep::target(&keep::get(app)).and_then(|t| t.map(|(folder, place)| copy_to(&folder, &a.dir, meta).map(|path| (path, place))).transpose()) {
+            Ok(Some((path, place))) => {
+                meta.copy = Some(keep::Copied { name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), place });
+                notify_saved(app, meta, Some(path));
+            }
+            Ok(None) => notify_saved(app, meta, None),
+            Err(e) => {
+                log::warn!("Grabar el fallo: no se pudo dejar la copia: {e}");
+                notify_plain(app, "No se pudo dejar la copia de la grabación", &format!("{e} Sigue guardada en Grabar el fallo."));
+                meta.copy_error = Some(e);
+            }
+        }
+    }
     let error = result.as_ref().err().cloned();
     if let Some(e) = &error {
         log::warn!("Grabar el fallo: {e}");
@@ -756,6 +782,86 @@ fn finish(app: &tauri::AppHandle, quiet: bool) -> Result<Meta, String> {
         vigil::resume_after_recording(app);
     }
     result
+}
+
+/// Un nombre que no pise nada en esa carpeta: «grabacion-….mp4», «grabacion-… (2).mp4»… Tampoco un enlace que hubiera
+/// con ese nombre (se mira sin seguirlo).
+fn free_name(dir: &Path, name: &str) -> PathBuf {
+    let taken = |p: &Path| std::fs::symlink_metadata(p).is_ok();
+    let first = dir.join(name);
+    if !taken(&first) {
+        return first;
+    }
+    let (stem, ext) = name.rsplit_once('.').map_or((name, String::new()), |(s, e)| (s, format!(".{e}")));
+    (2..1000).map(|n| dir.join(format!("{stem} ({n}){ext}"))).find(|p| !taken(p)).unwrap_or(first)
+}
+
+/// Deja una copia del vídeo entero en esa carpeta, sin pisar nada. Devuelve la ruta de la copia.
+fn copy_to(folder: &Path, dir: &Path, meta: &Meta) -> Result<PathBuf, String> {
+    let out = free_name(folder, &export_name(meta.started, 0));
+    std::fs::copy(video_file(dir, &meta.id), &out).map_err(|e| {
+        let _ = std::fs::remove_file(&out);
+        format!("No se pudo copiar el vídeo: {e}.")
+    })?;
+    Ok(out)
+}
+
+/// Un aviso de Windows sin botones (con el normal de respaldo si Windows no enseña el otro).
+fn notify_plain(app: &tauri::AppHandle, title: &str, body: &str) {
+    use tauri_plugin_notification::NotificationExt;
+    if !crate::toast::show(app, title, body, &[], |_| {}) {
+        let _ = app.notification().builder().title(title).body(body).show();
+    }
+}
+
+/// El título, el texto y los botones del aviso de «guardada». Con copia: su nombre y «Abrir carpeta».
+fn saved_notice(meta: &Meta, copy: Option<&keep::Copied>) -> (String, String, Vec<(&'static str, &'static str)>) {
+    let facts = format!("{} · {}", keep::length_label(meta.secs), keep::size_label(meta.bytes));
+    match copy {
+        Some(c) => (format!("Grabación guardada en {}", c.place), format!("{} · {facts}", c.name), vec![("Copiar para enviar", "small"), ("Abrir carpeta", "folder"), ("Recortar", "trim")]),
+        None => ("Grabación guardada".into(), format!("En Grabar el fallo · {facts}"), vec![("Copiar para enviar", "small"), ("Recortar", "trim")]),
+    }
+}
+
+/// El aviso de Windows de que la grabación ya está, con lo que se suele hacer después: se ve igual se pare desde
+/// AdminOps, la píldora o la barra. «Copiar para enviar» prepara la versión pequeña y la deja en el portapapeles;
+/// «Abrir carpeta» enseña la copia; «Recortar» (y pulsar el aviso) abre la grabación en AdminOps.
+fn notify_saved(app: &tauri::AppHandle, meta: &Meta, copy: Option<PathBuf>) {
+    use tauri_plugin_notification::NotificationExt;
+    let (title, body, buttons) = saved_notice(meta, meta.copy.as_ref().filter(|_| copy.is_some()));
+    let buttons: Vec<(&str, String)> = buttons.into_iter().map(|(label, arg)| (label, arg.to_string())).collect();
+    let handle = app.clone();
+    let id = meta.id.clone();
+    let shown = crate::toast::show(app, &title, &body, &buttons, move |arg| match arg.as_deref() {
+        Some("small") => {
+            let (handle, id) = (handle.clone(), id.clone());
+            // Vuelve a codificar el vídeo: tarda, y el aviso no puede esperar.
+            let _ = std::thread::Builder::new().name("faultrec-para-enviar".into()).spawn(move || match export_small(&handle, &id) {
+                Ok(_) => notify_plain(&handle, "Copia para enviar lista", "Está en el portapapeles: pégala en Teams o en el correo."),
+                Err(e) => notify_plain(&handle, "No se pudo preparar la copia para enviar", &e),
+            });
+        }
+        Some("folder") => {
+            // Si la copia ya se movió o se borró, se abre su carpeta; y si tampoco está, se dice.
+            let folder = copy.as_ref().and_then(|p| p.parent()).filter(|d| d.is_dir());
+            match (copy.as_ref().filter(|p| p.is_file()), folder) {
+                (Some(p), _) => {
+                    let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{}", p.display())).spawn();
+                }
+                (None, Some(d)) => {
+                    let _ = std::process::Command::new("explorer.exe").arg(d).spawn();
+                }
+                (None, None) => notify_plain(&handle, "La copia ya no está en su carpeta", "La grabación sigue en Grabar el fallo."),
+            }
+        }
+        _ => {
+            crate::tray::show_main(&handle);
+            let _ = handle.emit(vigil::OPEN_EVENT, vigil::OpenPayload { id: id.clone() });
+        }
+    });
+    if !shown {
+        let _ = app.notification().builder().title(&title).body(&body).show();
+    }
 }
 
 fn spawn_coordinator(app: tauri::AppHandle, stop: Arc<AtomicBool>) {
@@ -1733,12 +1839,27 @@ fn temp_out_dir() -> Result<PathBuf, String> {
 /// Se deja en la carpeta temporal y se pone en el portapapeles como archivo. Tarda un poco: se vuelve a codificar.
 #[tauri::command(async)]
 pub fn faultrec_export_small(app: tauri::AppHandle, id: String) -> Result<Exported, String> {
-    if !valid_id(&id) {
+    export_small(&app, &id)
+}
+
+/// Dónde se deja la copia del vídeo al parar.
+#[tauri::command(async)]
+pub fn faultrec_keep_get(app: tauri::AppHandle) -> keep::KeepSettings {
+    keep::get(&app)
+}
+
+#[tauri::command(async)]
+pub fn faultrec_keep_set(app: tauri::AppHandle, settings: keep::KeepSettings) -> Result<keep::KeepSettings, String> {
+    keep::set(&app, settings)
+}
+
+fn export_small(app: &tauri::AppHandle, id: &str) -> Result<Exported, String> {
+    if !valid_id(id) {
         return Err("Grabación desconocida.".into());
     }
-    let d = dir(&app);
-    let meta = read_meta(&meta_file(&d, &id)).ok_or("Esa grabación ya no está.")?;
-    let video = video_file(&d, &id);
+    let d = dir(app);
+    let meta = read_meta(&meta_file(&d, id)).ok_or("Esa grabación ya no está.")?;
+    let video = video_file(&d, id);
     if !video.exists() {
         return Err("El vídeo de esa grabación ya no está.".into());
     }
@@ -1995,6 +2116,40 @@ pub fn delete_for_case(app: &tauri::AppHandle, case_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_copia_del_escritorio_no_pisa_lo_que_haya() {
+        let d = std::env::temp_dir().join(format!("adminops-rec-nombre-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let name = "grabacion-2026-12-08-1042.mp4";
+        assert_eq!(free_name(&d, name), d.join(name));
+        std::fs::write(d.join(name), b"x").unwrap();
+        assert_eq!(free_name(&d, name), d.join("grabacion-2026-12-08-1042 (2).mp4"));
+        std::fs::write(d.join("grabacion-2026-12-08-1042 (2).mp4"), b"x").unwrap();
+        assert_eq!(free_name(&d, name), d.join("grabacion-2026-12-08-1042 (3).mp4"));
+        // Lo de «Parar» lleva la copia (nombre y sitio), pero no se guarda con la grabación.
+        let copy = keep::Copied { name: name.into(), place: "el Escritorio".into() };
+        let m = Meta { id: "a".into(), copy: Some(copy.clone()), ..Default::default() };
+        assert!(serde_json::to_string(&m).unwrap().contains("\"copy\":{\"name\""));
+        let back: Meta = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
+        assert_eq!(back.copy, None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn el_aviso_de_guardada_dice_donde_cuanto_dura_y_que_hacer() {
+        let m = Meta { id: "fr-1".into(), secs: 48, bytes: 12 * 1_048_576, ..Default::default() };
+        let copy = keep::Copied { name: "grabacion-2026-12-08-1042.mp4".into(), place: "el Escritorio".into() };
+        let (title, body, buttons) = saved_notice(&m, Some(&copy));
+        assert_eq!(title, "Grabación guardada en el Escritorio");
+        assert_eq!(body, "grabacion-2026-12-08-1042.mp4 · 48 s · 12 MB");
+        assert_eq!(buttons.iter().map(|b| b.0).collect::<Vec<_>>(), ["Copiar para enviar", "Abrir carpeta", "Recortar"]);
+        // Sin copia no hay carpeta que abrir, y se dice dónde quedó.
+        let (title, body, buttons) = saved_notice(&m, None);
+        assert_eq!((title.as_str(), body.as_str()), ("Grabación guardada", "En Grabar el fallo · 48 s · 12 MB"));
+        assert_eq!(buttons.iter().map(|b| b.1).collect::<Vec<_>>(), ["small", "trim"]);
+    }
 
     #[test]
     fn camara_en_la_esquina() {

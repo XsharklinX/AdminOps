@@ -24,6 +24,9 @@ const KNOWN: Record<string, string> = {
   "powershell.exe": "Una consola de PowerShell; puede ser AdminOps leyendo el equipo.",
 };
 
+/** Qué es ese proceso, si es de Windows o del propio equipo. `null`: un programa abierto por el usuario. */
+export const aboutProcess = (name: string): string | null => KNOWN[name.toLowerCase()] ?? null;
+
 export interface Hog {
   pid: number;
   name: string;

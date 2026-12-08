@@ -91,9 +91,11 @@ struct AutoPayload {
 /// Lo que cuenta `faultrec://open` al pulsar un aviso de Windows: la grabación a abrir.
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-struct OpenPayload {
-    id: String,
+pub(super) struct OpenPayload {
+    pub(super) id: String,
 }
+
+pub(super) const OPEN_EVENT: &str = "faultrec://open";
 
 /// Con qué origen y por qué se guarda una ventana.
 #[derive(Clone, Debug)]
@@ -169,7 +171,7 @@ fn notify(app: &tauri::AppHandle, text: &str, id: Option<String>) {
     let shown = crate::toast::show(app, "AdminOps", text, &[], move |_| {
         crate::tray::show_main(&handle);
         if let Some(id) = &id {
-            let _ = handle.emit("faultrec://open", OpenPayload { id: id.clone() });
+            let _ = handle.emit(OPEN_EVENT, OpenPayload { id: id.clone() });
         }
     });
     if !shown {
@@ -233,6 +235,8 @@ fn save_window(shared: &Shared, dir: &Path, case_id: Option<String>, from_ms: u6
         bytes,
         note: events_note,
         target: "Pantalla entera".to_string(),
+        copy: None,
+        copy_error: None,
         input_on: shared.input_on,
         input,
         voice: Vec::new(),

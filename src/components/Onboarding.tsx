@@ -3,8 +3,8 @@ import { ArrowLeft, ArrowRight, Building2, Check, Mail, ShieldCheck, Stethoscope
 import { useEffect, useState } from "react";
 import logo from "../assets/logo.svg";
 import { Button, inputClass, Notice } from "./ui";
-import { portalsApi, workApi, type Settings } from "../lib/api";
-import { setPrefs, type AppMode } from "../lib/prefs";
+import { api, portalsApi, workApi, type Settings } from "../lib/api";
+import { getPrefs, type AppMode } from "../lib/prefs";
 
 type Step = "mode" | "tech" | "tickets" | "mail" | "domain" | "done";
 
@@ -35,7 +35,8 @@ const ICON: Record<Step, typeof UserRound> = {
  * Todo es opcional y se cambia luego en Ajustes.
  */
 export function Onboarding({ onDone }: { onDone: (goTo: "diagnostics" | "dashboard") => void }) {
-  const [mode, setMode] = useState<AppMode>("admin");
+  // Se empieza en el modo en el que está abierta: técnico con administrador, usuario sin él.
+  const [mode, setMode] = useState<AppMode>(() => getPrefs().mode);
   const [i, setI] = useState(0);
   const [s, setS] = useState<Settings | null>(null);
   const [portal, setPortal] = useState({ name: "", url: "" });
@@ -60,7 +61,6 @@ export function Onboarding({ onDone }: { onDone: (goTo: "diagnostics" | "dashboa
         const preset = mail === "work" ? "https://outlook.office.com/mail/" : "https://outlook.live.com/mail/";
         await portalsApi.save({ id: "", name: "Correo", url: preset, extraDomains: [], kind: "mail", private: true, autofill: true });
       }
-      setPrefs({ mode });
       await workApi.saveSettings({ ...s, onboarded: true });
       onDone(mode === "user" ? "dashboard" : goTo);
     } catch (e) {
@@ -71,6 +71,15 @@ export function Onboarding({ onDone }: { onDone: (goTo: "diagnostics" | "dashboa
 
   const next = async () => {
     setError(null);
+    // El modo va con los permisos: elegir el otro reinicia AdminOps en ese modo, y la bienvenida sigue allí.
+    if (step === "mode" && mode !== getPrefs().mode) {
+      try {
+        await (mode === "admin" ? api.relaunchAsAdmin() : api.relaunchAsUser());
+      } catch (e) {
+        setError(String(e));
+      }
+      return;
+    }
     if (step === "tickets" && portal.url.trim()) {
       try {
         await portalsApi.save({ id: "", name: portal.name.trim() || "Tickets", url: portal.url, extraDomains: [] });
@@ -253,7 +262,7 @@ function ModeStep({ mode, onChange }: { mode: AppMode; onChange: (m: AppMode) =>
         {card("admin", <Wrench size={15} />, "Modo técnico", "Para ti: AdminOps completo.", [
           "Diagnóstico, ajustes de Windows, usuarios y cuentas",
           WEB_TICKETS ? "Clientes, informes, tickets y correo" : "Clientes, informes y correo",
-          "Para cambiar el equipo hay que abrirlo como administrador",
+          "Pide el administrador de Windows y reinicia AdminOps",
         ])}
         {card("user", <UserRound size={15} />, "Modo usuario", "Para quien usa el equipo a diario.", [
           "Ver cómo está el equipo y liberar espacio",
@@ -270,8 +279,8 @@ function ModeStep({ mode, onChange }: { mode: AppMode; onChange: (m: AppMode) =>
       ) : (
         <p className="flex items-start gap-2 rounded-lg border border-line bg-void/40 px-3 py-2 text-[11px] text-mute">
           <ShieldCheck size={13} className="mt-0.5 shrink-0 text-neon" />
-          No se verán tus clientes, contactos ni correo, ni lo que puede romper el equipo. Es un modo de la interfaz para evitar accidentes: para que no
-          se pueda volver al modo técnico sin ti, pon un PIN en Ajustes → Seguridad.
+          No se verán tus clientes, contactos ni correo, ni lo que puede romper el equipo. AdminOps abre sin administrador; pasar a modo técnico lo pide
+          Windows, desde el botón de modo de la cabecera.
         </p>
       )}
     </div>

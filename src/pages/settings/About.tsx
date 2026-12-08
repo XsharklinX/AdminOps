@@ -2,10 +2,10 @@
 import { BadgeCheck, BookOpen, Bug, ClipboardCopy, Scale, Sparkles, Trash2, UserRound, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
 import logo from "../../assets/logo.svg";
-import { useToast } from "../../components/feedback";
+import { useConfirm, useToast } from "../../components/feedback";
 import { Button, Card, Explain, inputClass, Modal } from "../../components/ui";
-import { appApi, type AppInfo, errorLogApi, type ErrorGroup, lockApi, type LockStatus, logQuietly } from "../../lib/api";
-import { type AppMode, setPrefs, usePrefs } from "../../lib/prefs";
+import { api, appApi, type AppInfo, errorLogApi, type ErrorGroup, lockApi, type LockStatus, logQuietly } from "../../lib/api";
+import { type AppMode, usePrefs } from "../../lib/prefs";
 import { openHelp } from "../../lib/help";
 import { ago } from "../../lib/format";
 import { EmptyLine, smallBtn } from "../../components/ui";
@@ -92,8 +92,9 @@ export function About({ appInfo }: { appInfo: AppInfo | null }) {
 }
 
 /**
- * Para quién es esta instalación. Volver al modo técnico pide el PIN si lo hay:
- * así el técnico puede dejar la app a un usuario y que no se lo cambie.
+ * En qué modo está AdminOps: el mismo que dice el botón de la cabecera. El técnico va con permisos de
+ * administrador y el de usuario sin ellos, así que cambiar de uno a otro reinicia AdminOps. Volver al modo
+ * técnico pide además el PIN de AdminOps, si lo hay.
  */
 export function ModeCard() {
   const prefs = usePrefs();
@@ -110,33 +111,33 @@ export function ModeCard() {
       .catch(logQuietly("SettingsPage"));
   }, []);
 
-  const apply = (mode: AppMode) => {
-    setPrefs({ mode });
-    toast(
-      "ok",
+  const { confirm, dialog } = useConfirm();
+
+  const apply = async (mode: AppMode) => {
+    const ok = await confirm(
       mode === "admin"
-        ? "Modo técnico: AdminOps completo."
-        : "Modo usuario: solo lo necesario.",
+        ? { title: "Pasar a modo técnico", body: "AdminOps se reinicia con permisos de administrador (Windows pide la contraseña de un administrador). Lo que esté en marcha se corta.", confirmLabel: "Pasar a modo técnico" }
+        : { title: "Volver a modo usuario", body: "AdminOps se reinicia sin permisos de administrador. Lo que esté en marcha se corta.", confirmLabel: "Volver a modo usuario" },
     );
+    if (!ok) return;
+    try {
+      await (mode === "admin" ? api.relaunchAsAdmin() : api.relaunchAsUser());
+    } catch (e) {
+      toast("error", String(e));
+    }
   };
 
   const choose = (mode: AppMode) => {
     if (mode === prefs.mode) return;
-    // Pasar a técnico con PIN puesto hay que autorizarlo; a usuario, no.
-    if (mode === "admin" && lock?.enabled) {
-      setSecret("");
-      setError(null);
-      setAsking(true);
-      return;
-    }
-    apply(mode);
+    // Con PIN puesto no se pide aquí: AdminOps lo pide al abrirse, también al volver en modo técnico.
+    void apply(mode);
   };
 
   const unlock = async () => {
     try {
       if (await lockApi.verify(secret)) {
         setAsking(false);
-        apply("admin");
+        void apply("admin");
       } else setError("No coincide.");
     } catch (e) {
       setError(String(e));
@@ -180,12 +181,12 @@ export function ModeCard() {
       <p className="mt-3 text-[11px] text-mute">
         {prefs.mode === "user"
           ? "En modo usuario no se ven tus clientes, contactos ni correo, ni lo que puede romper el equipo."
-          : "Si dejas AdminOps a la persona que usa el equipo, pásalo a modo usuario."}{" "}
-        Es un modo de la interfaz, no una barrera de seguridad
-        {lock?.enabled
-          ? ": con el PIN puesto, volver a modo técnico lo pide."
-          : "; pon un PIN en Seguridad para que no se pueda volver a técnico sin ti."}
+          : "Si dejas AdminOps a la persona que usa el equipo, vuelve a modo usuario."}{" "}
+        Es el mismo modo que dice el botón de la cabecera: el técnico va con permisos de administrador (Windows los pide) y el de usuario sin ellos, así que
+        cambiar reinicia AdminOps
+        {lock?.enabled ? ". Con el PIN puesto, AdminOps lo pide al volver a abrirse." : "."}
       </p>
+      {dialog}
 
       {asking && (
         <Modal

@@ -60,7 +60,6 @@ export function ToastProvider({ children, listenUndo = true }: { children: React
   // Temporizador de cada aviso: se para con el ratón encima y sigue al salir.
   const timers = useRef(new Map<number, { timer: number; left: number; since: number }>());
   const [paused, setPaused] = useState<number | null>(null);
-  const [copied, setCopied] = useState<number | null>(null);
 
   const drop = useCallback((id: number) => {
     const t = timers.current.get(id);
@@ -176,21 +175,6 @@ export function ToastProvider({ children, listenUndo = true }: { children: React
                 <p className="max-h-32 overflow-y-auto text-ink [overflow-wrap:anywhere]">{t.text}</p>
                 {t.explained && <ErrorHelp t={t} onDone={() => drop(t.id)} />}
               </div>
-              {t.kind === "error" && (
-                <button
-                  onClick={() =>
-                    void navigator.clipboard?.writeText(supportDetails(t.text)).then(() => {
-                      setCopied(t.id);
-                      window.setTimeout(() => setCopied(null), 1500);
-                    })
-                  }
-                  className="pointer-events-auto shrink-0 rounded p-0.5 text-mute hover:text-ink"
-                  title="Copiar detalles para soporte (sin rutas ni nombres)"
-                  aria-label="Copiar detalles para soporte"
-                >
-                  {copied === t.id ? <Check size={14} className="text-ok" /> : <ClipboardCopy size={14} />}
-                </button>
-              )}
               {t.undo && (
                 <button
                   onClick={() => undo(t)}
@@ -217,21 +201,33 @@ function ErrorHelp({ t, onDone }: { t: Toast; onDone: () => void }) {
   const ex = t.explained!;
   const exit = errorExit(t.text, ex);
   const known = !/no reconoce/.test(ex.why);
+  const [copied, setCopied] = useState(false);
+  const copy = () =>
+    void navigator.clipboard?.writeText(supportDetails(t.text)).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    });
   return (
     <div className="mt-1.5 space-y-1.5">
       {known && <p className="text-xs text-dim">{ex.why}</p>}
       {ex.tries[0] && <p className="text-xs text-dim">Prueba: {ex.tries[0]}</p>}
-      {exit && (
-        <button
-          onClick={() => {
-            exit.run();
-            onDone();
-          }}
-          className="rounded-md bg-neon px-2.5 py-1 text-xs font-medium text-on-neon"
-        >
-          {exit.label}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {exit && (
+          <button
+            onClick={() => {
+              exit.run();
+              onDone();
+            }}
+            className="rounded-md bg-neon px-2.5 py-1 text-xs font-medium text-on-neon"
+          >
+            {exit.label}
+          </button>
+        )}
+        {/* Lo que se manda a soporte: el error sin rutas ni nombres. */}
+        <button onClick={copy} title="Copia el error para soporte, sin rutas ni nombres" className="flex items-center gap-1 rounded-md border border-line-2 px-2.5 py-1 text-xs text-dim transition-colors hover:border-neon/40 hover:text-ink">
+          {copied ? <Check size={11} className="text-ok" /> : <ClipboardCopy size={11} />} {copied ? "Copiado" : "Copiar detalle"}
         </button>
-      )}
+      </div>
     </div>
   );
 }
