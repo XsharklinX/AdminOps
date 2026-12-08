@@ -11,6 +11,249 @@ local sí); un solo técnico; sin datos personales en la interfaz; textos en esp
 con lint, typecheck, pruebas de Rust y de interfaz, y `npm run test:exe` + `npm run test:perf` con un
 .exe de depuración. Antes de cambiar algo visual que no esté ya en la maqueta, enseñar el antes y el después.
 
+## Tanda «lo que pidió el supervisor» (elegida el 7 dic) · LEER ESTO PRIMERO · catálogo https://claude.ai/artifact/J1ArVePT7XytvUfFrrpuLA
+Fuente: adminops-supervisor.html en el scratchpad de la sesión 564897357069. Las maquetas son lo aprobado.
+David eligió **las 23** («vamos con todo»). Número de versión: lo decide David. Sin build ni commit hasta que lo pida.
+Capturas reales de cada pantalla (para comparar): `tests/exe/out/*.png`.
+
+**Decisiones**
+- P1 iconos del catálogo: van DENTRO de la app (sin internet). Si el programa está instalado, su icono real (ProgramIcon);
+  si no, el del juego de iconos empaquetado; si tampoco, la inicial en un cuadro.
+- U2: en modo usuario solo salen los arreglos que funcionan sin administrador.
+- U6: lo que pide administrador se queda con candado «Pídelo a tu técnico»; no se salta.
+- R8 (enlace AdminOps↔AdminOps con código) es la base de R4, R5, R6, R10 y R11 en oficinas sin dominio: lista CERRADA de
+  acciones, solo red privada, se puede quitar desde los dos lados. Nada de ejecutar comandos libres.
+- R9 queda como camino sin instalar nada en el otro equipo (WinRM + cortafuegos solo red privada, con «Volver a como estaba»).
+
+**Fases (en orden)**
+- [x] **F1 Programas**: P1 icono en cada programa de Instalar · P2 iconos en Desinstalar, Actualizar y Bloatware ·
+  P3 tarjetas con icono grande, para qué sirve y tamaño (con botón tarjetas/lista) · P4 las listas enseñan sus iconos y,
+  al abrirlas, el detalle con «Instalar los N que faltan».
+- [x] **F2 Modo usuario**: U3 Panel propio (estado → herramientas → arreglos → Mi equipo; fuera Sesión de servicio, Informe,
+  veredicto y rejilla técnica) · U1 fila «Herramientas» (rec, clip, speed, note, help, teams, mail) · U2 «Arreglos rápidos»
+  con nombres llanos · U4 seis problemas comunes en el Panel · U5 menú lateral llano (Inicio, Herramientas, Arreglos,
+  Mi equipo, Ayuda remota) · U7 tarjeta «Datos de este equipo» + Copiar todo · U8 Ajustes › Modo usuario (qué ve) ·
+  U6 «Programas de la oficina».
+- [x] **F3 Equipos de la red (con lo que ya hay: scan_lan + remote.rs + stations.rs)**: R1 pantalla «Equipos de la red»
+  en Gestión (tarjetas, Conectar, Limpiar, menú) · R2 identificar y apodo, recordado por MAC · R3 Conectar elige el camino ·
+  R7 resumen del otro equipo · R9 «Dejar este equipo listo».
+- [x] **F4 Enlace entre AdminOps**: R8 emparejar con código y canal de acciones · R4 limpieza completa remota ·
+  R5 instalar programas en otro equipo · R6 configurar a distancia con vuelta atrás · R10 avisos a la persona ·
+  R11 mandar un archivo.
+- [x] **F5 Cierre**: novedades y notas ES/EN de la **1.6.2** hechas (7 dic); revisión Opus en 3 pasadas; test:exe y
+  test:perf corren dentro de `npm run build:release`.
+
+**Hecho** (con cómo se comprobó)
+- **F1 Programas (P1–P4), 7 dic.** `AppIcon` (src/components/AppIcon.tsx) en Instalar, Desinstalar, Actualizar y Bloatware:
+  icono real si está instalado (`progicons.rs`: `program_icons` por nombre, `appx_icons` por paquete), si no el del juego
+  empaquetado (`src/assets/app-icons.json`, lo genera `node scripts/app-icons.mjs`; fuentes en `scripts/app-icons*/`), si
+  no la inicial. De 146 del catálogo: 139 con icono, 7 con inicial (CPU-Z, WinDirStat, BleachBit, PuTTY, NanaZip, HWMonitor,
+  PDF Arranger) hasta que estén instalados. Tarjetas/Lista (`prefs.installCards`), «para qué sirve» en `src/lib/appAbout.ts`
+  y tamaño de descarga en `src/assets/app-sizes.json`. Las listas enseñan sus iconos y al abrirlas dan «Instalar los N que
+  faltan». Comprobado: vitest 610, cargo test --lib 1139, y a la vista en el .exe de depuración (Instalar en lista y en
+  tarjetas, Desinstalar con 208 iconos, Bloatware con 274, sin errores de consola). Sin comprobar: `npm run test:perf`.
+- **F2 Modo usuario (U1–U8), 7 dic.** El Panel del modo usuario es `src/components/UserHome.tsx` (Dashboard.tsx sale por
+  una rama propia con `userMode`: sin veredicto, Sesión de servicio, Informe, NightCard ni rejilla). Bloques: estado →
+  Herramientas (`UserTools`: rec, clip, speed en línea con `speedStore`, note, help, teams, mail) → Arreglos rápidos
+  (space/dns/explorer por `run_action`; printer cancela los documentos propios de la impresora predeterminada) →
+  «¿Qué le pasa al equipo?» (6, abren Solucionar problemas con el síntoma) → Mi equipo → Datos de este equipo + Copiar todo.
+  Definiciones y textos en `src/lib/userPanel.ts` (+ pruebas). Menú lateral llano en `Sidebar.tsx` (`USER_AREAS` y carril
+  propio; «Herramientas» y «Programas» son VISTAS del Panel, `setUserView`, no páginas nuevas). U6 `src/components/UserApps.tsx`
+  + `user_app_install` (solo ids de la lista del técnico; winget con `RunAsInvoker` para que no salga UAC; si pide
+  administrador → candado «Pídelo a tu técnico», recordado en localStorage). U8 `src/pages/settings/UserPanelCard.tsx`
+  (Ajustes → Inicio y ventana) + `src-tauri/src/userpanel.rs` (`ProgramData\AdminOps\panel-usuarios.json`, guardar solo
+  elevado) y va en `export_config`/`import_config` (campo `userPanel`).
+  Comprobado: tsc, eslint, vitest 610, cargo test 1140, clippy limpio; en el .exe de depuración en modo usuario: menú y
+  bloques correctos, sin piezas de técnico, «Internet va raro» → «Caché DNS vaciada · Hecho», Herramientas en grande,
+  Arreglos/Mi equipo/síntoma navegan bien, Programas de la oficina con una lista de prueba (instalados marcados), tarjeta de
+  Ajustes a la vista. **Sin comprobar** (necesita modo técnico o cambia el equipo): guardar desde Ajustes elevado, instalar
+  de verdad un programa como usuario sin administrador (y el candado), grabar/capturar desde el Panel, la impresora con
+  documentos atascados, y la velocidad (apagada en el perfil de la prueba: sale su aviso).
+  Ojo: ProgramData\AdminOps deja escribir a un usuario normal en este PC, así que la lista de programas no es una barrera
+  dura (solo admite ids del catálogo e instala sin administrador).
+- **F3 Equipos de la red (R1, R2, R3, R7, R9), 7 dic.** La pantalla «Puestos» pasa a llamarse **Equipos de la red** (mismo id
+  `stations`) con dos pestañas (`STATIONS` en Merged.tsx, registradas en sections.ts): «En esta red» (`src/pages/NetPCs.tsx`,
+  nueva) y «Listas de puestos» (la de siempre). NetPCs: `scan_lan` + `identify_lan` → solo ordenadores (`lib/netPcs.ts`,
+  con pruebas), recordados por MAC en localStorage `adminops.netpcs` (90 días; apagados con «Encender»), y por cada uno lo
+  que cuenta `check_stations_stream` a fondo (sesión, espacio, días sin reiniciar). «Conectar» elige el camino (RDP si el
+  3389 responde → programas de asistencia instalados → Asistencia remota). «Limpiar» = `station_action freeSpace`. Menú:
+  ver cómo está (R7: `review_station`, memoria/disco/reinicio/antivirus + «Lo que conviene hacer»), apodo (R2:
+  `set_device_alias`), mensaje, reiniciar con aviso, encender por la red. R9: `src-tauri/src/remoteready.rs`
+  (`remote_ready_status/apply/revert`; foto de «cómo estaba» en `ProgramData\AdminOps\equipo-listo.json`, no se pisa)
+  y `src/components/RemoteReadyCard.tsx` en Acceso remoto.
+  Comprobado: tsc, eslint, vitest 620, cargo test (remoteready 5, audit), clippy; en el .exe: la pantalla busca en la red
+  real, reconoce este equipo con sesión/espacio/días, abre el detalle y enseña la tarjeta «Dejar este equipo listo».
+  **Sin comprobar:** otro PC de verdad en la red (en casa de David solo sale este equipo: Conectar/Limpiar/Reiniciar/
+  Encender contra otro equipo no se han probado) y aplicar/deshacer «Dejar este equipo listo» (pide administrador y
+  cambia WinRM, cortafuegos y RDP: solo se validó que los tres guiones son PowerShell correcto y que la foto se lee).
+- **F4 Enlace entre AdminOps (R8, R4, R5, R6, R10, R11), 7 dic.** `src-tauri/src/link.rs` (nuevo; `x25519-dalek` en
+  Cargo.toml). Puerto TCP 47815, solo direcciones privadas. **Enlazar**: X25519 efímero con compromiso; los dos equipos
+  enseñan el mismo código de 6 cifras y una persona acepta en el administrado (aviso de Windows con botones + ventana
+  `PairPrompt` en App.tsx). **Canal**: hello → número de un solo uso del servidor → órdenes selladas con AES-GCM
+  (`datacrypt::seal`) con `dir`, `nonce` y `seq`. **Lista cerrada**: status, clean (temp/browser/recycle/thumbs/update),
+  apps, install (solo catálogo, `apps::install_for_user`), tweaks/tweak (solo `REMOTE_TWEAKS`: 5 del usuario + 7 que
+  piden administrador), notice, restart (aviso con «Aplazar 10 min» ×2 y «Reiniciar ya») / restart-cancel, archivo al
+  Escritorio (≤200 MB, sin pisar, marca de «llegado de fuera» en ejecutables), unlink. El interruptor «Este equipo se
+  puede administrar desde otro AdminOps» lo pone un administrador (`link_set_accept`): `HKLM\SOFTWARE\AdminOps
+  AceptaEnlace=1` + regla de cortafuegos a LocalSubnet en perfiles Private/Domain; sin él no se abre el puerto. Lo
+  atiende el proceso que esté abierto (app o barra; `link::start` en `setup`), con los permisos de esa persona: lo que
+  pide administrador contesta que lo necesita. Enlaces en `enlaces.json` de `machine_data_dir` (clave con
+  `secrets::seal`). Comandos `link_status/set_accept/pair/pair_cancel/pair_answer/remove/call/send_file` (audit.rs).
+  Interfaz: `src/lib/pcLink.ts` (+ pruebas), `src/components/NetLink.tsx` (`PairDialog`, `PairPrompt`, `ManageDialog`
+  con pestañas Limpiar/Programas/Configurar/Avisar/Archivo, `LinkCard` en Acceso remoto); en NetPCs, insignia
+  «enlazado», botón «Administrar» y «Enlazar con AdminOps…» en el menú. `APP_CATEGORY` pasó de Install.tsx a
+  `lib/appAbout.ts`. Auxiliares: `rocketplus::deep_clean_now/browser_ids`, `tweaks::views_of`,
+  `bartools::shell_folder` pub(crate).
+  Comprobado: 14 pruebas de `link` en bucle local (código igual en los dos, rechazo, sin interruptor, órdenes, clave
+  equivocada, orden repetida, archivo entero y a medias, quitar enlace, nombres de archivo, cortafuegos, ajustes del
+  catálogo); tsc, eslint, vitest 627, cargo test 1160, clippy. En el .exe (este equipo enlazado consigo mismo con
+  `ADMINOPS_LINK_TEST=1`, que solo vale en depuración): petición con código, aceptar, listas en Acceso remoto,
+  «Administrar» con sus cinco pestañas, catálogo con lo instalado, lista de ajustes, **activar y quitar «Reducir
+  animaciones» a distancia** (volvió a como estaba), aviso enviado, quitar el enlace en los dos lados.
+  **Sin comprobar:** dos equipos de verdad (solo hay uno en la red de David); `link_set_accept` (pide administrador:
+  regla de cortafuegos y registro) y si Windows enseña su ventana de «permitir acceso» al abrir el puerto; `PairDialog`
+  desde la tarjeta de otro equipo (se probó el comando, no ese diálogo); limpiar e instalar de verdad por el enlace
+  (borra archivos / instala: no se lanzó en el PC de David); reinicio con aviso y sus botones; elegir y mandar un
+  archivo desde la interfaz (el diálogo de Windows no se puede automatizar; el envío sí está probado en bucle local);
+  que el aviso de Windows se vea (la orden contestó bien).
+- **Revisión Opus del enlace (7 dic): 0 fallos altos, 7 medios y varios leves, todos arreglados.** Plazo total por
+  mensaje (`read_full`: mandar un byte de vez en cuando ya no mantiene la conexión ni deja puesta la bandera de
+  «petición en pantalla»); antes de cada orden se vuelve a mirar que el enlace existe y el interruptor sigue puesto
+  (quitar el enlace o apagarlo corta la conversación abierta); tras un «No» o una petición sin contestar, un minuto sin
+  atender otra; el código y la clave salen ahora de todo lo cruzado, también de quién dice ser cada uno (`transcript`);
+  cada lado pone su mitad del número de un solo uso (una respuesta grabada tampoco vale); «Aplazar 10 min» suma a lo
+  que quedaba y vuelve a avisar, y un aviso viejo de un reinicio cancelado no hace nada (`RESTART_AT`); con auditoría
+  puesta no entran archivos ni se acepta un enlace (decir «No» sí: `link_pair_answer` pasó a SAFE); los archivos
+  recibidos y los avisos quedan en el diario; si el técnico cancela mientras allí aceptan, no queda un enlace con
+  nadie; la dirección se recuerda solo cuando el otro demostró tener la clave; archivos con `create_new`, sin pisar al
+  renombrar, trozos huérfanos de más de un día fuera, más extensiones marcadas, nombres largos conservan la extensión;
+  bloqueo entre procesos del almacén (`CrossProcessLock`); contador de conexiones con guarda; la regla del cortafuegos
+  ya no impide activar si el cortafuegos de Windows está parado. Interfaz: las pestañas de «Administrar» se quedan
+  montadas (lo que está en marcha no se pierde), aviso si se cierra con algo en marcha, «Cancelar el reinicio» siempre
+  a la vista, aviso si no se pudo leer lo instalado, la tarjeta de Acceso remoto se vuelve a leer al volver a la
+  ventana. 19 pruebas de `link` (nuevas: compromiso manipulado, pausa tras un «No», corte al quitar el enlace, goteo,
+  nombre largo). Repetida la prueba en el .exe: todo igual de bien.
+  **Limitaciones que quedan (a contar a David):** los enlaces son de la cuenta de Windows, no del equipo (si allí
+  inicia sesión otra persona hay que enlazar también con ella); si quien atiende la red es la barra y no la app, la
+  petición de enlace sale solo como aviso de Windows (no la ventana); en una red marcada como «Pública» el cortafuegos
+  no deja pasar y el técnico solo ve «no responde».
+- **Columna de áreas: ELEGIDO el 7 dic. SÍ: D1 («Remoto»), D2 («Arreglar»), M2 (lista del área al pasar el ratón),
+  M3 (número en el icono), M4 (fijar una pantalla), M5 («Gestión» → «Oficina»). NO (descartadas): D3, D4, M1.**
+  - [x] C1 áreas nuevas (D1, D2, M5) · [x] C2 M2 · [x] C3 M3 · [x] C4 M4 · [x] C5 comprobado en el .exe (7 dic:
+    8 áreas, lista al pasar el ratón, fijar con clic derecho, «2» en Soporte, flecha derecha). Sin commit. Límite: quien
+    tenga la columna personalizada conserva su estructura y el nombre «Gestión».
+- **Columna de áreas (catálogo del 7 dic, ya elegido, ver arriba).** Artifact
+  https://claude.ai/artifact/PyjpNwBgPvohzBpWC93Utw (fuente en el scratchpad: adminops-columna.html). 9 ideas:
+  D1 «Remoto» (Equipos de la red + Acceso remoto; lo pidió), D2 «Arreglar» (Solucionar problemas + Optimizar Windows +
+  Discos), D3 Soporte en «Casos» y «Clientes», D4 «Impresoras»; M1 rótulos de grupo, M2 lista del área al pasar el
+  ratón, M3 número en el icono, M4 fijar una pantalla, M5 «Gestión» → «Oficina». Mi apuesta: D1, D2, M1, M2. Las áreas
+  están en `DEFAULT_AREAS` (Sidebar.tsx); los id se conservan para no romper las columnas personalizadas.
+- **El enlace entre equipos: ELEGIDO el 7 dic. SÍ (12): A1, A3, A4, A5, B1, B2, B6, C1, C2, C3, D1, D3.
+  NO (7, descartadas, no volver a proponer): A2, B3, B4, B5, B7, B8, D2.** Fases:
+  - [x] E1 fiabilidad: A3, A4, C3. HECHO 7 dic (sin commit). Servidor: `link/board.rs` (`why`, `reach`, `find_by_id`,
+    `link_wake`, `link_watch`), `ask_window` (ventana `linkask`) en link.rs; interfaz: `AwayActions`, «Buscarlo en la red»
+    en `ManageDialog`, «Enlazados que no han salido en esta búsqueda» en NetPCs, `LinkAsk` (main.tsx,
+    `__ADMINOPS_LINKASK__`), aviso de red «Pública» en la tarjeta de Acceso remoto (`link_net_check/_private`).
+    SIN COMPROBAR en el exe: la ventana `linkask` (hace falta la principal oculta), Encender/Avisarme con un equipo
+    apagado de verdad, reencontrar por identificador tras cambio de IP (solo prueba unitaria).
+  - [x] E2 ver el otro equipo: B1, D1, B6. HECHO y COMPROBADO en el exe (enlace consigo mismo, `enl.json`):
+    pestaña Remoto › Equipos de la red › «Enlazados» (`LinkBoard`), datos en la tarjeta (`StatusFacts`), pestaña
+    «Revisión» con «Copiar para el informe».
+  - [x] E3 seguir lo hecho: B2, D3, C1. HECHO y COMPROBADO en el exe: `lib/linkJobs.ts` + `LinkTray` (franja abajo, en
+    App.tsx), pestaña «Historial», `UserLink.tsx` en el Panel del usuario. SIN COMPROBAR a la vista: el bloque del
+    Panel en modo usuario (los comandos `link_done_log`/`link_help_state` sí devuelven lo esperado).
+  - [x] E4 C2. HECHO y COMPROBADO en el exe: `link_help_ask` → fila «pide ayuda» + «1» en el icono de Remoto →
+    «Visto» → `seen: true` en el equipo de la persona.
+  - Fallos que salieron al probar y ya están arreglados: tablero vacío justo tras enlazar (`link_board(false)` ahora
+    pregunta si los enlazados no coinciden con lo guardado); «reinicio pendiente» distinto en la cabecera y en la
+    revisión (desk.rs mira también PendingFileRenameOperations).
+  - OJO: la prueba de «Limpiar» por el enlace se hizo sobre el equipo de David (enlace consigo mismo) y liberó
+    22,1 GB de verdad (temporales, caché de navegadores y lo de la Papelera con más de 30 días). Dicho a David.
+  - [x] E5 A1 y A5. HECHO 7 dic (sin commit).
+    - A1 «Que lo atienda el equipo, siempre» (`link/service.rs`): NO es un servicio de services.msc, es una tarea
+      programada del sistema `\AdminOps\Enlace` (SYSTEM, al arrancar) que lanza `adminops.exe --link-service` = Tauri
+      sin ventanas (rama en lib.rs justo tras `generate_context!`). Marca HKLM\SOFTWARE\AdminOps `EnlaceEquipo`=1: con
+      ella la app y la barra no abren el puerto. Almacén en `C:\ProgramData\AdminOps\enlace` (icacls: SYSTEM y
+      administradores escriben, Usuarios leen). Sin ventanas: el código y los avisos salen con `WTSSendMessageW` en la
+      sesión activa (`service::say`); `target_user::get()` se vuelve a detectar cada 30 s; winget se añade al PATH.
+      Solo instalado (no portable). Instalador (`nsis/hooks.nsh`): PREINSTALL para la tarea, POSTINSTALL la relanza,
+      PREUNINSTALL la borra. Interruptor en la tarjeta de Acceso remoto (`link_service_state/_set`).
+      COMPROBADO en el exe de depuración, como mi usuario (`svc.json`, variables solo de depuración
+      `ADMINOPS_LINK_DIR` y `ADMINOPS_LINK_SAY=si`): atiende el puerto, se enlaza, contesta `host: service`, ejecuta
+      aviso/limpiar/ajustes, lo hecho sale en el Panel y el enlace del equipo aparece en «Quién administra este equipo».
+      SIN COMPROBAR (no puedo elevar aquí): correr de verdad como SYSTEM, crear la tarea, el mensaje de Windows del
+      código en la sesión de otra persona, limpiar/ajustes sobre el perfil del usuario desde SYSTEM, instalar con winget
+      como SYSTEM, los ganchos del instalador. HAY QUE PROBARLO EN UN PC REAL antes de darlo por bueno.
+    - A5 «enlace de la empresa»: llave X25519 del técnico (`Book.tech`, `Vault::tech()`); viaja la pública en la
+      configuración de empresa (`company.rs`, `linkTech`); al importar hay una casilla propia, sin marcar, que solo
+      se puede aplicar con administrador (`trust_import` → HKLM `TecnicoEnlace`/`TecnicoNombre`). `pair_as` manda
+      `tech` + `mac`; `pair_server` enlaza sin `confirm` solo si la llave es la de confianza y la prueba casa. Queda
+      dicho en el diario, en el Panel y en un aviso. Fila «Enlace de la empresa» con huella y «Dejar de confiar» en la
+      tarjeta. COMPROBADO con 3 pruebas unitarias (se enlaza sin preguntar; otra llave pasa por el código; decir la
+      pública sin la privada no basta). SIN COMPROBAR en el exe: importar el archivo con administrador.
+  - [x] E6 (salvo novedades): guía al día (guide.ts). Revisión Opus del 7 dic: 1 grave, 6 medios, 9 leves; ARREGLADOS
+    y en verde (clippy limpio, cargo test 1183, tsc, eslint, vitest 636):
+    - GRAVE: con el enlace del equipo, quien aceptaba el código podía ser un usuario sin administrador y mandaba
+      órdenes como SYSTEM. Ahora **donde atiende el propio equipo NO se enlaza con código, solo con el enlace de la
+      empresa** (`Host::by_code`, mensaje `ONLY_KEY`); el interruptor exige haber importado antes la llave del
+      técnico; los archivos van siempre al Escritorio común (nunca a una carpeta que diga el registro del usuario).
+      Comprobado en el exe: el servicio rechaza el código con su explicación.
+    - `open_at` comprueba con `who` que quien contesta es ese equipo antes de darlo por bueno; en el servicio el
+      usuario es el de la sesión que tiene a alguien delante y, sin nadie, lo «del usuario» se rechaza; la X de la
+      franja funciona siempre; modo auditoría respetado en el enlace de la empresa; carpeta `enlace` con dueño
+      Administradores y sin puntos de reanálisis; lecturas de `ayuda` con tope de 16 KB y los «visto» del servicio en
+      su carpeta; guardianes contra pánico (latido, tablero); «Actualizar» espera al sondeo en curso; el antivirus no
+      bloquea el «cómo está»; desinstalar quita interruptor, confianza, regla y carpeta; la llave del técnico no se
+      regenera sola si no se abre; historial que se refresca; textos del aviso/reinicio.
+    - SIN ARREGLAR, a sabiendas: `CrossProcessLock` es `Local\` y no cruza de la sesión 0 a la del usuario (ventana de
+      milisegundos entre `service::forget` y el servicio); el barrido para reencontrar un equipo asume red /24; el
+      proceso del servicio no sabe si el AdminOps de ese equipo está en modo auditoría.
+    - POSIBLES que solo se ven en un PC real: winget como SYSTEM con programas «por usuario»; vista del registro
+      (64 bits) en los ganchos del instalador.
+    Novedades HECHAS el 7 dic: David dijo **1.6.2** (`npm run setversion 1.6.2`, changelog, `NEW_IN`,
+    `docs/notas-1.6.2.md` ES 439 / EN 418).
+  - 2.ª revisión Opus (7 dic, sobre los arreglos): 1 grave, 2 medios, 5 leves; ARREGLADOS (clippy limpio, cargo test
+    1187, tsc, eslint, vitest 636):
+    - GRAVE: la carpeta `ProgramData\AdminOps\enlace` se cerraba con `icacls /T`, que seguiría una unión que un usuario
+      hubiera dejado dentro. Tras 3 pasadas más (7 dic, noche; la última APRUEBA) queda así, en `service::protect_dir`:
+      la carpeta de arriba y `enlace` se abren sin seguir enlaces (`autoreturn::open_dir_no_follow`) y el dueño se lee
+      **del handle** (`handle_owned_by_admins`), nunca por la ruta; si la de arriba es de un usuario, error que manda a
+      «Repararlo» (Ajustes → Versión); una `enlace` ajena se quita si está vacía y se crea de nuevo; dueño y permisos
+      se ponen sobre el handle (`set_admin_owner`, `set_closed_dacl` con `SetKernelObjectSecurity`, que no propaga
+      hacia dentro); `renew_files` deja lo que es de Administradores/SYSTEM, borra lo demás y se niega con subcarpetas
+      o enlaces. El script de la tarea ya no toca la carpeta. **No volver a icacls, /T ni /r sobre esa carpeta, ni a
+      comprobar dueños por ruta.**
+    - POSIBLES leves sin confirmar (no arreglados): un enlace duro plantado entre crear y cerrar la carpeta se
+      quedaría (arreglo: exigir `nNumberOfLinks == 1`); con la directiva «dueño por defecto = creador», al reactivar el
+      interruptor se borraría un `enlaces.json` reescrito por la app elevada y habría que enlazar otra vez.
+    - Desinstalador: PREUNINSTALL solo para la tarea; el borrado (tarea, valores de HKLM, regla del cortafuegos,
+      archivos uno a uno y `RMDir` sin /r) va en POSTUNINSTALL, que ya no se puede cancelar. Si `enlace` es un enlace
+      (0x400), no se borra nada de detrás.
+    - Los 7 ajustes «del equipo» valen por el enlace sin nadie con sesión; `Vault::tech()` no genera dos llaves si se
+      pide a la vez; el error de la llave se enseña (al enlazar y al exportar la configuración de empresa); los errores
+      de icacls y de la tarea llegan con su motivo; la guía dice que el enlace del equipo exige el de la empresa.
+- **El enlace entre equipos (catálogo del 7 dic, ya elegido, ver arriba).** Artifact https://claude.ai/artifact/9V3Ax7Yko9VMu2AHWpcH4W (fuente en el scratchpad: enlace-body.html +
+  mkenlace.py). 19 ideas: A1 servicio de Windows del enlace (responde siempre, permisos completos, enlace del equipo),
+  A2 ver qué equipos tienen AdminOps y «Enlazar» en la tarjeta, A3 decir por qué no responde y qué hacer, A4 enlazados
+  siempre en la lista y reencontrados por identificador, A5 enlace de la empresa en la configuración (sin código);
+  B1 «cómo está» por el enlace sin WinRM, B2 progreso en vivo y franja «en marcha», B3 arreglos rápidos a distancia,
+  B4 varios equipos a la vez, B5 preparar un equipo por el enlace, B6 revisión completa a distancia, B7 programar para
+  cuando no haya nadie (necesita A1), B8 actualizar y desinstalar programas; C1 «Lo que hizo tu técnico», C2 «Pedir
+  ayuda» llega al técnico, C3 petición de enlace siempre en ventana; D1 tablero de enlazados, D2 avisos automáticos,
+  D3 historial por equipo. Mi apuesta: A1, A2, A3, A4, B1, B2, B3, B4, C2, D1. No se toca código hasta que elija.
+- **Bloque «Estado del equipo» del Panel, 7 dic (lo pidió David: «lo más IA que he visto», poco útil y poco
+  profesional).** Fuera el anillo con el número, el degradado de color (`tone-*`, `aura`) y el titular «1 aviso». Ahora:
+  etiqueta «Estado del equipo», titular «N problemas y M avisos por atender» con un punto de color, «Revisado hace… ·
+  Seguridad 89/100», y debajo hasta 3 hallazgos en filas (icono, área, título, su prueba con fecha, «Qué hacer» → el
+  diagnóstico) + «Y N más en el diagnóstico». En Dashboard.tsx (se quitó `VerdictRing` y `AURA`). Además el
+  diagnóstico ya no cuenta como «programa que se cierra solo» los ejecutables de pruebas de un compilador
+  (`is_test_binary`, diagnostics/mod.rs): era el aviso `adminops_lib-….exe` de su captura. Visto en el .exe.
+  **Regla que deja:** nada de anillos, degradados ni titulares que solo cuentan; cada aviso con nombre, prueba y a
+  dónde ir.
+- Para ver pantallas en el .exe de depuración sin la prueba entera: guion `ver.mjs` + pasos en JSON (scratchpad de la sesión
+  564897357069); abre el exe en carpeta portable limpia, cierra «Novedades» y captura. Ojo: `npx tsc -b` deja `vite.config.js`
+  suelto (usar `npx tsc --noEmit`) y `npx prettier --write` reformatea páginas enteras (no usarlo).
+
 ## Tanda «la próxima versión» (elegida el 4 dic) · catálogo https://claude.ai/artifact/KBQmDDZrq9xR3FwSsEFpqM
 Fuente: adminops-proxima.html en el scratchpad de la sesión 541527141851. Las maquetas son lo aprobado. Número de versión: lo decide David.
 **SÍ (22):** A1 versión revisada llega con el mismo número (comparar la huella de SHA256SUMS) · A2 Espacio: una sola lista

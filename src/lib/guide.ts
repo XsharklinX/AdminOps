@@ -77,11 +77,14 @@ export const GUIDE: GuideChapter[] = [
       {
         id: "moving",
         title: "Moverse por la aplicación",
-        what: "A la izquierda, la columna de áreas (Inicio, Este equipo, Red, Programas, Gestión, Soporte). Al lado, las pantallas del área elegida, y en la cabecera de cada pantalla, en la misma línea que el título, sus secciones como pestañas. Arriba, el equipo en una línea: nombre, dominio, permisos, Internet, disco y avisos; cada dato lleva a donde se mira o se arregla.",
+        what: "A la izquierda, la columna de áreas (Inicio, Este equipo, Arreglar, Red, Programas, Remoto, Oficina, Soporte). Al lado, las pantallas del área elegida, y en la cabecera de cada pantalla, en la misma línea que el título, sus secciones como pestañas. Arriba, el equipo en una línea: nombre, dominio, permisos, Internet, disco y avisos; cada dato lleva a donde se mira o se arregla.",
         how: [
           "«Todo» (arriba en la columna de áreas, o Ctrl+K o F1) enseña el programa entero en una pantalla, por áreas. Escribiendo, busca cualquier cosa: una sección («dominio», «AD»), un problema («no imprime»), una herramienta, un ajuste o un contacto.",
           "Encima del título se ve dónde estás: área › pantalla › sección. Cada parte se puede pulsar.",
           "La chincheta, al pasar el ratón por una línea de la barra, la fija arriba (también una sección, como Dominio).",
+          "Deja el ratón sobre un área y sale la lista de sus pantallas: vas directo a la que quieres. Con el teclado, la flecha derecha sobre el área.",
+          "Clic derecho en una pantalla de la barra → «Fijar en la columna»: queda debajo de las áreas, a un clic desde cualquier sitio. Caben tres.",
+          "El número sobre el icono de un área dice cuánto hay que mirar dentro: avisos del diagnóstico, puestos que no respondieron, lo de la agenda para hoy.",
           "Al lado de algunas secciones sale su estado: los avisos del último diagnóstico, si el equipo está en el dominio, el espacio que queda.",
           "Teams y Correo se abren desde sus iconos de la barra de arriba. Herramientas de Windows y Ajustes están abajo en la columna de áreas.",
           "Alt+← y Alt+→ (o los botones laterales del ratón) vuelven a la pantalla anterior y a la siguiente, con sus filtros. La flecha de la cabecera dice de dónde vienes; mantenla pulsada, o clic derecho, para ver las 10 últimas.",
@@ -624,8 +627,8 @@ export const GUIDE: GuideChapter[] = [
   },
   {
     id: "admin",
-    title: "Gestión",
-    intro: "Usuarios, cuentas, lo que la oficina comparte y cómo llegar a otros equipos.",
+    title: "Oficina y Remoto",
+    intro: "Usuarios, cuentas y lo que la oficina comparte (Oficina), y cómo llegar a otros equipos (Remoto).",
     topics: [
       {
         id: "users",
@@ -698,14 +701,29 @@ export const GUIDE: GuideChapter[] = [
       {
         id: "remote",
         title: "Acceso remoto",
-        what: "Tu agenda de equipos para conectarte: Escritorio remoto con sus opciones, o el identificador de AnyDesk, RustDesk o TeamViewer. Cada ficha dice si el equipo contesta. También enciende equipos por la red.",
-        notes: ["Para recibir Escritorio remoto, el equipo necesita Windows Pro; Windows Home solo puede conectarse a otros.", "No abras el puerto de Escritorio remoto del router a Internet."],
+        what: "Tu agenda de equipos para conectarte: Escritorio remoto con sus opciones, o el identificador de AnyDesk, RustDesk o TeamViewer. Cada ficha dice si el equipo contesta. También enciende equipos por la red. «Dejar este equipo listo» activa de una vez lo que hace falta para administrarlo desde otro equipo de la oficina, y «Este equipo se puede administrar desde otro AdminOps» permite enlazarlo con el AdminOps de tu técnico. Con «Que lo atienda el equipo, siempre», Windows atiende el enlace desde que arranca, aunque nadie tenga AdminOps abierto.",
+        notes: [
+          "Para recibir Escritorio remoto, el equipo necesita Windows Pro; Windows Home solo puede conectarse a otros.",
+          "No abras el puerto de Escritorio remoto del router a Internet.",
+          "Los interruptores los cambia el técnico, con AdminOps abierto como administrador, y solo abren el cortafuegos a la red local.",
+          "«Que lo atienda el equipo, siempre» es una tarea del sistema de Windows (\\AdminOps\\Enlace en el Programador de tareas), no un programa en segundo plano de tu cuenta. Necesita AdminOps instalado, y el enlace pasa a ser del equipo: vale para cualquier persona que lo use.",
+          "Como el equipo atiende con permisos completos, ahí no se enlaza comparando un código: solo con el enlace de la empresa. Por eso el interruptor pide haber importado antes la configuración de empresa de tu técnico con su casilla marcada. Los enlaces que ese equipo tuviera de antes, hechos con código en una cuenta, dejan de valer: hay que enlazarlo otra vez desde el equipo del técnico.",
+          "Si la red del equipo está marcada como «Pública», Windows no deja entrar el enlace: la tarjeta lo avisa y lo cambia a privada.",
+          "El enlace de la empresa: la configuración de empresa que exporta el técnico lleva su llave pública. En el equipo donde se importe con administrador, marcando su casilla, ese técnico enlaza sin comparar código. Se quita con «Dejar de confiar».",
+        ],
         go: ["remote"],
       },
       {
         id: "stations",
-        title: "Puestos",
-        what: "Tus listas de equipos de la oficina, para comprobar de una vez cuáles responden y cuáles necesitan atención. Cada equipo sale según contesta, con lo grave arriba (no responde, disco, seguridad, reinicio pendiente, espacio), y «Volver a mirar los que fallaron» repite solo esos.",
+        title: "Equipos de la red",
+        what: "«En esta red» busca los equipos de la oficina y enseña cada uno con su nombre o apodo, quién tiene la sesión, el espacio libre y los días sin reiniciar; desde su tarjeta te conectas por el mejor camino, lo limpias, le mandas un mensaje, lo reinicias con aviso o lo enciendes por la red. Los apagados se recuerdan por su tarjeta de red. «Enlazados» es el tablero de los equipos que administras con AdminOps: cómo está cada uno, cuál pide atención y cuál no responde, con el motivo. «Listas de puestos» son tus listas de siempre, para comprobar muchos de una vez con lo grave arriba.",
+        notes: [
+          "Un equipo «enlazado» con AdminOps se administra sin entrar en su pantalla: limpieza a fondo, instalar programas del catálogo, ajustes con vuelta atrás, avisos, mandarle un archivo y la revisión completa con sus pruebas. Se enlaza una vez: los dos equipos enseñan un código y alguien lo acepta allí.",
+          "Lo que haces por el enlace corre con los permisos de quien lo atienda en ese equipo: AdminOps o su barra (lo que pida administrador te lo dice), o el propio equipo, con permisos completos, si allí está activado «Que lo atienda el equipo, siempre».",
+          "Lo que tarda (limpiar, instalar, revisar) se ve avanzar en una franja abajo, aunque cierres la ventana. Cada cosa queda en el «Historial» de ese equipo, y la persona lo ve en su Panel, en «Lo que hizo tu técnico».",
+          "Un enlazado que no responde dice por qué (apagado, cambió de dirección, cortafuegos, AdminOps cerrado) y qué hacer: encenderlo por la red, buscarlo o «Avisarme cuando vuelva».",
+          "Desde su Panel, la persona puede «Pedir ayuda a mi técnico»: te sale un aviso y el equipo sube arriba en «Enlazados». Con «Visto», ella sabe que ya lo has leído.",
+        ],
         go: ["stations"],
       },
       {

@@ -385,6 +385,11 @@ fn view(state: &TweakState, t: &Tweak, status: Status) -> TweakView {
     }
 }
 
+/// Cómo están unos ajustes concretos (para el enlace entre equipos: solo los que se pueden cambiar a distancia).
+pub(crate) fn views_of(state: &TweakState, ids: &[&str]) -> Vec<TweakView> {
+    ids.iter().filter_map(|id| state.find(id).ok()).map(|t| view(state, t, engine::detect(t))).collect()
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TweakIndex {

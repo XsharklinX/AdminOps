@@ -7,7 +7,8 @@ import { cancelPrefetch, prefetchPage } from "../lib/prefetch";
 import { SlideMark } from "./SlideMark";
 import { useNarrow } from "../lib/useNarrow";
 import { useFlip, useReorder } from "../lib/reorder";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { type UpdateInfo, updateLabel } from "../lib/api";
 import { getPrefs, setSidebar, usePrefs, type NavLayout } from "../lib/prefs";
 import { goToPage } from "../lib/navigate";
@@ -15,6 +16,7 @@ import type { Badge } from "../lib/machineState";
 import { navKey, parseNavKey, sectionLabel, sectionsOf } from "../lib/sections";
 import { markSeen, useNewMarks } from "../lib/whatsNew";
 import { useCurrentSections } from "../lib/sectionState";
+import { setUserView, useUserPanel, useUserView, type UserView } from "../lib/userPanel";
 import {
   Activity,
   Bookmark,
@@ -44,6 +46,7 @@ import {
   Pin,
   Printer,
   Rocket,
+  ScreenShare,
   Settings as SettingsIcon,
   Shield,
   SlidersHorizontal,
@@ -175,9 +178,9 @@ export const NAV: NavItem[] = [
   // Administración
   {
     id: "stations",
-    label: "Puestos",
-    tab: "Puestos",
-    help: "Qué equipos de la oficina responden y cuáles necesitan atención (disco, reinicios, actualizaciones), a partir de tus listas de equipos.",
+    label: "Equipos de la red",
+    tab: "Equipos",
+    help: "Los equipos de la oficina: los que hay en la red (conectarse, limpiarlos, reiniciarlos) y tus listas de puestos para comprobar varios a la vez.",
   },
   {
     id: "inventory",
@@ -355,21 +358,26 @@ export const AREA_ICONS: Record<string, LucideIcon> = {
   Building2,
   Stethoscope,
   MessagesSquare,
+  ScreenShare,
 };
 
 /**
- * Las áreas de la barra lateral (1.2). Cada una enseña sus pantallas; las
+ * Las áreas de la barra lateral. Cada una enseña sus pantallas; las
  * secciones de cada pantalla van en la cabecera, en la línea del título (1.4).
  * Teams y Correo no están: se abren desde la barra de arriba. Herramientas de
  * Windows y Ajustes van abajo, en la columna de áreas.
  */
 const DEFAULT_AREAS: Omit<Area, "icon">[] = [
   // Los id se conservan: las navegaciones personalizadas siguen funcionando.
-  { id: "panel", label: "Inicio", iconName: "Home", pages: ["dashboard", "troubleshoot", "session"] },
-  { id: "equipo", label: "Este equipo", iconName: "Monitor", pages: ["machine", "tweaks", "processes", "space", "data"] },
+  // «Este equipo» es para mirar; «Arreglar», para actuar cuando algo va mal. «Remoto» es lo que se hace sobre otros
+  // equipos, y «Oficina» (antes «Gestión») lo de la oficina: sus cuentas, lo que comparte y preparar un equipo.
+  { id: "panel", label: "Inicio", iconName: "Home", pages: ["dashboard", "session"] },
+  { id: "equipo", label: "Este equipo", iconName: "Monitor", pages: ["machine", "processes", "data"] },
+  { id: "arreglar", label: "Arreglar", iconName: "Stethoscope", pages: ["troubleshoot", "tweaks", "space"] },
   { id: "red", label: "Red", iconName: "Wifi", pages: ["router"] },
   { id: "programas", label: "Programas", iconName: "Package", pages: ["apps"] },
-  { id: "admin", label: "Gestión", iconName: "Building2", pages: ["stations", "users", "printers", "remote", "recipes"] },
+  { id: "remoto", label: "Remoto", iconName: "ScreenShare", pages: ["stations", "remote"] },
+  { id: "admin", label: "Oficina", iconName: "Building2", pages: ["users", "printers", "recipes"] },
   { id: "soporte", label: "Soporte", iconName: "Headset", pages: ["agenda", "tickets", "inventory", "people", "contacts", "knowledge"] },
 ];
 
@@ -415,7 +423,18 @@ export function effectiveAreas(layout: NavLayout | null): Area[] {
   return areas.map(withIcon);
 }
 
-export const getAreas = () => effectiveAreas(getPrefs().layout);
+/**
+ * El menú del modo usuario, con nombres llanos: las mismas pantallas, ordenadas para quien no es técnico.
+ * «Herramientas» y «Programas» no son áreas: son vistas del propio Panel (ver `Sidebar`, más abajo).
+ */
+const USER_AREAS: Area[] = [
+  { id: "u-inicio", label: "Inicio", iconName: "Home", icon: Home, pages: ["dashboard"] },
+  { id: "u-arreglos", label: "Arreglos", iconName: "Stethoscope", icon: Stethoscope, pages: ["troubleshoot"] },
+  { id: "u-equipo", label: "Mi equipo", iconName: "Monitor", icon: Monitor, pages: ["machine", "space"] },
+  { id: "u-ayuda", label: "Ayuda remota", iconName: "Headset", icon: Headset, pages: ["remote"] },
+];
+
+export const getAreas = () => (getPrefs().mode === "user" ? USER_AREAS : effectiveAreas(getPrefs().layout));
 
 export const areaOf = (page: PageId): Area | null => getAreas().find((a) => a.pages.includes(page)) ?? null;
 
@@ -428,6 +447,7 @@ export const pageLabel = (id: PageId): string => {
 /** Páginas de la sección actual que se muestran (sin las ocultas, salvo la activa). */
 export function visibleAreas(active: PageId): Area[] {
   const p = getPrefs();
+  if (p.mode === "user") return USER_AREAS;
   const hidden = new Set<string>(p.layout?.hidden ?? []);
   return effectiveAreas(p.layout)
     .map((a) => ({ ...a, pages: a.pages.filter((x) => allowedInMode(x, p.mode) && (!hidden.has(x) || x === active)) }))
@@ -574,6 +594,8 @@ export function Sidebar({
   const railRef = useRef<HTMLElement>(null);
   const treeRef = useRef<HTMLDivElement>(null);
   const sections = useCurrentSections();
+  const userPanel = useUserPanel();
+  const userView = useUserView();
   const areas = visibleAreas(active);
   const activeArea = areas.find((a) => a.pages.includes(active)) ?? null;
   // El área que enseña el árbol: la de la pantalla actual; en Ajustes, Teams o
@@ -588,11 +610,43 @@ export function Sidebar({
   const narrow = useNarrow();
   const mini = sb.mode === "mini" || narrow;
   const badgeOf = (k: string) => (sb.showBadges ? badges[k] : undefined);
-  const areaAlert = (a: Area) =>
-    a.pages.some((p) => [navKey(p), ...sectionsOf(p).map((s) => navKey(p, s.id))].some((k) => {
-      const b = badgeOf(k);
-      return b && (b.tone === "warn" || b.tone === "bad");
-    }));
+  /**
+   * Lo que hay que mirar en un área, en un número: suma las marcas de sus pantallas («3» en Diagnóstico, «2» puestos
+   * que no responden; una marca sin número cuenta uno). Las que dicen que todo va bien no cuentan.
+   */
+  const areaCount = (a: Area): { n: number; tone: "bad" | "warn" | "neutral"; title: string } | null => {
+    let n = 0;
+    let tone: "bad" | "warn" | "neutral" = "neutral";
+    const titles: string[] = [];
+    for (const p of a.pages)
+      for (const k of [navKey(p), ...sectionsOf(p).map((s) => navKey(p, s.id))]) {
+        const b = badgeOf(k);
+        if (!b || b.tone === "ok") continue;
+        const count = /^\d+$/.test(b.text) ? Number(b.text) : b.tone === "neutral" ? 0 : 1;
+        if (!count) continue;
+        n += count;
+        if (b.tone === "bad" || (b.tone === "warn" && tone !== "bad")) tone = b.tone;
+        titles.push(b.title || b.text);
+      }
+    return n ? { n, tone, title: titles.join("\n") } : null;
+  };
+
+  // La lista de un área al dejar el ratón encima (o con la flecha hacia el contenido): se va directo a la pantalla.
+  const [fly, setFly] = useState<{ id: string; top: number; x: number } | null>(null);
+  const flyTimer = useRef<number | undefined>(undefined);
+  const flyRef = useRef<HTMLDivElement>(null);
+  const toRight = sb.position !== "right";
+  const openFly = (a: Area, el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    setFly({ id: a.id, top: r.top, x: toRight ? r.right + 6 : window.innerWidth - r.left + 6 });
+  };
+  const flyLater = (a: Area | null, el?: HTMLElement) => {
+    window.clearTimeout(flyTimer.current);
+    flyTimer.current = window.setTimeout(() => (a && el ? openFly(a, el) : setFly(null)), a ? 320 : 220);
+  };
+  useEffect(() => () => window.clearTimeout(flyTimer.current), []);
+  useEffect(() => setFly(null), [active]);
+  const railPins = sb.railPins.filter((p): p is PageId => isPageId(p) && allowedInMode(p, prefs.mode)).slice(0, 3);
   const pinned = sb.favorites.filter((k) => isPageId(parseNavKey(k).page) && allowedInMode(parseNavKey(k).page, prefs.mode));
   // Los fijados se reordenan arrastrando (o con Alt+↑/↓), con animación al recolocarse.
   const pinRef = useRef<HTMLDivElement>(null);
@@ -619,7 +673,7 @@ export function Sidebar({
     const on = sb.favorites.includes(k);
     const target = parseNavKey(k).page;
     return (
-      <div key={k} {...opts.drag} className={`group/line relative ${opts.drag && pinReorder.dragging === k ? "opacity-40" : ""} ${opts.drag && pinReorder.over === k ? "border-t border-neon" : ""}`} onMouseEnter={() => isPageId(target) && prefetchPage(target)} onMouseLeave={cancelPrefetch}>
+      <div key={k} {...opts.drag} data-ctx-page={isPageId(target) ? resolvePage(target)[0] : undefined} className={`group/line relative ${opts.drag && pinReorder.dragging === k ? "opacity-40" : ""} ${opts.drag && pinReorder.over === k ? "border-t border-neon" : ""}`} onMouseEnter={() => isPageId(target) && prefetchPage(target)} onMouseLeave={cancelPrefetch}>
         <button
           onClick={opts.onClick}
           aria-current={opts.current ? "page" : undefined}
@@ -704,26 +758,141 @@ export function Sidebar({
     </button>
   );
 
+  const COUNT_TONE = { bad: "bg-bad text-white", warn: "bg-warn text-black", neutral: "bg-neon text-black" } as const;
+  const shownFly = fly ? (areas.find((a) => a.id === fly.id) ?? null) : null;
+  const flyout =
+    fly &&
+    shownFly &&
+    createPortal(
+      <div
+        ref={flyRef}
+        role="menu"
+        aria-label={`Pantallas de ${shownFly.label}`}
+        onMouseEnter={() => window.clearTimeout(flyTimer.current)}
+        onMouseLeave={() => flyLater(null)}
+        onKeyDown={(e) => {
+          const items = [...(flyRef.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+          const at = items.indexOf(document.activeElement as HTMLElement);
+          if (e.key === "ArrowDown") items[(at + 1) % items.length]?.focus();
+          else if (e.key === "ArrowUp") items[(at - 1 + items.length) % items.length]?.focus();
+          else if (e.key === "Escape" || e.key === (toRight ? "ArrowLeft" : "ArrowRight")) {
+            setFly(null);
+            railRef.current?.querySelector<HTMLElement>(`[data-area="${shownFly.id}"] button`)?.focus();
+          } else return;
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        style={{ top: Math.max(8, Math.min(fly.top, window.innerHeight - (shownFly.pages.length * 32 + 44))), ...(toRight ? { left: fly.x } : { right: fly.x }) }}
+        className="fixed z-[60] min-w-48 rounded-lg border border-line-2 bg-panel p-1 shadow-2xl"
+      >
+        <div className="px-2.5 pt-1 pb-1 font-mono text-[10.5px] tracking-[0.08em] text-mute uppercase">{shownFly.label}</div>
+        {shownFly.pages.map((p) => {
+          const b = badgeOf(navKey(p));
+          return (
+            <button
+              key={p}
+              role="menuitem"
+              data-ctx-page={p}
+              onMouseEnter={() => prefetchPage(p)}
+              onClick={() => {
+                setFly(null);
+                setShownId(shownFly.id);
+                onNavigate(p);
+              }}
+              className={`flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] ${p === active ? "bg-neon/10 text-ink" : "text-dim hover:bg-panel-2 hover:text-ink focus-visible:bg-panel-2 focus-visible:text-ink"}`}
+            >
+              <span className="min-w-0 flex-1 truncate">{pageLabel(p)}</span>
+              {b && <BadgeTag b={b} />}
+            </button>
+          );
+        })}
+      </div>,
+      document.body,
+    );
+
+  // Modo usuario: cinco o seis entradas con nombres llanos, sin árbol de pantallas ni fijados.
+  if (prefs.mode === "user") {
+    const home = (v: UserView) => () => {
+      setUserView(v);
+      onNavigate("dashboard");
+    };
+    const onPanel = active === "dashboard";
+    const apps = userPanel.apps.length > 0;
+    const view: UserView = userView === "apps" && !apps ? "home" : userView;
+    return (
+      <aside className={`flex shrink-0 border-line ${sb.position === "right" ? "border-l" : "border-r"}`}>
+        <nav ref={railRef} aria-label="Menú" data-tour="sidebar" data-kt-side className="relative isolate flex w-[84px] shrink-0 flex-col items-center gap-0.5 bg-panel py-2">
+          <SlideMark within={railRef} kind="rail" />
+          {fixedButton("Inicio", Home, onPanel && view === "home", home("home"), "Cómo está tu equipo y lo que puedes hacer")}
+          {fixedButton("Herramientas", Wrench, onPanel && view === "tools", home("tools"), "Grabar la pantalla, capturas, velocidad de internet, notas…")}
+          {fixedButton("Arreglos", Stethoscope, active === "troubleshoot", () => onNavigate("troubleshoot"), "Los problemas más comunes, con su arreglo paso a paso")}
+          {apps && fixedButton("Programas", Package, onPanel && view === "apps", home("apps"), "Los programas que tu técnico dejó para instalar")}
+          {fixedButton("Mi equipo", Monitor, active === "machine" || active === "space", () => onNavigate("machine"), "Cómo está el equipo y qué ocupa el disco")}
+          {fixedButton("Ayuda remota", Headset, active === "remote", () => onNavigate("remote"), "Para que tu técnico te ayude a distancia")}
+          <div className="flex-1" />
+          {fixedButton("Barra de uso rápido", Rocket, false, onRocket, rocketState.title, rocketState.tone)}
+          {onLock && fixedButton("Bloquear", LockIcon, false, onLock, "Bloquear AdminOps (Ctrl+L)")}
+          {fixedButton("Ajustes", SettingsIcon, active === "settings", () => onNavigate("settings"), "Ajustes (Ctrl+,) · Modo usuario")}
+        </nav>
+      </aside>
+    );
+  }
+
   const rail = (
-    <nav ref={railRef} aria-label="Áreas" data-tour="sidebar" data-kt-side className={`relative isolate flex w-[84px] shrink-0 flex-col items-center gap-0.5 bg-panel py-2 ${mini ? "" : sb.position === "right" ? "border-l border-line" : "border-r border-line"}`}>
+    <nav ref={railRef} aria-label="Áreas" data-tour="sidebar" data-kt-side className={`relative isolate flex w-[84px] shrink-0 flex-col items-center gap-0.5 overflow-y-auto bg-panel py-2 [scrollbar-width:none] ${mini ? "" : sb.position === "right" ? "border-l border-line" : "border-r border-line"}`}>
       <SlideMark within={railRef} kind="rail" />
       {areas.map((a) => {
         const on = !mini ? shown?.id === a.id && (activeArea?.id === a.id || !activeArea) : activeArea?.id === a.id;
+        const count = areaCount(a);
+        // La lista sale donde ahorra un paso: en las áreas cuyas pantallas no están ya a la vista en el árbol.
+        const flies = a.pages.length > 1 && (mini || active === "settings" || shown?.id !== a.id);
         return (
-          <div key={a.id} className="relative">
+          <div
+            key={a.id}
+            data-area={a.id}
+            className="relative"
+            onMouseEnter={(e) => (flies ? flyLater(a, e.currentTarget) : flyLater(null))}
+            onMouseLeave={() => flyLater(null)}
+            onKeyDown={(e: ReactKeyboardEvent<HTMLDivElement>) => {
+              if (!flies || e.key !== (toRight ? "ArrowRight" : "ArrowLeft")) return;
+              e.preventDefault();
+              window.clearTimeout(flyTimer.current);
+              openFly(a, e.currentTarget);
+              window.setTimeout(() => flyRef.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus(), 0);
+            }}
+          >
             {fixedButton(
               a.label,
               a.icon,
               on,
               () => {
+                window.clearTimeout(flyTimer.current);
+                setFly(null);
                 setShownId(a.id);
                 onArea(a);
               },
+              flies ? `${a.label} · deja el ratón encima para ver sus pantallas` : a.label,
             )}
-            {areaAlert(a) && <span className="pointer-events-none absolute top-2 right-5 size-2 rounded-full bg-warn" title="Hay algo que atender en esta área" />}
+            {count && (
+              <span className={`pointer-events-none absolute top-1 right-3.5 grid h-4 min-w-4 place-items-center rounded-full px-1 font-mono text-[10px] leading-none ${COUNT_TONE[count.tone]}`} title={count.title}>
+                {count.n > 99 ? "99+" : count.n}
+              </span>
+            )}
           </div>
         );
       })}
+      {railPins.length > 0 && (
+        <>
+          <div className="mt-2 mb-0.5 w-12 border-t border-line pt-1.5 text-center font-mono text-[9px] tracking-[0.08em] text-mute uppercase">Fijadas</div>
+          {railPins.map((p) => (
+            <div key={p} data-ctx-page={p} className="relative">
+              {fixedButton(NAV.find((n) => n.id === p)?.tab ?? pageLabel(p), areas.find((a) => a.pages.includes(p))?.icon ?? Pin, false, () => onNavigate(p), `${pageLabel(p)} · clic derecho para quitarla de la columna`)}
+              {p === active && <span aria-hidden className="pointer-events-none absolute top-2 right-5 size-1.5 rounded-full bg-neon" />}
+            </div>
+          ))}
+        </>
+      )}
+      {flyout}
       <div className="flex-1" />
       {fixedButton("Barra de uso rápido", Rocket, false, onRocket, rocketState.title, rocketState.tone)}
       {allowedInMode("tools", prefs.mode) && fixedButton("Herramientas", Wrench, active === "tools", () => onNavigate("tools"), "Herramientas de Windows y atajos de teclado")}

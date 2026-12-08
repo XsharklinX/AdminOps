@@ -101,13 +101,17 @@ export interface CompanyPreview {
   portalsExisting: number;
   visitTypes: number;
   catalog: number;
+  /** El enlace de la empresa que trae (vacío si no trae o ya está puesto): de quién es y la huella de su llave. */
+  linkName: string;
+  linkMark: string;
+  linkCan: boolean;
 }
 
 export const companyApi = {
   /** Nombre del archivo guardado, o null si se canceló. */
   export: () => invoke<string | null>("company_export"),
   preview: () => invoke<CompanyPreview | null>("company_import_preview"),
-  apply: (path: string, settings: boolean, portals: boolean) => invoke<string>("company_import_apply", { path, settings, portals }),
+  apply: (path: string, settings: boolean, portals: boolean, link: boolean) => invoke<string>("company_import_apply", { path, settings, portals, link }),
 };
 
 // ---------- Seguimientos y nota de llamada ----------

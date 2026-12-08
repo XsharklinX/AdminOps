@@ -70,6 +70,11 @@ export const SECTIONS: Partial<Record<PageId, Section[]>> = {
     { id: "bloatware", label: "Bloatware", keywords: "apps preinstaladas basura store" },
     { id: "defaults", label: "Predeterminados", keywords: "programas predeterminados pdf navegador abrir con asociaciones csv" },
   ],
+  stations: [
+    { id: "netpcs", label: "En esta red", keywords: "equipos de la red ordenadores pc conectar limpiar otro equipo a distancia remoto apodo encender reiniciar identificar" },
+    { id: "linked", label: "Enlazados", keywords: "enlazados enlace adminops tablero administrar equipos de un vistazo pide ayuda no responde historial" },
+    { id: "stations", label: "Listas de puestos", keywords: "puestos lista oficina planta varios equipos a la vez comprobar" },
+  ],
   users: [
     { id: "users", label: "Usuarios de este equipo", keywords: "usuario local contraseña administrador crear cuenta" },
     { id: "accounts", label: "Cuentas", keywords: "microsoft office entra azure credenciales guardadas" },

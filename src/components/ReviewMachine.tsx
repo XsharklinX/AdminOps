@@ -41,7 +41,7 @@ export function ReviewMachine({ host }: { host: string }) {
     if (action === "restart") {
       const go = await confirm({
         title: `¿Reiniciar ${host}?`,
-        body: <p>Quien esté usando el equipo verá un aviso y tendrá 2 minutos para guardar su trabajo. Se puede cancelar desde Puestos con «Cancelar reinicio».</p>,
+        body: <p>Quien esté usando el equipo verá un aviso y tendrá 2 minutos para guardar su trabajo. Se puede cancelar desde Equipos de la red › Listas de puestos con «Cancelar reinicio».</p>,
         confirmLabel: "Reiniciar con aviso",
         danger: true,
       });

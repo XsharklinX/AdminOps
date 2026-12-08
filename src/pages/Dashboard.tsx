@@ -1,4 +1,4 @@
-import { Brush, ClipboardCheck, FileText, Gauge, HardDrive, LifeBuoy, Loader2, RefreshCw, RotateCcw, Star, Stethoscope, Wifi } from "lucide-react";
+import { Brush, ChevronRight, ClipboardCheck, FileText, TriangleAlert, Gauge, HardDrive, LifeBuoy, Loader2, RefreshCw, RotateCcw, Star, Stethoscope, Wifi } from "lucide-react";
 import { PlaceNotes } from "../components/PlaceNotes";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ActionPlan } from "../components/ActionPlan";
@@ -31,7 +31,6 @@ type Latest = Awaited<ReturnType<typeof diagApi.latest>>;
 
 const DOT = { bad: "bg-bad", warn: "bg-warn", info: "bg-mute", ok: "bg-ok" };
 /** Color del resplandor según el veredicto. */
-const AURA: Record<string, string> = { "bg-ok": "var(--color-ok)", "bg-warn": "var(--color-warn)", "bg-bad": "var(--color-bad)" };
 
 function Section({ title, action, children, className = "" }: { title: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -179,16 +178,15 @@ export function Dashboard({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigat
   const gpuTemp = sensors?.gpus.find((g) => g.temperature != null)?.temperature ?? null;
 
   // Lo más grave, con nombre: el veredicto dice qué pasa, no solo cuántas cosas.
-  const worst = [...findings.filter((f) => f.severity === "bad"), ...findings.filter((f) => f.severity === "warn")].slice(0, 2);
+  const worst = [...findings.filter((f) => f.severity === "bad"), ...findings.filter((f) => f.severity === "warn")].slice(0, 3);
   const verdict = !latest
-    ? { dot: "bg-mute", tone: "", text: "Este equipo aún no se ha analizado", sub: "Un diagnóstico revisa discos, estabilidad, drivers, seguridad y actualizaciones en menos de un minuto." }
+    ? { dot: "bg-mute", text: "Sin revisar todavía", sub: "La revisión mira discos, estabilidad, drivers, seguridad y actualizaciones. Tarda alrededor de un minuto." }
     : bad + warn === 0
-      ? { dot: "bg-ok", tone: "tone-ok", text: "Todo en orden", sub: `Diagnóstico ${ago(latest.timestamp)} sin problemas.` }
+      ? { dot: "bg-ok", text: "Todo en orden", sub: `Revisado ${ago(latest.timestamp)}, sin nada que atender` }
       : {
           dot: bad ? "bg-bad" : "bg-warn",
-          tone: bad ? "tone-bad" : "tone-warn",
-          text: [bad && `${bad} ${bad === 1 ? "problema" : "problemas"}`, warn && `${warn} ${warn === 1 ? "aviso" : "avisos"}`].filter(Boolean).join(" y "),
-          sub: `Según el diagnóstico ${ago(latest.timestamp)}.`,
+          text: `${[bad && `${bad} ${bad === 1 ? "problema" : "problemas"}`, warn && `${warn} ${warn === 1 ? "aviso" : "avisos"}`].filter(Boolean).join(" y ")} por atender`,
+          sub: `Revisado ${ago(latest.timestamp)}`,
         };
 
   const quickActions: { key: string; label: string; icon: typeof Brush; run: () => void; /** La acción del registro, para «Ver el comando». */ command?: string }[] = [
@@ -386,90 +384,101 @@ export function Dashboard({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigat
       () => toast("error", "No se pudo copiar."),
     );
 
+  // Modo usuario: su propio Panel, sin veredicto de técnico, sesión de servicio, informe ni gráficas.
+  if (userMode)
+    return (
+      <div className="mx-auto flex max-w-(--page-max) flex-col gap-4 px-8 py-6">
+        <AvStaleCard isAdmin={isAdmin} onNavigate={(p) => onNavigate(p)} />
+        <UserHome
+          input={userInput}
+          info={info}
+          busy={busy === "fix" ? "fix" : reviewing ? "review" : null}
+          onFix={userFix}
+          onTellTechnician={tellTechnician}
+          onReview={() => void review()}
+          onNavigate={onNavigate}
+          onChanged={() => void loadLatest()}
+        />
+      </div>
+    );
+
   return (
     <div className="mx-auto flex max-w-(--page-max) flex-col gap-5 px-8 py-6">
       <LastCrashNotice />
       {/* Antivirus caducado con Defender apagado: no sale nada si el equipo está protegido. */}
       <AvStaleCard isAdmin={isAdmin} onNavigate={(p) => onNavigate(p)} />
-      {userMode && <UserHome input={userInput} busy={busy === "fix" ? "fix" : reviewing ? "review" : null} onFix={userFix} onTellTechnician={tellTechnician} onReview={() => void review()} />}
-      {/* Veredicto */}
-      <Card className={`relative isolate flex flex-wrap items-center gap-x-6 gap-y-4 overflow-hidden px-7 py-6 ${verdict.tone}`}>
-        {prefs.aura && <span aria-hidden className="aura" style={{ background: `radial-gradient(ellipse 60% 140% at 4% 0%, color-mix(in srgb, ${AURA[verdict.dot] ?? "var(--color-mute)"} 24%, transparent), transparent 70%)` }} />}
-        <VerdictRing bad={bad} warn={warn} ok={findings.length - bad - warn} analyzed={!!latest} />
-        <div className="min-w-60 flex-1">
-          <div className="text-[26px] leading-tight font-semibold tracking-tight">{verdict.text}</div>
-          {worst.length > 0 && (
-            <ul className="mt-1.5 flex flex-col gap-0.5">
-              {worst.map((f) => (
-                <li key={f.title} className="flex min-w-0 items-center gap-2 text-[13.5px] text-ink">
-                  <span className={`size-1.5 shrink-0 rounded-full ${f.severity === "bad" ? "bg-bad" : "bg-warn"}`} />
-                  <span className="truncate">{f.title}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="mt-1 truncate text-[12.5px] text-dim">
-            {verdict.sub}
-            {latest?.securityScore != null && (
-              <>
-                {" "}
-                Seguridad{" "}
-                <button onClick={() => onNavigate("security")} className="font-medium text-ink hover:underline">
-                  {latest.securityScore}/100
-                </button>
-                .
-              </>
-            )}
+      {/* Estado del equipo: qué pasa, con nombre y con su prueba, y a dónde ir. Sin adornos. */}
+      <Card className="overflow-hidden p-0!">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4">
+          <div className="min-w-60 flex-1">
+            <div className="text-[11px] font-medium tracking-wide text-mute uppercase">Estado del equipo</div>
+            <div className="mt-0.5 flex items-center gap-2 text-lg leading-snug font-semibold">
+              <span className={`size-2 shrink-0 rounded-full ${verdict.dot}`} aria-hidden />
+              {verdict.text}
+            </div>
+            <div className="mt-0.5 text-xs text-dim">
+              {verdict.sub}
+              {latest?.securityScore != null && (
+                <>
+                  {" · "}
+                  <button onClick={() => onNavigate("security")} className="hover:text-ink hover:underline" title="Ver de dónde sale la nota">
+                    Seguridad {latest.securityScore}/100
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button kind="secondary" onClick={() => onNavigate("session")}>
+              <ClipboardCheck size={15} strokeWidth={1.6} /> Sesión de servicio
+            </Button>
+            <Button kind="secondary" onClick={() => onNavigate("report")}>
+              <FileText size={15} strokeWidth={1.6} /> Informe
+            </Button>
+            <Button
+              onClick={() => void review()}
+              disabled={reviewing}
+              title="Diagnóstico completo (discos, estabilidad, drivers, seguridad y actualizaciones) y plan de acción. Tarda alrededor de un minuto."
+            >
+              {reviewing ? <Loader2 size={15} className="animate-spin" /> : <Stethoscope size={15} strokeWidth={1.8} />}
+              {reviewing ? "Revisando…" : latest ? "Revisión completa" : "Revisar el equipo"}
+            </Button>
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button kind="secondary" onClick={() => onNavigate("session")}>
-            <ClipboardCheck size={15} strokeWidth={1.6} /> Sesión de servicio
-          </Button>
-          <Button kind="secondary" onClick={() => onNavigate("report")}>
-            <FileText size={15} strokeWidth={1.6} /> Informe
-          </Button>
-          <Button
-            onClick={() => void review()}
-            disabled={reviewing}
-            title="Diagnóstico completo (discos, estabilidad, drivers, seguridad y actualizaciones) y plan de acción. Tarda alrededor de un minuto."
-          >
-            {reviewing ? <Loader2 size={15} className="animate-spin" /> : <Stethoscope size={15} strokeWidth={1.8} />}
-            {reviewing ? "Revisando…" : latest ? "Revisión completa" : "Revisar el equipo"}
-          </Button>
-        </div>
+        {worst.length > 0 && (
+          <ul className="border-t border-line">
+            {worst.map((f) => {
+              const proof = f.proof?.[0];
+              return (
+                <li key={f.key || f.title} className="border-b border-line/60 last:border-b-0">
+                  <button type="button" onClick={() => onNavigate("diagnostics")} className="group flex w-full items-center gap-3 px-5 py-2.5 text-left hover:bg-panel-2">
+                    <TriangleAlert size={14} className={`shrink-0 ${f.severity === "bad" ? "text-bad" : "text-warn"}`} aria-label={f.severity === "bad" ? "Problema" : "Aviso"} />
+                    <span className="w-24 shrink-0 truncate text-xs text-mute">{f.area}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm text-ink">{f.title}</span>
+                      {proof && <span className="block truncate text-xs text-mute">{[proof.what, proof.when].filter(Boolean).join(" · ")}</span>}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-0.5 text-xs text-dim group-hover:text-ink">
+                      Qué hacer <ChevronRight size={13} />
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+            {bad + warn > worst.length && (
+              <li>
+                <button type="button" onClick={() => onNavigate("diagnostics")} className="w-full px-5 py-2 text-left text-xs text-dim hover:bg-panel-2 hover:text-ink">
+                  Y {bad + warn - worst.length} más en el diagnóstico
+                </button>
+              </li>
+            )}
+          </ul>
+        )}
       </Card>
 
       <NightCard />
       <PanelGrid blocks={blocks} />
     </div>
-  );
-}
-
-/**
- * El reparto del último diagnóstico en un anillo: rojo lo urgente, ámbar lo que
- * conviene, verde lo que está bien. Sin análisis, un anillo gris.
- */
-function VerdictRing({ bad, warn, ok, analyzed }: { bad: number; warn: number; ok: number; analyzed: boolean }) {
-  const total = Math.max(1, bad + warn + ok);
-  const a = (bad / total) * 100;
-  const b = a + (warn / total) * 100;
-  const ring = analyzed
-    ? `conic-gradient(var(--color-bad) 0 ${a}%, var(--color-warn) ${a}% ${b}%, var(--color-ok) ${b}% 100%)`
-    : "conic-gradient(var(--color-line-2) 0 100%)";
-  return (
-    <span className="grid size-[68px] shrink-0 place-items-center rounded-full" style={{ background: ring }} aria-hidden>
-      <span className="grid size-[54px] place-items-center rounded-full bg-panel text-center leading-none">
-        {analyzed ? (
-          <span className="font-mono text-[15px] font-semibold tabular text-ink">
-            {bad + warn}
-            <span className="block pt-0.5 font-sans text-[9.5px] font-normal text-mute">{bad + warn === 1 ? "aviso" : "avisos"}</span>
-          </span>
-        ) : (
-          <span className="text-[10px] text-mute">sin datos</span>
-        )}
-      </span>
-    </span>
   );
 }
 

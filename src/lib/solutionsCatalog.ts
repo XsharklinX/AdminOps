@@ -723,7 +723,7 @@ const CATALOG: Builtin[] = [
     problem:
       "Al conectar por Escritorio remoto da error de que no se puede contactar con el equipo, o pide credenciales y las rechaza.",
     solution: `1. Comprueba que el equipo de destino esté encendido y responda: ping a su nombre o IP.
-2. Comprueba que el puerto 3389 esté abierto (AdminOps → Puestos muestra los puertos abiertos de cada equipo).
+2. Comprueba que el puerto 3389 esté abierto (AdminOps → Equipos de la red → Listas de puestos muestra los puertos abiertos de cada equipo).
 3. En el equipo de destino, activa el Escritorio remoto (AdminOps → Acceso remoto) y comprueba que el usuario esté en el grupo «Usuarios de escritorio remoto».
 4. Windows Home no permite recibir conexiones de Escritorio remoto: solo salir. Usa AnyDesk o RustDesk en esos equipos.
 5. Si pide credenciales y las rechaza, escribe el usuario con el dominio delante: DOMINIO\\usuario, o EQUIPO\\usuario si es una cuenta local.
@@ -1138,7 +1138,7 @@ const CATALOG: Builtin[] = [
     title: "Las hojas salen cortadas, a doble cara o en color sin querer",
     problem:
       "Una impresora instalada en A4 corta los documentos en papel Carta (o al revés), otra imprime a doble cara o en color por defecto y se gasta el tóner caro. Son sus preferencias de impresión: las del usuario o las de la impresora.",
-    solution: `1. Abre las preferencias: AdminOps → Gestión → Impresoras y carpetas → «Preferencias de impresión». Sale, por impresora, el papel, las caras y el color que usa el usuario y los de la impresora para todos.
+    solution: `1. Abre las preferencias: AdminOps → Oficina → Impresoras y carpetas → «Preferencias de impresión». Sale, por impresora, el papel, las caras y el color que usa el usuario y los de la impresora para todos.
 2. Elige Carta, Oficio o A4, una o dos caras y color o blanco y negro.
 3. Déjalas fijas solo para este usuario o, en modo técnico, para todos (las impresoras de este equipo; las conectadas desde un servidor se cambian en el servidor).
 4. Quien ya había cambiado sus preferencias en su sesión conserva las suyas: cámbialas también con «Solo este usuario» en su sesión.`,

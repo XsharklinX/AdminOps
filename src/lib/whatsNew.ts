@@ -6,6 +6,9 @@ import { RELEASES } from "./changelog";
 
 /** En qué versión cambió cada pantalla o sección (clave de `navKey`). Se añade al publicar. */
 export const NEW_IN: Record<string, string> = {
+  "stations:netpcs": "1.6.2",
+  "stations:linked": "1.6.2",
+  remote: "1.6.2",
   "machine:recorder": "1.4.0",
   "machine:displays": "1.4.0",
   "machine:keyboard": "1.4.0",

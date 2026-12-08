@@ -1,0 +1,732 @@
+{
+ "2BrightSparks.SyncBackFree": {
+  "home": "https://www.2brightsparks.com/download-syncbackfree.html",
+  "mb": null,
+  "web_icon": true
+ },
+ "7zip.7zip": {
+  "home": "https://7-zip.org/download.html",
+  "mb": 1.9,
+  "web_icon": false
+ },
+ "9NKSQGP7F2NH": {
+  "home": "http://whatsapp.com/",
+  "mb": null,
+  "web_icon": false
+ },
+ "Adobe.Acrobat.Reader.64-bit": {
+  "home": null,
+  "mb": 766.4,
+  "web_icon": false
+ },
+ "AnyDesk.AnyDesk": {
+  "home": null,
+  "mb": 8.3,
+  "web_icon": false
+ },
+ "Apache.OpenOffice": {
+  "home": "https://www.openoffice.org/",
+  "mb": 136.6,
+  "web_icon": true
+ },
+ "Asus.ArmouryCrate": {
+  "home": "https://www.asus.com/supportonly/armoury%20crate/helpdesk_download/",
+  "mb": 2.2,
+  "web_icon": true
+ },
+ "Audacity.Audacity": {
+  "home": "https://www.audacityteam.org/",
+  "mb": 47.5,
+  "web_icon": true
+ },
+ "AutoHotkey.AutoHotkey": {
+  "home": null,
+  "mb": 3.7,
+  "web_icon": false
+ },
+ "Balena.Etcher": {
+  "home": "https://etcher.balena.io/",
+  "mb": 261.5,
+  "web_icon": true
+ },
+ "Bandisoft.Bandizip": {
+  "home": "https://www.bandisoft.com/bandizip/",
+  "mb": 7.1,
+  "web_icon": true
+ },
+ "Bitwarden.Bitwarden": {
+  "home": "https://bitwarden.com/",
+  "mb": 199.1,
+  "web_icon": true
+ },
+ "BleachBit.BleachBit": {
+  "home": "https://www.bleachbit.org/",
+  "mb": 14.4,
+  "web_icon": false
+ },
+ "BlenderFoundation.Blender": {
+  "home": null,
+  "mb": 365.8,
+  "web_icon": false
+ },
+ "Brave.Brave": {
+  "home": null,
+  "mb": null,
+  "web_icon": false
+ },
+ "Brother.iPrintScan": {
+  "home": "https://www.brother.com/apps/wp/index_pc.htm",
+  "mb": 371.3,
+  "web_icon": true
+ },
+ "CPUID.CPU-Z": {
+  "home": "https://www.cpuid.com/softwares/cpu-z.html",
+  "mb": 4.6,
+  "web_icon": false
+ },
+ "CPUID.HWMonitor": {
+  "home": "https://www.cpuid.com/softwares/hwmonitor.html",
+  "mb": 3.5,
+  "web_icon": false
+ },
+ "Citrix.Workspace": {
+  "home": "https://www.citrix.com/platform/receiver.html",
+  "mb": 441.7,
+  "web_icon": true
+ },
+ "CodeSector.TeraCopy": {
+  "home": "https://codesector.com/teracopy",
+  "mb": 14.7,
+  "web_icon": true
+ },
+ "CodecGuide.K-LiteCodecPack.Standard": {
+  "home": "https://codecguide.com/download_k-lite_codec_pack_standard.htm",
+  "mb": 37.7,
+  "web_icon": false
+ },
+ "Corsair.iCUE.5": {
+  "home": null,
+  "mb": 3.2,
+  "web_icon": false
+ },
+ "CrystalDewWorld.CrystalDiskInfo": {
+  "home": "https://crystalmark.info/en/software/crystaldiskinfo/",
+  "mb": 0.1,
+  "web_icon": true
+ },
+ "CrystalDewWorld.CrystalDiskMark": {
+  "home": "https://crystalmark.info/en/software/crystaldiskmark/",
+  "mb": 0.1,
+  "web_icon": true
+ },
+ "Cyanfish.NAPS2": {
+  "home": "https://www.naps2.com/",
+  "mb": 63.4,
+  "web_icon": true
+ },
+ "DBeaver.DBeaver.Community": {
+  "home": "https://dbeaver.io/download/",
+  "mb": 111.0,
+  "web_icon": true
+ },
+ "Daum.PotPlayer": {
+  "home": "https://potplayer.tv/",
+  "mb": 48.9,
+  "web_icon": true
+ },
+ "Dell.CommandUpdate": {
+  "home": "https://www.dell.com/",
+  "mb": 86.6,
+  "web_icon": true
+ },
+ "Devolutions.RemoteDesktopManager": {
+  "home": "https://remotedesktopmanager.com/",
+  "mb": 356.2,
+  "web_icon": true
+ },
+ "Discord.Discord": {
+  "home": "https://discord.com/download",
+  "mb": 156.1,
+  "web_icon": true
+ },
+ "DisplayLink.GraphicsDriver": {
+  "home": "https://www.synaptics.com/products/displaylink-graphics",
+  "mb": 51.0,
+  "web_icon": true
+ },
+ "DominikReichl.KeePass": {
+  "home": "https://keepass.info/",
+  "mb": 0.1,
+  "web_icon": true
+ },
+ "Dropbox.Dropbox": {
+  "home": "https://www.dropbox.com/",
+  "mb": 305.6,
+  "web_icon": true
+ },
+ "Duplicati.Duplicati": {
+  "home": "https://www.duplicati.com/",
+  "mb": 105.1,
+  "web_icon": false
+ },
+ "EclipseAdoptium.Temurin.21.JRE": {
+  "home": "https://adoptium.net/",
+  "mb": 33.4,
+  "web_icon": true
+ },
+ "ElectronicArts.EADesktop": {
+  "home": "https://www.ea.com/ea-app",
+  "mb": 2.0,
+  "web_icon": true
+ },
+ "EpicGames.EpicGamesLauncher": {
+  "home": "https://epicgames.com/download",
+  "mb": 252.0,
+  "web_icon": true
+ },
+ "Famatech.AdvancedIPScanner": {
+  "home": "https://www.advanced-ip-scanner.com/",
+  "mb": 20.1,
+  "web_icon": false
+ },
+ "Flameshot.Flameshot": {
+  "home": "https://flameshot.org/",
+  "mb": 18.2,
+  "web_icon": true
+ },
+ "Foxit.FoxitReader": {
+  "home": "https://www.foxitsoftware.com/pdf-reader/",
+  "mb": 354.0,
+  "web_icon": true
+ },
+ "GIMP.GIMP.3": {
+  "home": "https://www.gimp.org/downloads/",
+  "mb": 177.2,
+  "web_icon": true
+ },
+ "GOG.Galaxy": {
+  "home": "https://www.gog.com/galaxy",
+  "mb": 326.4,
+  "web_icon": true
+ },
+ "Git.Git": {
+  "home": "https://gitforwindows.org/",
+  "mb": 71.8,
+  "web_icon": false
+ },
+ "GlennDelahoy.SnappyDriverInstallerOrigin": {
+  "home": "https://www.glenn.delahoy.com/snappy-driver-installer-origin/",
+  "mb": 11.2,
+  "web_icon": true
+ },
+ "Google.Chrome": {
+  "home": "https://www.google.com/chrome/",
+  "mb": 168.1,
+  "web_icon": true
+ },
+ "Google.GoogleDrive": {
+  "home": "https://workspace.google.com/products/drive/",
+  "mb": 267.8,
+  "web_icon": false
+ },
+ "Greenshot.Greenshot": {
+  "home": "https://getgreenshot.org/",
+  "mb": 3.8,
+  "web_icon": true
+ },
+ "Gyan.FFmpeg": {
+  "home": "https://www.gyan.dev/ffmpeg/builds/",
+  "mb": 252.0,
+  "web_icon": true
+ },
+ "HP.ImageAssistant": {
+  "home": "https://ftp.ext.hp.com/pub/caps-softpaq/cmit/HPIA.html",
+  "mb": 6.8,
+  "web_icon": false
+ },
+ "HandBrake.HandBrake": {
+  "home": "https://handbrake.fr/",
+  "mb": 24.2,
+  "web_icon": true
+ },
+ "Inkscape.Inkscape": {
+  "home": "https://inkscape.org/release/",
+  "mb": 162.4,
+  "web_icon": true
+ },
+ "Insecure.Nmap": {
+  "home": "https://nmap.org",
+  "mb": 25.7,
+  "web_icon": false
+ },
+ "Intel.IntelDriverAndSupportAssistant": {
+  "home": null,
+  "mb": 8.3,
+  "web_icon": false
+ },
+ "IrfanSkiljan.IrfanView": {
+  "home": "https://www.irfanview.com/",
+  "mb": 4.3,
+  "web_icon": true
+ },
+ "JAMSoftware.TreeSize.Free": {
+  "home": "https://www.jam-software.com/treesize_free",
+  "mb": 15.5,
+  "web_icon": true
+ },
+ "JGraph.Draw": {
+  "home": "https://github.com/jgraph/drawio-desktop",
+  "mb": 145.1,
+  "web_icon": true
+ },
+ "Jabra.Direct": {
+  "home": "https://www.jabra.com/software-and-services/jabra-direct",
+  "mb": 172.8,
+  "web_icon": true
+ },
+ "KDE.Krita": {
+  "home": "https://krita.org/",
+  "mb": 158.0,
+  "web_icon": true
+ },
+ "KeePassXCTeam.KeePassXC": {
+  "home": "https://keepassxc.org/",
+  "mb": 66.2,
+  "web_icon": true
+ },
+ "Klocman.BulkCrapUninstaller": {
+  "home": "https://www.bcuninstaller.com/",
+  "mb": 9.0,
+  "web_icon": true
+ },
+ "Lenovo.SystemUpdate": {
+  "home": null,
+  "mb": 8.9,
+  "web_icon": false
+ },
+ "Logitech.GHUB": {
+  "home": "https://support.logi.com/hc/en-us/articles/360025298133",
+  "mb": 68.0,
+  "web_icon": true
+ },
+ "Logitech.OptionsPlus": {
+  "home": "https://www.logitech.com/software/logi-options-plus",
+  "mb": 47.9,
+  "web_icon": true
+ },
+ "M2Team.NanaZip": {
+  "home": "https://github.com/M2Team/NanaZip",
+  "mb": 11.7,
+  "web_icon": true
+ },
+ "MSI.MSICenter": {
+  "home": null,
+  "mb": 567.6,
+  "web_icon": false
+ },
+ "Malwarebytes.Malwarebytes": {
+  "home": "https://www.malwarebytes.com/mwb-download",
+  "mb": 410.8,
+  "web_icon": true
+ },
+ "Microsoft.DirectX": {
+  "home": "https://www.microsoft.com/en-gb/download/details.aspx?id=35",
+  "mb": 55.7,
+  "web_icon": true
+ },
+ "Microsoft.DotNet.DesktopRuntime.10": {
+  "home": "https://dotnet.microsoft.com",
+  "mb": 57.3,
+  "web_icon": false
+ },
+ "Microsoft.DotNet.DesktopRuntime.6": {
+  "home": "https://dotnet.microsoft.com/en-us/download/dotnet/6.0",
+  "mb": 54.7,
+  "web_icon": false
+ },
+ "Microsoft.DotNet.DesktopRuntime.8": {
+  "home": "https://dotnet.microsoft.com",
+  "mb": 55.7,
+  "web_icon": false
+ },
+ "Microsoft.DotNet.DesktopRuntime.9": {
+  "home": "https://dotnet.microsoft.com",
+  "mb": 57.9,
+  "web_icon": false
+ },
+ "Microsoft.Edge": {
+  "home": "https://www.microsoft.com/en-us/edge",
+  "mb": 205.5,
+  "web_icon": true
+ },
+ "Microsoft.EdgeWebView2Runtime": {
+  "home": "https://developer.microsoft.com/microsoft-edge/webview2/",
+  "mb": 280.5,
+  "web_icon": true
+ },
+ "Microsoft.Office": {
+  "home": "https://www.office.com/",
+  "mb": 6.7,
+  "web_icon": true
+ },
+ "Microsoft.OneDrive": {
+  "home": "https://www.microsoft.com/microsoft-365/onedrive/download",
+  "mb": 142.7,
+  "web_icon": true
+ },
+ "Microsoft.PowerBI": {
+  "home": "https://www.microsoft.com/power-platform/products/power-bi/",
+  "mb": 686.9,
+  "web_icon": true
+ },
+ "Microsoft.PowerShell": {
+  "home": "https://microsoft.com/PowerShell",
+  "mb": 352.0,
+  "web_icon": true
+ },
+ "Microsoft.PowerToys": {
+  "home": "https://github.com/microsoft/PowerToys",
+  "mb": 308.9,
+  "web_icon": true
+ },
+ "Microsoft.RemoteDesktopClient": {
+  "home": "https://learn.microsoft.com/azure/virtual-desktop/users/connect-windows",
+  "mb": 62.3,
+  "web_icon": true
+ },
+ "Microsoft.SQLServerManagementStudio": {
+  "home": "https://learn.microsoft.com/en-US/sql/ssms/download-sql-server-management-studio-ssms",
+  "mb": 472.9,
+  "web_icon": true
+ },
+ "Microsoft.Sysinternals.Autoruns": {
+  "home": "https://learn.microsoft.com/en-us/sysinternals/downloads/autoruns",
+  "mb": 3.0,
+  "web_icon": true
+ },
+ "Microsoft.Sysinternals.ProcessExplorer": {
+  "home": "https://learn.microsoft.com/en-us/sysinternals/downloads/process-explorer",
+  "mb": 3.7,
+  "web_icon": true
+ },
+ "Microsoft.Sysinternals.ProcessMonitor": {
+  "home": "https://learn.microsoft.com/en-us/sysinternals/downloads/procmon",
+  "mb": 3.1,
+  "web_icon": true
+ },
+ "Microsoft.Teams": {
+  "home": "https://www.microsoft.com/microsoft-teams/group-chat-software",
+  "mb": 274.2,
+  "web_icon": true
+ },
+ "Microsoft.VCRedist.2015+.x64": {
+  "home": "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist",
+  "mb": 18.0,
+  "web_icon": true
+ },
+ "Microsoft.VCRedist.2015+.x86": {
+  "home": "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist",
+  "mb": 6.6,
+  "web_icon": true
+ },
+ "Microsoft.VisualStudioCode": {
+  "home": null,
+  "mb": null,
+  "web_icon": false
+ },
+ "Microsoft.WindowsApp": {
+  "home": "https://learn.microsoft.com/windows-app/overview",
+  "mb": 316.6,
+  "web_icon": true
+ },
+ "Microsoft.WindowsTerminal": {
+  "home": "https://docs.microsoft.com/windows/terminal",
+  "mb": 22.7,
+  "web_icon": true
+ },
+ "Mozilla.Firefox": {
+  "home": "https://www.mozilla.org/firefox/",
+  "mb": 92.0,
+  "web_icon": true
+ },
+ "Mozilla.Firefox.ESR": {
+  "home": "https://www.mozilla.org/firefox/enterprise/",
+  "mb": 86.2,
+  "web_icon": true
+ },
+ "Mozilla.Thunderbird": {
+  "home": "https://www.thunderbird.net/",
+  "mb": 84.7,
+  "web_icon": true
+ },
+ "Nextcloud.NextcloudDesktop": {
+  "home": "https://nextcloud.com/",
+  "mb": 60.0,
+  "web_icon": true
+ },
+ "Notepad++.Notepad++": {
+  "home": "https://notepad-plus-plus.org/",
+  "mb": 7.6,
+  "web_icon": true
+ },
+ "Notion.Notion": {
+  "home": "https://www.notion.com/",
+  "mb": 112.9,
+  "web_icon": true
+ },
+ "OBSProject.OBSStudio": {
+  "home": "https://obsproject.com/",
+  "mb": 184.8,
+  "web_icon": true
+ },
+ "ONLYOFFICE.DesktopEditors": {
+  "home": "https://www.onlyoffice.com/en/desktop.aspx",
+  "mb": 286.0,
+  "web_icon": true
+ },
+ "Obsidian.Obsidian": {
+  "home": "https://obsidian.md/",
+  "mb": 323.7,
+  "web_icon": false
+ },
+ "Omnissa.HorizonClient": {
+  "home": "https://customerconnect.omnissa.com/downloads/info/slug/desktop_end_user_computing/omnissa_horizon_clients/8",
+  "mb": 343.5,
+  "web_icon": false
+ },
+ "OpenJS.NodeJS.LTS": {
+  "home": "https://nodejs.org/",
+  "mb": 34.8,
+  "web_icon": true
+ },
+ "OpenVPNTechnologies.OpenVPN": {
+  "home": "https://openvpn.net/community/",
+  "mb": 5.6,
+  "web_icon": true
+ },
+ "OpenVPNTechnologies.OpenVPNConnect": {
+  "home": "https://openvpn.net/client/",
+  "mb": 119.6,
+  "web_icon": true
+ },
+ "Opera.Opera": {
+  "home": "https://www.opera.com/browsers/opera",
+  "mb": 140.3,
+  "web_icon": true
+ },
+ "Opera.OperaGX": {
+  "home": "https://www.opera.com/gx",
+  "mb": 184.7,
+  "web_icon": true
+ },
+ "Oracle.JavaRuntimeEnvironment": {
+  "home": "https://www.oracle.com/",
+  "mb": 75.3,
+  "web_icon": true
+ },
+ "PDFArranger.PDFArranger": {
+  "home": "https://github.com/pdfarranger/pdfarranger",
+  "mb": 60.4,
+  "web_icon": true
+ },
+ "PDFsam.PDFsam": {
+  "home": "https://pdfsam.org/pdfsam-basic/",
+  "mb": 92.5,
+  "web_icon": true
+ },
+ "Piriform.Recuva": {
+  "home": "https://www.ccleaner.com/recuva",
+  "mb": 24.5,
+  "web_icon": true
+ },
+ "Piriform.Speccy": {
+  "home": "https://www.ccleaner.com/speccy",
+  "mb": 20.5,
+  "web_icon": true
+ },
+ "Poly.PlantronicsHub": {
+  "home": "https://www.poly.com/us/en/support/downloads-apps/hub-desktop",
+  "mb": 125.3,
+  "web_icon": true
+ },
+ "Postman.Postman": {
+  "home": "https://www.postman.com/downloads/",
+  "mb": null,
+  "web_icon": true
+ },
+ "PuTTY.PuTTY": {
+  "home": "https://www.chiark.greenend.org.uk/~sgtatham/putty/",
+  "mb": 3.7,
+  "web_icon": false
+ },
+ "Python.Python.3.12": {
+  "home": "https://www.python.org/",
+  "mb": 25.7,
+  "web_icon": true
+ },
+ "Python.Python.3.13": {
+  "home": "https://www.python.org/",
+  "mb": 28.6,
+  "web_icon": true
+ },
+ "RARLab.WinRAR": {
+  "home": "https://www.win-rar.com/",
+  "mb": 3.6,
+  "web_icon": false
+ },
+ "REALiX.HWiNFO": {
+  "home": "https://www.hwinfo.com/download/",
+  "mb": 20.3,
+  "web_icon": true
+ },
+ "RazerInc.RazerInstaller.Synapse4": {
+  "home": null,
+  "mb": 14.2,
+  "web_icon": false
+ },
+ "RealVNC.VNCViewer": {
+  "home": "https://www.realvnc.com/connect/download/viewer/",
+  "mb": null,
+  "web_icon": true
+ },
+ "Rufus.Rufus": {
+  "home": "https://rufus.ie/",
+  "mb": 1.9,
+  "web_icon": true
+ },
+ "ShareX.ShareX": {
+  "home": "https://getsharex.com/",
+  "mb": 160.4,
+  "web_icon": true
+ },
+ "Skillbrains.Lightshot": {
+  "home": "https://app.prntscr.com/en",
+  "mb": 2.7,
+  "web_icon": true
+ },
+ "SlackTechnologies.Slack": {
+  "home": "https://slack.com/",
+  "mb": 159.1,
+  "web_icon": true
+ },
+ "Spotify.Spotify": {
+  "home": "https://www.spotify.com/download/windows/",
+  "mb": 156.4,
+  "web_icon": true
+ },
+ "SumatraPDF.SumatraPDF": {
+  "home": "https://github.com/sumatrapdfreader/sumatrapdf",
+  "mb": 10.6,
+  "web_icon": true
+ },
+ "TeamViewer.TeamViewer": {
+  "home": "https://www.teamviewer.com/en/download/windows/",
+  "mb": 88.9,
+  "web_icon": true
+ },
+ "TechPowerUp.GPU-Z": {
+  "home": "https://www.techpowerup.com/gpuz/",
+  "mb": null,
+  "web_icon": false
+ },
+ "Telegram.TelegramDesktop": {
+  "home": "https://desktop.telegram.org/",
+  "mb": 67.0,
+  "web_icon": true
+ },
+ "TheDocumentFoundation.LibreOffice": {
+  "home": "https://www.libreoffice.org/",
+  "mb": 358.9,
+  "web_icon": true
+ },
+ "TorProject.TorBrowser": {
+  "home": "https://www.torproject.org/",
+  "mb": 120.7,
+  "web_icon": true
+ },
+ "TrackerSoftware.PDF-XChangeEditor": {
+  "home": "https://www.pdf-xchange.com/product/pdf-xchange-editor",
+  "mb": 383.4,
+  "web_icon": true
+ },
+ "Ubisoft.Connect": {
+  "home": "https://ubisoftconnect.com/",
+  "mb": 251.0,
+  "web_icon": true
+ },
+ "Valve.Steam": {
+  "home": "https://store.steampowered.com/about/",
+  "mb": 2.3,
+  "web_icon": true
+ },
+ "Veeam.VeeamAgent": {
+  "home": "https://www.veeam.com/products/free/microsoft-windows.html",
+  "mb": 172.6,
+  "web_icon": true
+ },
+ "Ventoy.Ventoy": {
+  "home": "https://www.ventoy.net/",
+  "mb": 15.9,
+  "web_icon": true
+ },
+ "VideoLAN.VLC": {
+  "home": null,
+  "mb": null,
+  "web_icon": false
+ },
+ "Vivaldi.Vivaldi": {
+  "home": "https://vivaldi.com/desktop/",
+  "mb": 152.8,
+  "web_icon": true
+ },
+ "WinDirStat.WinDirStat": {
+  "home": "https://github.com/windirstat/windirstat/releases/",
+  "mb": 2.4,
+  "web_icon": true
+ },
+ "WinMerge.WinMerge": {
+  "home": "https://winmerge.org/",
+  "mb": 17.9,
+  "web_icon": false
+ },
+ "WinSCP.WinSCP": {
+  "home": "https://winscp.net/",
+  "mb": 0.1,
+  "web_icon": true
+ },
+ "WiresharkFoundation.Wireshark": {
+  "home": "https://www.wireshark.org/",
+  "mb": 76.7,
+  "web_icon": true
+ },
+ "Zoom.Zoom": {
+  "home": "https://zoom.us/",
+  "mb": 210.8,
+  "web_icon": true
+ },
+ "angryziber.AngryIPScanner": {
+  "home": "https://angryip.org/",
+  "mb": 24.0,
+  "web_icon": true
+ },
+ "geeksoftwareGmbH.PDF24Creator": {
+  "home": "https://www.pdf24.org/en/",
+  "mb": 494.2,
+  "web_icon": true
+ },
+ "mRemoteNG.mRemoteNG": {
+  "home": "https://mremoteng.org/download",
+  "mb": 41.6,
+  "web_icon": true
+ },
+ "qBittorrent.qBittorrent": {
+  "home": "https://www.qbittorrent.org/",
+  "mb": 0.1,
+  "web_icon": true
+ },
+ "voidtools.Everything": {
+  "home": "https://www.voidtools.com/",
+  "mb": 2.2,
+  "web_icon": true
+ }
+}

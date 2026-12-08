@@ -57,6 +57,44 @@ struct Catalog {
 
 static CAT: LazyLock<Catalog> = LazyLock::new(|| toml::from_str(CATALOG).expect("tools/apps.toml inválido"));
 
+/// El programa es uno del catálogo de fábrica (por su id de winget).
+pub(crate) fn in_catalog(id: &str) -> bool {
+    CAT.app.iter().any(|a| a.id == id)
+}
+
+/// El nombre de un programa del catálogo de fábrica.
+pub(crate) fn catalog_name(id: &str) -> Option<String> {
+    CAT.app.iter().find(|a| a.id == id).map(|a| a.name.clone())
+}
+
+/// Instala un programa para quien no es administrador («Programas de la oficina»): mismo winget que la pantalla de
+/// Instalar, pero sin dejar que Windows pida administrador (`RunAsInvoker`): el que lo necesite falla y se dice.
+pub(crate) fn install_for_user(app: &tauri::AppHandle, id: &str, name: &str) -> Result<String, String> {
+    if !valid_id(id) {
+        return Err("Identificador no válido.".into());
+    }
+    let task = Task::new(app, "install-apps:usuario");
+    task.step(format!("Instalando {name}…"));
+    let source = source_for(id);
+    let script = format!(
+        "$env:__COMPAT_LAYER = 'RunAsInvoker'\n$o = winget install --id '{id}' --exact --silent --source {source} --accept-package-agreements \
+         --accept-source-agreements --disable-interactivity | Out-String\n$o\n\"EXIT:$LASTEXITCODE\""
+    );
+    let _winget = crate::installq::winget_lock();
+    let r = crate::ps::powershell_opts(&script, task.opts(Some(Duration::from_secs(30 * 60)))).map_err(winget_missing).and_then(|out| {
+        let (code, last) = outcome(&out);
+        match code {
+            Some(0) => Ok("Instalado".to_string()),
+            Some(REBOOT_REQUIRED) => Ok("Instalado: reinicia el equipo para terminar".to_string()),
+            Some(UPDATE_NOT_APPLICABLE | ALREADY_INSTALLED) => Ok("Ya estaba instalado".to_string()),
+            _ if crate::userpanel::needs_admin(code, &out) => Err(crate::userpanel::NEEDS_ADMIN.to_string()),
+            _ => Err(if last.is_empty() { format!("No se pudo instalar (winget terminó con código {code:?}).") } else { crate::escalate::scrub(&last) }),
+        }
+    });
+    invalidate_installed();
+    r
+}
+
 /// Lista propia del técnico. Guarda nombre y origen de cada programa porque
 /// puede incluir programas que no están en el catálogo.
 #[derive(Serialize, Deserialize, Clone, Debug)]

@@ -94,6 +94,10 @@ mod portals;
 mod printers;
 mod printvendor;
 mod processes;
+mod progicons;
+mod userpanel;
+mod remoteready;
+mod link;
 mod programs;
 mod security;
 mod software;
@@ -230,7 +234,9 @@ pub fn run() {
         // Si el arranque de este usuario apunta a un AdminOps que ya no está, se quita.
         rocketplus::drop_stale_startup();
     }
-    let orphans = if rocket_only { 0 } else { boottime::step("Navegador de sesiones anteriores", webview_orphans::kill_orphans) };
+    // `--link-service`: el enlace del equipo, sin ventanas (lo lanza la tarea del sistema). No toca nada del usuario.
+    let link_service = args.iter().any(|a| a == "--link-service");
+    let orphans = if rocket_only || link_service { 0 } else { boottime::step("Navegador de sesiones anteriores", webview_orphans::kill_orphans) };
     if orphans > 0 {
         std::env::set_var("ADMINOPS_ORPHANS", orphans.to_string());
     }
@@ -240,6 +246,9 @@ pub fn run() {
     }
 
     let context = boottime::step("Configuración de la ventana", || tauri::generate_context!());
+    if link_service {
+        std::process::exit(link::service::run(context));
+    }
     // Intranets de la empresa (p. ej. *.empresa.local): el navegador interno entra
     // con la cuenta de Windows sin pedir usuario y contraseña. Solo los dominios
     // de los portales del técnico. Mismos argumentos para todas las vistas: WebView2
@@ -343,6 +352,8 @@ pub fn run() {
             }
             let state =boottime::step("Catálogo de ajustes e historial", || tweaks::TweakState::new(app.handle()));
             app.manage(state);
+            // El enlace entre equipos lo atiende quien esté abierto: la app o solo la barra.
+            link::start(app.handle().clone());
             if rocketplus::rocket_only() {
                 // Apagado (o dentro de la app) en Ajustes: el del inicio de sesión no se queda.
                 if workflow::settings(app.handle()).rocket != "desktop" {
@@ -697,6 +708,37 @@ pub fn run() {
             netusage::netusage_snapshot,
             netusage::netusage_stop,
             netusage::netusage_icon,
+            progicons::program_icons,
+            progicons::appx_icons,
+            userpanel::user_panel_get,
+            userpanel::user_panel_set,
+            userpanel::user_app_install,
+            remoteready::remote_ready_status,
+            remoteready::remote_ready_apply,
+            remoteready::remote_ready_revert,
+            link::link_status,
+            link::link_set_accept,
+            link::link_pair,
+            link::link_pair_cancel,
+            link::link_pair_answer,
+            link::link_remove,
+            link::link_call,
+            link::link_send_file,
+            link::board::link_board,
+            link::board::link_history,
+            link::board::link_watch,
+            link::board::link_wake,
+            link::desk::link_done_log,
+            link::desk::link_help_state,
+            link::desk::link_help_ask,
+            link::desk::link_help_cancel,
+            link::desk::link_net_check,
+            link::desk::link_net_private,
+            link::service::link_service_state,
+            link::service::link_service_set,
+            link::link_trust_state,
+            link::link_tech_mark,
+            link::link_trust_clear,
             faultrec::faultrec_monitors,
             faultrec::faultrec_start,
             faultrec::faultrec_status,

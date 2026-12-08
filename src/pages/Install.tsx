@@ -1,4 +1,4 @@
-import { Building2, Download, Eye, EyeOff, ListPlus, Loader2, PackagePlus, Plus, RefreshCw, Search, SlidersHorizontal, Trash2, TriangleAlert } from "lucide-react";
+import { Building2, Download, Eye, EyeOff, LayoutGrid, List, ListPlus, Loader2, PackagePlus, Plus, RefreshCw, Search, SlidersHorizontal, Trash2, TriangleAlert, X } from "lucide-react";
 import { bytes } from "../lib/format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useConfirm, useToast } from "../components/feedback";
@@ -7,26 +7,29 @@ import { WingetDoctor } from "../components/WingetDoctor";
 import { TaskStatus } from "../components/TaskStatus";
 import { Button, ErrorState, Loading, Modal, inputClass, softBtn, Notice } from "../components/ui";
 import { appsApi, installQueueApi, logQuietly, onInstallItem, type AppCatalog, type CatalogApp, type CatalogView, type InstallItem } from "../lib/api";
+import { AppIcon, forgetProgramIcons } from "../components/AppIcon";
+import { APP_ABOUT, APP_CATEGORY } from "../lib/appAbout";
 import { catalogCounts, isVisible } from "../lib/catalogView";
+import { setPrefs, usePrefs } from "../lib/prefs";
+import sizes from "../assets/app-sizes.json";
 import { isFinished, mergeItem, summaryText } from "../lib/installQueue";
 
-const CATEGORY: Record<string, string> = {
-  browser: "Navegadores",
-  compress: "Compresión",
-  media: "Multimedia",
-  chat: "Comunicación",
-  remote: "Control remoto",
-  vpn: "VPN y escritorios de la empresa",
-  office: "Oficina, PDF y nube",
-  utils: "Utilidades",
-  tech: "Herramientas del técnico",
-  security: "Seguridad",
-  backup: "Copias de seguridad",
-  drivers: "Drivers y utilidades del fabricante",
-  runtime: "Componentes",
-  games: "Juegos",
-  dev: "Desarrollo",
-};
+
+/** «descarga de 110 MB»: lo que baja winget, medido al preparar el catálogo. */
+const SIZES = sizes as Record<string, number>;
+export function downloadSize(id: string): string | null {
+  const mb = SIZES[id.toLowerCase()];
+  if (!mb) return null;
+  return mb >= 1000 ? `${(mb / 1024).toLocaleString("es", { maximumFractionDigits: 1 })} GB` : `${Math.max(1, Math.round(mb)).toLocaleString("es")} MB`;
+}
+
+/** Una lista abierta para ver qué trae antes de instalarla. */
+interface OpenList {
+  id: string;
+  name: string;
+  description?: string;
+  apps: CatalogApp[];
+}
 
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -49,6 +52,8 @@ export function Install({ isAdmin }: { isAdmin: boolean }) {
   const [hideInstalled, setHideInstalled] = useState(false);
   /** Eligiendo qué enseña el catálogo: los programas se ocultan o se muestran al pulsarlos. */
   const [customizing, setCustomizing] = useState(false);
+  const [openList, setOpenList] = useState<OpenList | null>(null);
+  const cards = !!usePrefs().installCards;
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
 
@@ -101,14 +106,14 @@ export function Install({ isAdmin }: { isAdmin: boolean }) {
     }
   };
 
-  const install = async () => {
+  const install = async (apps: CatalogApp[] = selected) => {
     // Antes de una instalación larga: red, espacio, winget y permisos. Vale más
     // avisar ahora que dejar el equipo del cliente a medio hacer.
     setChecking(true);
-    const pre = await appsApi.preflight(selected.length).catch(() => null);
+    const pre = await appsApi.preflight(apps.length).catch(() => null);
     setChecking(false);
     const ok = await confirm({
-      title: `Instalar ${selected.length} programas`,
+      title: apps.length === 1 ? `Instalar ${apps[0].name}` : `Instalar ${apps.length} programas`,
       body: (
         <>
           {pre && pre.warnings.length > 0 && (
@@ -131,7 +136,7 @@ export function Install({ isAdmin }: { isAdmin: boolean }) {
     });
     if (!ok) return;
     try {
-      setQueue(await installQueueApi.enqueue(selected));
+      setQueue(await installQueueApi.enqueue(apps));
     } catch (e) {
       toast("error", String(e));
     }
@@ -157,6 +162,8 @@ export function Install({ isAdmin }: { isAdmin: boolean }) {
   useEffect(() => {
     if (wasRunning.current && !running) {
       loadInstalled();
+      // Lo recién instalado ya tiene su icono de verdad.
+      forgetProgramIcons();
       const summary = summaryText(queue);
       if (summary) toast(queue.some((i) => i.state === "failed") ? "info" : "ok", summary);
     }
@@ -194,7 +201,7 @@ export function Install({ isAdmin }: { isAdmin: boolean }) {
   // Al buscar, lo oculto que coincide se ofrece aparte: no se pierde nada por ocultarlo.
   const hiddenMatches = q && !customizing ? catalog.apps.filter((a) => matches(a) && !isVisible(a, view)) : [];
   const counts = catalogCounts(catalog.apps, view);
-  const categories = Object.keys(CATEGORY)
+  const categories = Object.keys(APP_CATEGORY)
     .map((c) => ({ id: c, apps: pool.filter((a) => a.category === c) }))
     .filter((g) => g.apps.length);
   const groups = categories.filter((g) => category === null || g.id === category);
@@ -220,8 +227,34 @@ export function Install({ isAdmin }: { isAdmin: boolean }) {
           }`}
         >
           {byHand || byCategory ? <EyeOff size={13} className="shrink-0" /> : <Eye size={13} className="shrink-0 text-neon" />}
+          <AppIcon name={a.name} id={a.id} size={18} className={off ? "opacity-50" : ""} />
           <span className={`truncate ${byHand || byCategory ? "line-through" : ""}`}>{a.name}</span>
           {byBusiness && !byHand && !byCategory && <span className="ml-auto shrink-0 rounded border border-line px-1 text-[10px] text-mute">uso personal</span>}
+        </button>
+      );
+    }
+    if (cards) {
+      const about = APP_ABOUT[a.id];
+      const size = downloadSize(a.id);
+      return (
+        <button
+          key={a.id}
+          onClick={() => toggle(a)}
+          disabled={running}
+          aria-pressed={on}
+          title={`${a.id}${a.source === "msstore" ? " · Microsoft Store" : ""}${inst ? " · ya instalado (se actualizará si hay versión nueva)" : ""}`}
+          className={`flex items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors ${
+            on ? "border-neon/60 bg-neon/10" : off ? "border-dashed border-line hover:border-line-2" : "border-line bg-panel hover:border-line-2"
+          }`}
+        >
+          <AppIcon name={a.name} id={a.id} size={36} className="mt-0.5" />
+          <span className="min-w-0 flex-1">
+            <span className={`block truncate text-sm font-medium ${on ? "text-neon" : off ? "text-dim" : "text-ink"}`}>{a.name}</span>
+            <span className="line-clamp-2 text-xs text-mute">{about || (a.source === "msstore" ? "Microsoft Store" : "winget")}</span>
+            {size && <span className="block text-[11px] text-dim">descarga de {size}</span>}
+          </span>
+          {inst && <span className="shrink-0 rounded-full border border-ok/40 px-2 py-0.5 text-[11px] text-ok">instalado</span>}
+          <input type="checkbox" readOnly checked={on} tabIndex={-1} className="pointer-events-none size-4 shrink-0 accent-[var(--color-neon)]" />
         </button>
       );
     }
@@ -236,11 +269,28 @@ export function Install({ isAdmin }: { isAdmin: boolean }) {
         }`}
       >
         <input type="checkbox" readOnly checked={on} className="pointer-events-none size-3.5 accent-[var(--color-neon)]" />
+        <AppIcon name={a.name} id={a.id} size={18} />
         <span className="truncate">{a.name}</span>
         {inst && <span className="ml-auto shrink-0 rounded border border-ok/40 px-1 text-[10px] text-ok">instalado</span>}
       </button>
     );
   };
+
+  /** La rejilla de programas: más ancha en tarjetas, que llevan icono grande y descripción. */
+  const gridClass = cards && !customizing ? "grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3" : "grid grid-cols-2 gap-1.5 md:grid-cols-3 xl:grid-cols-4";
+
+  /** Los primeros iconos de una lista y cuántos más trae. */
+  const iconRow = (apps: CatalogApp[]) => (
+    <span className="mt-1.5 flex items-center gap-1">
+      {apps.slice(0, 5).map((a) => (
+        <AppIcon key={a.id} name={a.name} id={a.id} size={18} />
+      ))}
+      {apps.length > 5 && <span className="ml-0.5 text-[11px] text-mute">+{apps.length - 5}</span>}
+    </span>
+  );
+  const toggleList = (l: OpenList) => setOpenList(openList?.id === l.id ? null : l);
+  const listMissing = openList ? openList.apps.filter((a) => !isInstalled(a.id)) : [];
+  const listSize = openList ? openList.apps.reduce((n, a) => n + (SIZES[a.id.toLowerCase()] ?? 0), 0) : 0;
 
   const pill = (on: boolean) => `rounded-full border px-2.5 py-0.5 text-xs transition-colors ${on ? "border-neon/60 bg-neon/10 text-ink" : "border-line text-mute hover:text-ink"}`;
 
@@ -253,25 +303,26 @@ export function Install({ isAdmin }: { isAdmin: boolean }) {
           {presets.map((p) => (
             <button
               key={p.id}
-              onClick={() => selectList(p.apps.map((id) => byId.get(id)!).filter(Boolean))}
-              disabled={running || customizing}
-              title={`${p.description}\n\n${p.apps.map((id) => byId.get(id)?.name).join(", ")}`}
-              className="rounded-lg border border-line bg-panel px-3 py-2 text-left transition-colors hover:border-neon/50 disabled:opacity-50"
+              onClick={() => toggleList({ id: p.id, name: p.name, description: p.description, apps: p.apps.map((id) => byId.get(id)!).filter(Boolean) })}
+              disabled={customizing}
+              aria-expanded={openList?.id === p.id}
+              title={p.description}
+              className={`rounded-lg border bg-panel px-3 py-2 text-left transition-colors hover:border-neon/50 disabled:opacity-50 ${openList?.id === p.id ? "border-neon/60" : "border-line"}`}
             >
               <div className="text-sm font-medium text-ink">{p.name}</div>
-              <div className="text-[11px] text-mute">{p.apps.length} programas</div>
+              {iconRow(p.apps.map((id) => byId.get(id)!).filter(Boolean))}
             </button>
           ))}
           {catalog.lists.map((l) => (
             <div key={l.id} className="group relative">
               <button
-                onClick={() => selectList(l.apps)}
-                disabled={running || customizing}
-                title={l.apps.map((a) => a.name).join(", ")}
-                className="rounded-lg border border-neon/30 bg-panel px-3 py-2 pr-7 text-left transition-colors hover:border-neon/60 disabled:opacity-50"
+                onClick={() => toggleList({ id: l.id, name: l.name, description: "Lista tuya", apps: l.apps })}
+                disabled={customizing}
+                aria-expanded={openList?.id === l.id}
+                className={`rounded-lg border bg-panel px-3 py-2 pr-7 text-left transition-colors hover:border-neon/60 disabled:opacity-50 ${openList?.id === l.id ? "border-neon/60" : "border-neon/30"}`}
               >
                 <div className="text-sm font-medium text-neon">{l.name}</div>
-                <div className="text-[11px] text-mute">{l.apps.length} programas · tuya</div>
+                {iconRow(l.apps)}
               </button>
               <button
                 onClick={() => deleteList(l.id, l.name)}
@@ -291,6 +342,45 @@ export function Install({ isAdmin }: { isAdmin: boolean }) {
             <ListPlus size={14} /> Guardar selección como lista
           </button>
         </div>
+        {openList && !customizing && (
+          <div className="mt-2 rounded-xl border border-line-2 bg-panel p-4">
+            <div className="mb-3 flex items-baseline gap-3">
+              <h3 className="text-sm font-semibold text-ink">{openList.name}</h3>
+              <span className="min-w-0 flex-1 truncate text-xs text-mute">
+                {[openList.description, `${openList.apps.length} programas`, listSize > 0 && `unos ${Math.round(listSize).toLocaleString("es")} MB de descarga`].filter(Boolean).join(" · ")}
+              </span>
+              <button onClick={() => setOpenList(null)} className="rounded p-1 text-mute hover:text-ink" title="Cerrar" aria-label="Cerrar la lista">
+                <X size={14} />
+              </button>
+            </div>
+            <ul className="grid grid-cols-2 gap-x-4 gap-y-2 md:grid-cols-3 xl:grid-cols-4">
+              {openList.apps.map((a) => (
+                <li key={a.id} className="flex min-w-0 items-center gap-2 text-[13px]">
+                  <AppIcon name={a.name} id={a.id} size={20} />
+                  <span className={`truncate ${isInstalled(a.id) ? "text-mute" : "text-ink"}`}>{a.name}</span>
+                  {isInstalled(a.id) && <span className="shrink-0 text-[10px] text-ok">instalado</span>}
+                </li>
+              ))}
+            </ul>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <span className="min-w-0 flex-1 text-xs text-mute">
+                {installed === null && !installedError
+                  ? "Comprobando qué está instalado…"
+                  : listMissing.length === 0
+                    ? "Ya están todos instalados."
+                    : openList.apps.length - listMissing.length > 0
+                      ? `${openList.apps.length - listMissing.length} ya ${openList.apps.length - listMissing.length === 1 ? "está instalado: se salta" : "están instalados: se saltan"}.`
+                      : ""}
+              </span>
+              <Button kind="ghost" onClick={() => selectList(openList.apps)} disabled={running || listMissing.length === 0}>
+                Añadir a la selección
+              </Button>
+              <Button onClick={() => void install(listMissing)} disabled={running || checking || listMissing.length === 0}>
+                <Download size={14} /> {listMissing.length === openList.apps.length ? `Instalar los ${listMissing.length}` : listMissing.length === 1 ? "Instalar el que falta" : `Instalar los ${listMissing.length} que faltan`}
+              </Button>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Búsqueda y qué se ve */}
@@ -323,6 +413,14 @@ export function Install({ isAdmin }: { isAdmin: boolean }) {
           </button>
           <button role="tab" aria-selected={!view.business} onClick={() => saveView({ ...view, business: false })} className={`px-3 py-1.5 ${!view.business ? "bg-neon/15 text-neon" : "text-mute hover:text-ink"}`}>
             Todo
+          </button>
+        </span>
+        <span className="flex overflow-hidden rounded-md border border-line text-xs" role="tablist" aria-label="Cómo se ve el catálogo">
+          <button role="tab" aria-selected={!cards} onClick={() => setPrefs({ installCards: false })} className={`flex items-center gap-1.5 px-3 py-1.5 ${!cards ? "bg-neon/15 text-neon" : "text-mute hover:text-ink"}`} title="Lista compacta: caben más programas">
+            <List size={12} /> Lista
+          </button>
+          <button role="tab" aria-selected={cards} onClick={() => setPrefs({ installCards: true })} className={`flex items-center gap-1.5 px-3 py-1.5 ${cards ? "bg-neon/15 text-neon" : "text-mute hover:text-ink"}`} title="Tarjetas: icono grande, para qué sirve y cuánto se descarga">
+            <LayoutGrid size={12} /> Tarjetas
           </button>
         </span>
         <Button kind={customizing ? "primary" : "ghost"} onClick={() => setCustomizing(!customizing)} title="Elegir qué programas y categorías se muestran">
@@ -388,7 +486,7 @@ export function Install({ isAdmin }: { isAdmin: boolean }) {
           </button>
           {categories.map((g) => (
             <button key={g.id} onClick={() => setCategory(category === g.id ? null : g.id)} className={pill(category === g.id)}>
-              {CATEGORY[g.id]} · {g.apps.length}
+              {APP_CATEGORY[g.id]} · {g.apps.length}
             </button>
           ))}
         </div>
@@ -397,7 +495,7 @@ export function Install({ isAdmin }: { isAdmin: boolean }) {
       {extra.length > 0 && (
         <section className="mb-5">
           <h2 className="mb-2 text-[11px] font-semibold text-dim">Encontrado en winget</h2>
-          <div className="grid grid-cols-2 gap-1.5 md:grid-cols-3 xl:grid-cols-4">{extra.map(chip)}</div>
+          <div className={gridClass}>{extra.map(chip)}</div>
         </section>
       )}
 
@@ -406,7 +504,7 @@ export function Install({ isAdmin }: { isAdmin: boolean }) {
         return (
           <section key={g.id} className="mb-5">
             <h2 className="mb-2 flex items-center gap-2 text-[11px] font-semibold text-dim">
-              <span className={hiddenCategory ? "line-through" : ""}>{CATEGORY[g.id]}</span>
+              <span className={hiddenCategory ? "line-through" : ""}>{APP_CATEGORY[g.id]}</span>
               <span className="font-normal text-mute">{g.apps.length}</span>
               {customizing && (
                 <button onClick={() => toggleCategory(g.id)} className="flex items-center gap-1 font-normal text-mute hover:text-ink" title={hiddenCategory ? "Volver a mostrar la categoría" : "Ocultar la categoría entera"}>
@@ -414,7 +512,7 @@ export function Install({ isAdmin }: { isAdmin: boolean }) {
                 </button>
               )}
             </h2>
-            <div className="grid grid-cols-2 gap-1.5 md:grid-cols-3 xl:grid-cols-4">{g.apps.map(chip)}</div>
+            <div className={gridClass}>{g.apps.map(chip)}</div>
           </section>
         );
       })}
@@ -424,7 +522,7 @@ export function Install({ isAdmin }: { isAdmin: boolean }) {
           <h2 className="mb-2 text-[11px] font-semibold text-dim">
             Ocultos que coinciden <span className="font-normal text-mute">· no salen en tu catálogo, pero se pueden instalar</span>
           </h2>
-          <div className="grid grid-cols-2 gap-1.5 md:grid-cols-3 xl:grid-cols-4">{hiddenMatches.map(chip)}</div>
+          <div className={gridClass}>{hiddenMatches.map(chip)}</div>
         </section>
       )}
 
@@ -457,7 +555,7 @@ export function Install({ isAdmin }: { isAdmin: boolean }) {
                 </Button>
               )}
               <button
-                onClick={install}
+                onClick={() => void install()}
                 disabled={running || checking}
                 className={softBtn}
               >

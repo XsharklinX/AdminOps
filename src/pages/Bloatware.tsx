@@ -1,4 +1,5 @@
 import { Download, Loader2, PackageX, RefreshCw, Search } from "lucide-react";
+import { AppIcon } from "../components/AppIcon";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useConfirm, useToast } from "../components/feedback";
 import { TaskStatus } from "../components/TaskStatus";
@@ -162,6 +163,7 @@ export function Bloatware({ isAdmin }: { isAdmin: boolean }) {
         onChange={() => toggle(a.package)}
         className="mt-1 size-4 accent-[var(--color-neon)]"
       />
+      <AppIcon name={a.name} pkg={a.package} size={22} className="mt-0.5" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <span className="text-sm font-medium text-ink">{a.name}</span>

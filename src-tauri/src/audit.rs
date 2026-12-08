@@ -77,7 +77,9 @@ const BLOCKED: &[&str] = &[
     // Reiniciar el equipo para seguir un plan de «Preparar equipos»
     "plan_reboot",
     "upgrade_software",
-    "install_apps",
+    "install_apps", "user_app_install", "remote_ready_apply", "remote_ready_revert",
+    // enlace entre equipos: abrir el puerto, enlazar y mandar órdenes o archivos a otro equipo
+    "link_set_accept", "link_pair", "link_remove", "link_call", "link_send_file", "link_net_private", "link_service_set", "link_trust_clear",
     "install_enqueue",
     "install_retry",
     "install_close_and_retry",
@@ -298,6 +300,8 @@ const SAFE: &[&str] = &[
     "list_wifi_profiles",
     // network::wifictl
     "wifi_state",
+    // iconos de programas y lo que ve el usuario en su Panel (lecturas)
+    "program_icons", "appx_icons", "user_panel_get", "user_panel_set", "remote_ready_status", "link_status", "link_pair_cancel", "link_pair_answer", "link_board", "link_history", "link_watch", "link_wake", "link_done_log", "link_help_state", "link_help_ask", "link_help_cancel", "link_net_check", "link_service_state", "link_trust_state", "link_tech_mark",
     // office
     "wake_on_lan", "remote_status", "open_remote_desktop", "open_remote_assistance", "list_shares", "ip_conflicts", "export_csv",
     // shares (consultas; abrir una ruta de red en el Explorador no cambia nada)

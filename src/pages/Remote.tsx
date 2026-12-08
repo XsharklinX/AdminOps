@@ -2,6 +2,8 @@ import { Copy, Download, ExternalLink, Headset, KeyRound, MonitorSmartphone, Pen
 import { useCallback, useEffect, useState } from "react";
 import { useConfirm, useToast } from "../components/feedback";
 import { TaskStatus } from "../components/TaskStatus";
+import { LinkCard } from "../components/NetLink";
+import { RemoteReadyCard } from "../components/RemoteReadyCard";
 import { Button, Card, EmptyLine, EmptyState, inputClass, Modal, Loading, iconBtn } from "../components/ui";
 import { useLiveEffect } from "../lib/useLiveEffect";
 import { logQuietly, officeApi, remoteApi, usersApi, workApi, type Connection, type RdpOptions, type RdpServer, type Reach, type RemoteStatus, type RemoteTool } from "../lib/api";
@@ -421,6 +423,9 @@ export function Remote({ isAdmin }: { isAdmin: boolean }) {
           </div>
         </Card>
       </div>
+
+      <RemoteReadyCard isAdmin={isAdmin} host={status?.host ?? ""} onChanged={load} />
+      <LinkCard isAdmin={isAdmin} />
 
       <Card
         title="Este equipo"

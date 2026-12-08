@@ -85,7 +85,7 @@ pub fn bar_wifi_reconnect() -> Result<String, String> {
 }
 
 /// Una carpeta del usuario con la sesión abierta, también si OneDrive la redirige.
-fn shell_folder(value: &str, fallback: &str) -> Option<std::path::PathBuf> {
+pub(crate) fn shell_folder(value: &str, fallback: &str) -> Option<std::path::PathBuf> {
     let u = crate::target_user::user_dirs()?;
     let root = match crate::target_user::hkcu_redirect() {
         Some(sid) => format!(r"HKU\{sid}"),

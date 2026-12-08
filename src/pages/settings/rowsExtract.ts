@@ -21,6 +21,7 @@ export const SOURCES = [
   "pages/settings/NavEditor.tsx",
   "pages/settings/ShortcutEditor.tsx",
   "pages/settings/About.tsx",
+  "pages/settings/UserPanelCard.tsx",
   "pages/settings/AutoBackup.tsx",
   "pages/settings/DataSafety.tsx",
   "pages/settings/AlertRules.tsx",

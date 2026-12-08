@@ -1,6 +1,6 @@
 [package]
 name = "adminops"
-version = "1.6.1"
+version = "1.6.2"
 description = "AdminOps - optimizacion y diagnostico de Windows"
 authors = ["David Bonilla"]
 edition = "2021"
@@ -41,6 +41,7 @@ zip = { version = "8.6.0", default-features = false, features = ["aes-crypto", "
 sha2 = "0.11"
 pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
 aes-gcm = "0.10"
+x25519-dalek = { version = "2", features = ["static_secrets"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

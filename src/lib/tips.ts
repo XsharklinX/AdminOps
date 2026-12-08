@@ -6,7 +6,7 @@ export const TIPS: string[] = [
   "Arrastra un archivo o una carpeta a la ventana y AdminOps te ofrece qué hacer con ello.",
   "Clic derecho sobre un dato (IP, nombre de equipo, serie) para copiarlo o abrir un caso con él.",
   "Ctrl+Z deshace lo último que AdminOps cambió en el equipo, fuera de los campos de texto.",
-  "En Puestos puedes revisar a la vez todos los equipos de la oficina y ver sus discos, antivirus y pantallazos.",
+  "En Equipos de la red › Listas de puestos puedes revisar a la vez todos los equipos de la oficina y ver sus discos, antivirus y pantallazos.",
   "El icono de la cámara de cada tarjeta la copia como imagen, lista para pegar en un ticket o en Teams.",
   "En las listas, J y K (o las flechas) recorren las filas y Alt+↑/↓ reordena lo que se puede reordenar.",
   "El modo privacidad (Ctrl+Alt+P) difumina IP, correos y claves antes de compartir pantalla.",

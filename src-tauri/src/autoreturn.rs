@@ -41,7 +41,7 @@ fn is_reparse_point(p: &Path) -> bool {
 /// ¿El dueño de la carpeta es Administradores o SYSTEM? Misma regla que `owned_by(p, false)` del instalador: una carpeta
 /// que creó un usuario la controla él y no sirve para guardar nada que se ejecute como administrador.
 #[cfg(windows)]
-fn owned_by_admins(p: &Path) -> Option<bool> {
+pub(crate) fn owned_by_admins(p: &Path) -> Option<bool> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
@@ -62,7 +62,7 @@ fn owned_by_admins(p: &Path) -> Option<bool> {
 }
 
 #[cfg(not(windows))]
-fn owned_by_admins(_: &Path) -> Option<bool> {
+pub(crate) fn owned_by_admins(_: &Path) -> Option<bool> {
     Some(true)
 }
 
@@ -145,7 +145,7 @@ fn repair(_: &Path) -> Result<(), String> {
 
 /// Un handle de carpeta que se cierra solo.
 #[cfg(windows)]
-struct Dir(windows_sys::Win32::Foundation::HANDLE);
+pub(crate) struct Dir(windows_sys::Win32::Foundation::HANDLE);
 
 #[cfg(windows)]
 impl Drop for Dir {
@@ -163,7 +163,7 @@ fn plain(p: &str) -> &str {
 /// Abre la carpeta sin seguir enlaces y comprueba, sobre el propio handle (no sobre la ruta, que alguien podría cambiar
 /// entre medias), que no es un enlace y que su ruta real es exactamente la esperada.
 #[cfg(windows)]
-fn open_dir_no_follow(dir: &Path) -> Result<Dir, String> {
+pub(crate) fn open_dir_no_follow(dir: &Path) -> Result<Dir, String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::Storage::FileSystem::{
@@ -238,7 +238,7 @@ fn enable_privilege(name: &str) {
 
 /// Pone «Administradores» como dueño del objeto abierto en `h`.
 #[cfg(windows)]
-fn set_admin_owner(h: &Dir) -> Result<(), String> {
+pub(crate) fn set_admin_owner(h: &Dir) -> Result<(), String> {
     use windows_sys::Win32::Security::Authorization::{SetSecurityInfo, SE_FILE_OBJECT};
     use windows_sys::Win32::Security::{CreateWellKnownSid, WinBuiltinAdministratorsSid, OWNER_SECURITY_INFORMATION, SECURITY_MAX_SID_SIZE};
     let mut sid = vec![0u8; SECURITY_MAX_SID_SIZE as usize];
@@ -274,9 +274,96 @@ fn reset_inheritance(h: &Dir) -> Result<(), String> {
     Ok(())
 }
 
+/// ¿El dueño del objeto abierto en `h` es Administradores o SYSTEM? Como `owned_by_admins`, pero sobre el handle: por
+/// ruta se seguiría un enlace que alguien pusiera entre medias, y se miraría el dueño de otra carpeta.
+#[cfg(windows)]
+pub(crate) fn handle_owned_by_admins(h: &Dir) -> Option<bool> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
+    use windows_sys::Win32::Security::{IsWellKnownSid, WinBuiltinAdministratorsSid, WinLocalSystemSid, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID};
+    let mut owner: PSID = std::ptr::null_mut();
+    let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    // SAFETY: `h.0` es un handle abierto con READ_CONTROL; los punteros de salida son locales; `sd` se libera con LocalFree.
+    let r = unsafe { GetSecurityInfo(h.0, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &mut owner, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), &mut sd) };
+    if r != 0 || owner.is_null() {
+        return None;
+    }
+    // SAFETY: `owner` apunta dentro de `sd`, que sigue vivo hasta LocalFree.
+    let ok = unsafe { IsWellKnownSid(owner, WinBuiltinAdministratorsSid) != 0 || IsWellKnownSid(owner, WinLocalSystemSid) != 0 };
+    // SAFETY: `sd` lo reservó GetSecurityInfo.
+    unsafe { LocalFree(sd as _) };
+    Some(ok)
+}
+
+/// Deja el objeto abierto en `h` con permisos propios y cerrados: el sistema y los administradores, todo; los
+/// usuarios, solo leer. Sin herencia de arriba, y solo esa carpeta: no se propaga a lo que ya haya dentro
+/// (`SetKernelObjectSecurity` no recorre nada, al contrario que `SetSecurityInfo`); lo que se cree después lo hereda.
+#[cfg(windows)]
+pub(crate) fn set_closed_dacl(h: &Dir) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW;
+    use windows_sys::Win32::Security::{SetKernelObjectSecurity, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+    // P: sin herencia. SY y BA: control total. BU (usuarios): leer y recorrer (0x1200a9).
+    let sddl: Vec<u16> = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)".encode_utf16().chain(Some(0)).collect();
+    let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    // SAFETY: `sddl` acaba en 0; `sd` es de salida y se libera con LocalFree.
+    if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), 1, &mut sd, std::ptr::null_mut()) } == 0 {
+        return Err("No se pudo preparar la lista de permisos.".into());
+    }
+    // SAFETY: el handle está abierto con WRITE_DAC y `sd` es un descriptor válido, con su DACL y la marca de protegido.
+    let ok = unsafe { SetKernelObjectSecurity(h.0, DACL_SECURITY_INFORMATION, sd) } != 0;
+    let why = std::io::Error::last_os_error();
+    // SAFETY: `sd` lo reservó ConvertStringSecurityDescriptorToSecurityDescriptorW.
+    unsafe { LocalFree(sd as _) };
+    if !ok {
+        return Err(format!("No se pudieron cerrar los permisos de la carpeta: {why}"));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Sobre una carpeta de prueba en TEMP: tras cerrarla, no hereda nada y los usuarios solo leen.
+    #[cfg(windows)]
+    #[test]
+    fn cerrar_los_permisos_con_el_handle() {
+        use std::process::Command;
+        let dir = std::env::temp_dir().join(format!("adminops-cerrada-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Lo que ya había dentro no se toca: sigue con lo que heredó al crearse.
+        let old = dir.join("de-antes.txt");
+        std::fs::write(&old, b"x").unwrap();
+        let read = |p: &Path| String::from_utf8_lossy(&Command::new("icacls.exe").arg(p).output().unwrap().stdout).into_owned();
+        let before = read(&old).replace(&old.to_string_lossy().into_owned(), "");
+        let h = open_dir_no_follow(&dir).expect("abre la carpeta");
+        // El dueño se lee del handle y coincide con el que se ve por la ruta.
+        assert_eq!(handle_owned_by_admins(&h), owned_by_admins(&dir));
+        assert!(handle_owned_by_admins(&h).is_some());
+        set_closed_dacl(&h).expect("cierra los permisos");
+        let acl = read(&dir);
+        assert!(!acl.contains("(I)"), "no debería heredar nada: {acl}");
+        assert!(acl.contains("(OI)(CI)(RX)") && acl.contains("(OI)(CI)(F)"), "{acl}");
+        // Y queda protegida de verdad (SE_DACL_PROTECTED, 0x1000): lo heredable de arriba no le llega. Con el mismo
+        // handle: quien hace la prueba, sin administrador, ya no podría abrirla otra vez para cambiar permisos.
+        let mut sd: windows_sys::Win32::Security::PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        let (mut control, mut revision) = (0u16, 0u32);
+        // SAFETY: handle abierto con READ_CONTROL; `sd` es de salida y se libera con LocalFree.
+        unsafe {
+            use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
+            assert_eq!(GetSecurityInfo(h.0, SE_FILE_OBJECT, windows_sys::Win32::Security::DACL_SECURITY_INFORMATION, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), &mut sd), 0);
+            assert!(windows_sys::Win32::Security::GetSecurityDescriptorControl(sd, &mut control, &mut revision) != 0);
+            windows_sys::Win32::Foundation::LocalFree(sd as _);
+        }
+        assert!(control & 0x1000 != 0, "la lista de permisos no quedó protegida: {control:#x}");
+        assert_eq!(read(&old).replace(&old.to_string_lossy().into_owned(), ""), before, "no se propaga hacia dentro");
+        // Para borrarla: se le devuelve la herencia con el mismo handle.
+        let _ = reset_inheritance(&h);
+        drop(h);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn la_causa_sale_de_lo_que_se_ve() {

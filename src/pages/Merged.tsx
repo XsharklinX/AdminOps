@@ -2,7 +2,7 @@
 // cosa esté en un solo sitio (Red, Usuarios y cuentas, Inventario, Optimizar
 // Windows…).
 import { WEB_TICKETS } from "../lib/features";
-import { BookCopy, DatabaseBackup, ClipboardList, Cog, Download, EyeOff, FileText, Gauge, GitCompare, MessageCircleQuestion, Globe, Activity, Building2, Cpu, Usb, Video, FolderKey, HardDrive, History as HistoryIcon, Keyboard, Languages, Layers, Monitor, Network as NetworkIcon, Printer, ScanLine, UserRound, Lock, Package, PackageMinus, PlayCircle, Power, Radar, Router as RouterIcon, Search, ShieldCheck, Sparkles, Stethoscope, Store, Trash2, Undo2, Wrench, X, Users, FileCheck2 } from "lucide-react";
+import { BookCopy, DatabaseBackup, ClipboardList, Cog, Download, EyeOff, FileText, Gauge, GitCompare, MessageCircleQuestion, Globe, Activity, Building2, Cpu, Usb, Video, FolderKey, HardDrive, History as HistoryIcon, Keyboard, Languages, Layers, Link2, Monitor, Network as NetworkIcon, Printer, ScanLine, UserRound, Lock, Package, PackageMinus, PlayCircle, Power, Radar, Router as RouterIcon, Search, ShieldCheck, Sparkles, Stethoscope, Store, Trash2, Undo2, Wrench, X, Users, FileCheck2 } from "lucide-react";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { Loading } from "../components/ui";
 import { lazyTab } from "../lib/lazyTab";
@@ -55,6 +55,8 @@ const Network = lazyTab(() => import("./Network"), "Network");
 const NetTools = lazyTab(() => import("./NetTools"), "NetTools");
 const Software = lazyTab(() => import("./Software"), "Software");
 const Stations = lazyTab(() => import("./Stations"), "Stations");
+const NetPCs = lazyTab(() => import("./NetPCs"), "NetPCs");
+const LinkBoard = lazyTab(() => import("../components/NetLink"), "LinkBoard");
 const Tickets = lazyTab(() => import("./Tickets"), "Tickets");
 const TweaksPage = lazyTab(() => import("./TweaksPage"), "TweaksPage");
 const WindowsUpdate = lazyTab(() => import("./WindowsUpdate"), "WindowsUpdate");
@@ -340,8 +342,45 @@ export function MyNetwork({
 }
 
 /** Los puestos de la oficina: cuáles responden y cuáles necesitan atención. */
-export function Workstations() {
-  return <Stations />;
+type StationTab = "netpcs" | "linked" | "stations";
+const STATIONS: PageTab<StationTab>[] = [
+  {
+    id: "netpcs",
+    label: "En esta red",
+    icon: <Monitor size={14} />,
+    help: "Los equipos de esta red, reconocidos uno a uno: conectarse, limpiarlos, reiniciarlos o encenderlos desde aquí.",
+  },
+  {
+    id: "linked",
+    label: "Enlazados",
+    icon: <Link2 size={14} />,
+    help: "Los equipos que administras por el enlace de AdminOps, de un vistazo: cómo está cada uno, cuál pide atención y cuál no responde.",
+  },
+  {
+    id: "stations",
+    label: "Listas de puestos",
+    icon: <ClipboardList size={14} />,
+    help: "Listas de equipos escritas a mano (una oficina, una planta) para comprobarlos y actuar sobre varios a la vez.",
+  },
+];
+
+/** Los equipos de la oficina: los que hay en la red y las listas de puestos para actuar sobre varios. */
+export function Workstations({
+  focus,
+  onNavigate,
+}: {
+  focus?: string | null;
+  onNavigate: (p: PageId, f?: string | null) => void;
+}) {
+  return (
+    <Tabbed
+      tabs={STATIONS}
+      focus={focus}
+      render={(t) =>
+        t === "netpcs" ? <NetPCs onNavigate={onNavigate} /> : t === "linked" ? <LinkBoard /> : <Stations />
+      }
+    />
+  );
 }
 
 type InventoryTab = "inventory" | "webinventory";

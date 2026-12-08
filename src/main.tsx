@@ -5,6 +5,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { QuickNote } from "./components/QuickNote";
 import { ToastProvider } from "./components/feedback";
 import { MiniMonitor } from "./components/MiniMonitor";
+import { LinkAsk } from "./components/NetLink";
 import { AdminOpsMini } from "./components/AdminOpsMini";
 import { AreaPicker } from "./components/AreaPicker";
 import { CamCorner } from "./components/CamCorner";
@@ -21,7 +22,7 @@ import "./index.css";
 
 // ¿Es la ventanita de la nota de llamada (Ctrl+Alt+N) y no la aplicación?
 // Lo marca el programa al crearla (quicknote.rs).
-const flags = window as unknown as { __ADMINOPS_NOTE__?: boolean; __ADMINOPS_MONITOR__?: boolean; __ADMINOPS_MINI__?: boolean; __ADMINOPS_PILL__?: boolean; __ADMINOPS_AREA__?: boolean; __ADMINOPS_DRAW__?: boolean; __ADMINOPS_CAM__?: boolean; __ADMINOPS_ROCKET__?: boolean };
+const flags = window as unknown as { __ADMINOPS_NOTE__?: boolean; __ADMINOPS_MONITOR__?: boolean; __ADMINOPS_MINI__?: boolean; __ADMINOPS_PILL__?: boolean; __ADMINOPS_AREA__?: boolean; __ADMINOPS_DRAW__?: boolean; __ADMINOPS_CAM__?: boolean; __ADMINOPS_ROCKET__?: boolean; __ADMINOPS_LINKASK__?: boolean };
 const isMonitor = flags.__ADMINOPS_MONITOR__ === true;
 const isMini = flags.__ADMINOPS_MINI__ === true;
 // El contador de «Grabar el fallo» (faultrec.rs): otra ventanita.
@@ -35,7 +36,9 @@ const isCam = flags.__ADMINOPS_CAM__ === true;
 // El cohete de «Optimizar ya» en el escritorio (rocket.rs).
 const isRocket = flags.__ADMINOPS_ROCKET__ === true;
 // Para el arranque, la nota, el mini monitor y la mini son lo mismo: una ventanita, no la aplicación.
-const isNote = flags.__ADMINOPS_NOTE__ === true || isMonitor || isMini || isPill || isArea || isDraw || isCam || isRocket;
+// La petición de enlace de otro AdminOps, en su propia ventana (link.rs).
+const isLinkAsk = flags.__ADMINOPS_LINKASK__ === true;
+const isNote = flags.__ADMINOPS_NOTE__ === true || isMonitor || isMini || isPill || isArea || isDraw || isCam || isRocket || isLinkAsk;
 
 // Lo primero de todo: decirle al programa que el código ya se está ejecutando.
 // En un equipo viejo pueden pasar diez segundos largos de aquí a la primera
@@ -66,7 +69,7 @@ window.addEventListener("unhandledrejection", (e) => appApi.logError(`Promesa si
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <ErrorBoundary>{isRocket ? <RocketBar /> : isDraw ? <DrawLayer /> : isCam ? <CamCorner /> : isArea ? <AreaPicker /> : isPill ? <RecPill /> : isMini ? <ToastProvider listenUndo={false}><AdminOpsMini /></ToastProvider> : isMonitor ? <MiniMonitor /> : isNote ? <QuickNote /> : <App />}</ErrorBoundary>
+    <ErrorBoundary>{isLinkAsk ? <LinkAsk /> : isRocket ? <RocketBar /> : isDraw ? <DrawLayer /> : isCam ? <CamCorner /> : isArea ? <AreaPicker /> : isPill ? <RecPill /> : isMini ? <ToastProvider listenUndo={false}><AdminOpsMini /></ToastProvider> : isMonitor ? <MiniMonitor /> : isNote ? <QuickNote /> : <App />}</ErrorBoundary>
   </React.StrictMode>,
 );
 

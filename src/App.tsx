@@ -7,6 +7,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, us
 import type { PaletteAction } from "./components/CommandPalette";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ToastProvider } from "./components/feedback";
+import { LinkTray, PairPrompt } from "./components/NetLink";
 import { SelfCheck } from "./components/SelfCheck";
 import { AlertCenter } from "./components/AlertCenter";
 import { QuitButton } from "./components/QuitButton";
@@ -849,7 +850,8 @@ export default function App() {
   const area = areaOf(page);
   // Con la barra de solo áreas, las pantallas del área van como pestañas bajo el título.
   const narrow = useNarrow();
-  const showTabs = prefs.sidebar.mode === "mini" || narrow;
+  // En modo usuario el menú no enseña pantallas: las de «Mi equipo» van siempre como pestañas.
+  const showTabs = prefs.sidebar.mode === "mini" || narrow || prefs.mode === "user";
   const tabs = showTabs ? (visibleAreas(page).find((a) => a.pages.includes(page))?.pages ?? []) : [];
   // La ruta de arriba: área › pantalla › sección.
   const section = sectionLabel(page, sections[page] ?? sectionsOf(page)[0]?.id);
@@ -878,7 +880,7 @@ export default function App() {
     if (p === "contacts") return <Contacts focus={p === page ? focus : null} onNavigate={navigate} />;
     if (p === "knowledge") return <Knowledge focus={p === page ? focus : null} onNavigate={navigate} />;
     if (p === "recipes") return <RecipesAndProfiles isAdmin={!!isAdmin} focus={p === page ? focus : null} />;
-    if (p === "stations") return <Workstations />;
+    if (p === "stations") return <Workstations focus={focus} onNavigate={navigate} />;
     if (p === "inventory") return <InventoryPage covered={aboutOpen || helpOpen || paletteOpen || onboarding || alertsOpen || caseDialog || updateOpen || locked !== false || p !== page} focus={p === page ? focus : null} />;
     if (p === "users") return <AccountsAndDomain isAdmin={!!isAdmin} focus={p === page ? focus : null} />;
     if (p === "printers") return <PrintersAndShares isAdmin={!!isAdmin} focus={p === page ? focus : null} />;
@@ -1044,6 +1046,10 @@ export default function App() {
       <DropLayer onNavigate={goTo} />
       {/* Teams y el Correo: como se haya elegido, o pregunta la primera vez. */}
       <CommOpener onAdminOps={(p) => navigate(p)} />
+      {/* Otro AdminOps de la red pide administrar este equipo: lo acepta quien esté delante. */}
+      <PairPrompt />
+      {/* Lo que los equipos enlazados están haciendo ahora, a la vista aunque se cierre su ventana. */}
+      {locked === false && <LinkTray />}
       {onboarding && (
         <Suspense fallback={null}>
           <Onboarding

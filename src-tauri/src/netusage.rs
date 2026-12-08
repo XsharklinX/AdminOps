@@ -1005,6 +1005,11 @@ pub fn netusage_stop() {
     release("page");
 }
 
+/// El icono de un archivo cuya ruta viene del propio equipo (el registro), no de la ventana. Para `progicons`.
+pub(crate) fn icon_url_any(path: &str) -> Option<String> {
+    win::icon_url_any(path)
+}
+
 /// El icono de un programa (PNG en base 64) si la ruta es de uno que se ha visto.
 #[tauri::command(async)]
 pub fn netusage_icon(path: String) -> Option<String> {
@@ -1671,6 +1676,17 @@ mod win {
         url
     }
 
+    /// Sin la lista de rutas vistas: quien llama responde de dónde sale la ruta. Las de red se rechazan (pueden colgarse).
+    pub fn icon_url_any(path: &str) -> Option<String> {
+        if path.starts_with(r"\\") {
+            return None;
+        }
+        icon_png(path).map(|b| {
+            use base64::Engine;
+            format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(b))
+        })
+    }
+
     use windows_sys::Win32::Graphics::Gdi::{CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS};
     use windows_sys::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
     use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
@@ -1818,6 +1834,9 @@ mod win {
         false
     }
     pub fn icon_data_url(_path: &str) -> Option<String> {
+        None
+    }
+    pub fn icon_url_any(_path: &str) -> Option<String> {
         None
     }
     pub fn remember_path(_p: &str) {}

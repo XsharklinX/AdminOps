@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useToast } from "./feedback";
 import { Button, Card, Explain, Modal } from "./ui";
 import { companyApi, type CompanyPreview } from "../lib/api";
+import { linkApi } from "../lib/pcLink";
 
 /** Botón + diálogo para importar (también lo usa Primeros pasos). */
 export function useCompanyImport(onDone?: () => void) {
@@ -36,13 +37,15 @@ export function useCompanyImport(onDone?: () => void) {
 function ImportDialog({ p, onClose, onDone }: { p: CompanyPreview; onClose: () => void; onDone: (msg: string) => void }) {
   const [settings, setSettings] = useState(true);
   const [portals, setPortals] = useState(p.portalsNew.length > 0);
+  /** El enlace de la empresa no se marca solo: cambia quién puede administrar este equipo. */
+  const [link, setLink] = useState(false);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
 
   const apply = async () => {
     setBusy(true);
     try {
-      onDone(await companyApi.apply(p.path, settings, portals));
+      onDone(await companyApi.apply(p.path, settings, portals, link && p.linkCan));
     } catch (e) {
       toast("error", String(e));
       setBusy(false);
@@ -69,7 +72,7 @@ function ImportDialog({ p, onClose, onDone }: { p: CompanyPreview; onClose: () =
           <Button kind="ghost" onClick={onClose}>
             Cancelar
           </Button>
-          <Button onClick={() => void apply()} disabled={busy || (!settings && !portals)}>
+          <Button onClick={() => void apply()} disabled={busy || (!settings && !portals && !(link && p.linkCan))}>
             {busy && <Loader2 size={14} className="animate-spin" />} Importar
           </Button>
         </>
@@ -89,6 +92,16 @@ function ImportDialog({ p, onClose, onDone }: { p: CompanyPreview; onClose: () =
           p.portalsNew.length ? `${p.portalsExisting ? `${p.portalsExisting} ya los tenías; ` : ""}tendrás que entrar con tu cuenta en cada uno.` : "Ya tienes todos los del archivo.",
           p.portalsNew.length === 0,
         )}
+        {p.linkName &&
+          row(
+            link,
+            setLink,
+            `Enlace de la empresa: confiar en «${p.linkName}»`,
+            p.linkCan
+              ? `Ese equipo podrá enlazar con este y administrarlo por la red sin que nadie compare un código. Márcalo solo en los equipos de la empresa. Huella de su llave: ${p.linkMark} (en su AdminOps, en Acceso remoto, tiene que salir la misma).`
+              : "Para aplicarlo hay que abrir AdminOps como administrador (modo técnico) e importar otra vez.",
+            !p.linkCan,
+          )}
       </div>
       <p className="mt-3 text-[11px] text-mute">No trae contraseñas, sesiones, tu nombre ni tu firma: eso lo pone cada técnico.</p>
     </Modal>
@@ -105,7 +118,11 @@ export function CompanyConfig() {
     setBusy(true);
     try {
       const name = await companyApi.export();
-      if (name) toast("ok", `Guardada como ${name}. Pásasela al otro técnico.`);
+      if (name) {
+        toast("ok", `Guardada como ${name}. Pásasela al otro técnico.`);
+        // La llave de este equipo no se pudo usar: la configuración vale, pero va sin el enlace de la empresa.
+        linkApi.techMark().catch((e) => toast("error", `Va sin el enlace de la empresa: ${String(e)}`));
+      }
     } catch (e) {
       toast("error", String(e));
     } finally {
@@ -116,7 +133,7 @@ export function CompanyConfig() {
   return (
     <Card title="Configuración de empresa" icon={<Building2 size={14} />}>
       <Explain short="Para que otro técnico empiece con todo listo.">
-        Los datos de la empresa (logo, condiciones, precios, tipos de visita), los portales y el dominio, en un archivo. No lleva contraseñas ni sesiones: cada técnico entra con su cuenta.
+        Los datos de la empresa (logo, condiciones, precios, tipos de visita), los portales y el dominio, en un archivo. No lleva contraseñas ni sesiones: cada técnico entra con su cuenta. También lleva el enlace de la empresa (el nombre y la llave pública de este equipo): quien lo marque al importar en un equipo deja que lo enlaces desde aquí sin comparar código.
       </Explain>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button kind="ghost" onClick={() => void exp()} disabled={busy}>

@@ -1,4 +1,5 @@
 import { BellOff, CheckCircle2, Download, Eye, Loader2, RefreshCw, Search, XCircle } from "lucide-react";
+import { AppIcon } from "../components/AppIcon";
 import { useCallback, useMemo, useState } from "react";
 import { useToast } from "../components/feedback";
 import { TaskStatus } from "../components/TaskStatus";
@@ -182,6 +183,7 @@ export function Software({ isAdmin }: { isAdmin: boolean }) {
                 disabled={running}
                 className="size-4 accent-[var(--color-neon)]"
               />
+              <AppIcon name={u.name} id={u.id} size={22} />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm text-ink">{u.name}</div>
                 <div className="truncate font-mono text-[11px] text-mute">{u.id}</div>

@@ -5,7 +5,8 @@
 //   data-ctx-copy="texto"     lo que se copia (si no, el texto visible)
 //   data-ctx-path="C:\…"      se ofrece abrirlo en el Explorador
 //   data-ctx-machine="PC-01"  abrir un caso con ese equipo
-import { ClipboardCopy, ClipboardPaste, FolderOpen, Globe, Images, LifeBuoy, RotateCw, Scissors, Search, TextSelect } from "lucide-react";
+//   data-ctx-page="remote"    una pantalla: fijarla en la columna de áreas
+import { ClipboardCopy, ClipboardPaste, FolderOpen, Globe, Images, LifeBuoy, Pin, PinOff, RotateCw, Scissors, Search, TextSelect } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { openCase } from "../lib/currentCase";
@@ -13,6 +14,7 @@ import { recognize } from "../lib/recognize";
 import { lanApi, logQuietly, uxApi } from "../lib/api";
 import { copyAsImage } from "../lib/copyImage";
 import { openPalette } from "../lib/palette";
+import { getPrefs, RAIL_PINS_MAX, toggleRailPin } from "../lib/prefs";
 
 interface Item {
   label: string;
@@ -73,6 +75,15 @@ function itemsFor(target: HTMLElement): Item[] {
     });
     items.push({ label: "Seleccionar todo", icon: <TextSelect size={13} />, hint: "Ctrl+A", run: () => field.select() });
     return items;
+  }
+
+  // Una pantalla (una línea de la barra lateral, su título): fijarla en la columna de áreas.
+  const page = getPrefs().mode === "admin" ? target.closest<HTMLElement>("[data-ctx-page]")?.dataset.ctxPage : undefined;
+  if (page) {
+    const pins = getPrefs().sidebar.railPins;
+    if (pins.includes(page)) items.push({ label: "Quitar de la columna", icon: <PinOff size={13} />, run: () => void toggleRailPin(page) });
+    else if (pins.length >= RAIL_PINS_MAX) items.push({ label: `La columna ya tiene ${RAIL_PINS_MAX} fijadas: quita una antes`, icon: <Pin size={13} />, run: () => {} });
+    else items.push({ label: "Fijar en la columna", icon: <Pin size={13} />, run: () => void toggleRailPin(page) });
   }
 
   const marked = target.closest<HTMLElement>("[data-ctx-copy],[data-ctx-path],[data-ctx-machine]");

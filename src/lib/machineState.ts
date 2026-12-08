@@ -4,8 +4,9 @@
 //
 // Todo son lecturas rápidas (sin PowerShell) y se repiten cada minuto mientras
 // la ventana está a la vista; el diagnóstico es el último guardado, no uno nuevo.
-import { useCallback, useEffect, useState } from "react";
-import { contextApi, diagApi, logQuietly, type InternetProbe, type MachineContext } from "./api";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { agendaApi, contextApi, diagApi, logQuietly, type InternetProbe, type MachineContext } from "./api";
+import { getPrefs } from "./prefs";
 import { DIAG_COUNT_CHANGED, DIAG_UPDATED } from "./diagRun";
 import { useOnJournalChange } from "./journalEvents";
 import { navKey } from "./sections";
@@ -61,13 +62,46 @@ export function badgesOf(s: Omit<MachineState, "badges">): Record<string, Badge>
   return out;
 }
 
+// Marcas que pone una pantalla con lo último que vio (los puestos que no respondieron en la última comprobación…).
+// Viven mientras AdminOps está abierto: son de «ahora», no un dato que guardar.
+let published: Record<string, Badge> = {};
+const watchers = new Set<() => void>();
+
+/** Pone (o quita, con `null`) la marca de una línea de la barra lateral. */
+export function publishBadge(key: string, badge: Badge | null) {
+  const next = { ...published };
+  if (badge) next[key] = badge;
+  else delete next[key];
+  published = next;
+  watchers.forEach((w) => w());
+}
+
+const watch = (w: () => void) => {
+  watchers.add(w);
+  return () => void watchers.delete(w);
+};
+
+/** Cuántas cosas de la agenda quedan por hacer hoy. */
+export function dueToday(visits: { start: number; status: string }[], now = new Date()): number {
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
+  return visits.filter((v) => v.status === "planned" && v.start >= from && v.start < from + 86_400).length;
+}
+
 /** Lee el estado del equipo al abrir AdminOps y cada minuto (si la ventana se ve). */
 export function useMachineState(): MachineState & { refresh: () => void } {
   const [ctx, setCtx] = useState<MachineContext | null>(null);
   const [net, setNet] = useState<InternetProbe | null>(null);
   const [findings, setFindings] = useState<MachineState["findings"]>(null);
+  const [today, setToday] = useState(0);
+  const extra = useSyncExternalStore(watch, () => published);
 
   const refresh = useCallback(() => {
+    // La agenda es del técnico: en modo usuario ni se lee.
+    if (getPrefs().mode === "admin")
+      agendaApi
+        .list()
+        .then((a) => setToday(dueToday(a.visits)))
+        .catch(logQuietly("machineState"));
     contextApi.machine().then(setCtx).catch(logQuietly("machineState"));
     contextApi.internet().then(setNet).catch(logQuietly("machineState"));
     diagApi
@@ -102,5 +136,7 @@ export function useMachineState(): MachineState & { refresh: () => void } {
   // Un cambio deshecho desde otro sitio se ve enseguida.
   useOnJournalChange(refresh);
 
-  return { ctx, net, findings, badges: badgesOf({ ctx, net, findings }), refresh };
+  const badges = { ...badgesOf({ ctx, net, findings }), ...extra };
+  if (today > 0) badges[navKey("agenda")] = { tone: "neutral", text: String(today), title: `${today} ${today === 1 ? "cosa" : "cosas"} en la agenda para hoy` };
+  return { ctx, net, findings, badges, refresh };
 }

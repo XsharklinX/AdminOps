@@ -70,6 +70,11 @@ const BROWSER_CACHES: [(&str, &str, &str); 4] = [
     ("firefox", "firefox.exe", "Caché de Firefox"),
 ];
 
+/// Los navegadores cuya caché se sabe limpiar.
+pub(crate) fn browser_ids() -> Vec<String> {
+    BROWSER_CACHES.iter().map(|(id, _, _)| id.to_string()).collect()
+}
+
 /// Las carpetas de caché de un navegador, de todos sus perfiles (solo la caché: no cookies ni sesiones).
 fn browser_cache_dirs(id: &str) -> Vec<PathBuf> {
     if id == "firefox" {
@@ -190,63 +195,66 @@ pub async fn rocket_deep_scan() -> Result<Vec<DeepItem>, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Borra lo elegido de «a fondo» y devuelve lo liberado. Sin comprobar permisos: quien llama decide.
+pub(crate) fn deep_clean_now(ids: &[String]) -> u64 {
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let mut freed = 0u64;
+    for id in ids {
+        match id.as_str() {
+            "update" => {
+                if let Some(d) = update_dir() {
+                    let mut c = crate::rocket::Clean::default();
+                    crate::rocket::clean_dir(&d, Duration::from_secs(86_400), 0, deadline, &mut c);
+                    freed += c.bytes;
+                }
+            }
+            "delivery" => {
+                let before = delivery_dir().map_or(0, |d| dir_size(&d, Duration::ZERO, 0, deadline));
+                let _ = crate::ps::powershell_opts("Delete-DeliveryOptimizationCache -Force -ErrorAction Stop", crate::ps::Opts { timeout: Some(Duration::from_secs(120)), task: None });
+                let after = delivery_dir().map_or(0, |d| dir_size(&d, Duration::ZERO, 0, deadline));
+                freed += before.saturating_sub(after);
+            }
+            "recycle" => {
+                for t in old_trash() {
+                    let gone = if t.data.is_dir() { std::fs::remove_dir_all(&t.data).is_ok() } else { std::fs::remove_file(&t.data).is_ok() || !t.data.exists() };
+                    if gone {
+                        let _ = std::fs::remove_file(&t.info);
+                        freed += t.bytes;
+                    }
+                }
+            }
+            "thumbs" => {
+                for p in thumb_files() {
+                    let len = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+                    if std::fs::remove_file(&p).is_ok() {
+                        freed += len;
+                    }
+                }
+            }
+            other => {
+                // Caché de un navegador: solo si sigue cerrado (pudo abrirse desde que se midió).
+                let Some((id, exe, _)) = BROWSER_CACHES.iter().find(|(i, _, _)| *i == other) else { continue };
+                if crate::webnotif::running_exes().contains(*exe) {
+                    continue;
+                }
+                for d in browser_cache_dirs(id) {
+                    let mut c = crate::rocket::Clean::default();
+                    crate::rocket::clean_dir(&d, Duration::ZERO, 0, deadline, &mut c);
+                    freed += c.bytes;
+                }
+            }
+        }
+    }
+    freed
+}
+
 /// Borra lo elegido de la lista de «a fondo». Devuelve lo liberado de verdad (lo abierto se salta).
 #[tauri::command]
 pub async fn rocket_deep_clean(app: tauri::AppHandle, ids: Vec<String>) -> Result<u64, String> {
     if !crate::elevation::is_elevated() {
         return Err("La limpieza a fondo necesita AdminOps abierta como administrador.".into());
     }
-    let freed = tauri::async_runtime::spawn_blocking(move || {
-        let deadline = Instant::now() + Duration::from_secs(120);
-        let mut freed = 0u64;
-        for id in &ids {
-            match id.as_str() {
-                "update" => {
-                    if let Some(d) = update_dir() {
-                        let mut c = crate::rocket::Clean::default();
-                        crate::rocket::clean_dir(&d, Duration::from_secs(86_400), 0, deadline, &mut c);
-                        freed += c.bytes;
-                    }
-                }
-                "delivery" => {
-                    let before = delivery_dir().map_or(0, |d| dir_size(&d, Duration::ZERO, 0, deadline));
-                    let _ = crate::ps::powershell_opts("Delete-DeliveryOptimizationCache -Force -ErrorAction Stop", crate::ps::Opts { timeout: Some(Duration::from_secs(120)), task: None });
-                    let after = delivery_dir().map_or(0, |d| dir_size(&d, Duration::ZERO, 0, deadline));
-                    freed += before.saturating_sub(after);
-                }
-                "recycle" => {
-                    for t in old_trash() {
-                        let gone = if t.data.is_dir() { std::fs::remove_dir_all(&t.data).is_ok() } else { std::fs::remove_file(&t.data).is_ok() || !t.data.exists() };
-                        if gone {
-                            let _ = std::fs::remove_file(&t.info);
-                            freed += t.bytes;
-                        }
-                    }
-                }
-                "thumbs" => {
-                    for p in thumb_files() {
-                        let len = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
-                        if std::fs::remove_file(&p).is_ok() {
-                            freed += len;
-                        }
-                    }
-                }
-                other => {
-                    // Caché de un navegador: solo si sigue cerrado (pudo abrirse desde que se midió).
-                    let Some((id, exe, _)) = BROWSER_CACHES.iter().find(|(i, _, _)| *i == other) else { continue };
-                    if crate::webnotif::running_exes().contains(*exe) {
-                        continue;
-                    }
-                    for d in browser_cache_dirs(id) {
-                        let mut c = crate::rocket::Clean::default();
-                        crate::rocket::clean_dir(&d, Duration::ZERO, 0, deadline, &mut c);
-                        freed += c.bytes;
-                    }
-                }
-            }
-        }
-        freed
-    })
+    let freed = tauri::async_runtime::spawn_blocking(move || deep_clean_now(&ids))
     .await
     .map_err(|e| e.to_string())?;
     if let Some(state) = app.try_state::<crate::tweaks::TweakState>() {

@@ -79,6 +79,19 @@ VIAddVersionKey "InternalName" "AdminOps-instalador"
   Pop $R5
 !macroend
 
+; ---------- El enlace del equipo (tarea del sistema \AdminOps\Enlace, la pone AdminOps desde Acceso remoto) ----------
+;
+; Es un adminops.exe sin ventana que corre como cuenta del sistema: mientras esté abierto, el instalador no puede
+; cambiar el archivo. Se para antes de copiar y se vuelve a lanzar al terminar. Si la tarea no existe, schtasks
+; devuelve un error que no importa.
+!macro NSIS_HOOK_PREINSTALL
+  Push $R5
+  nsExec::Exec '"$SYSDIR\schtasks.exe" /End /TN "\AdminOps\Enlace"'
+  Pop $R5
+  Sleep 800
+  Pop $R5
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   SetOutPath "$INSTDIR"
   ; Al actualizar no pasa por PREUNINSTALL (la plantilla no ejecuta el desinstalador viejo): si el lanzador sigue
@@ -108,6 +121,14 @@ VIAddVersionKey "InternalName" "AdminOps-instalador"
   ${Else}
     !insertmacro AdminOpsBarraOff
   ${EndIf}
+  ; El enlace del equipo, si un administrador lo dejó puesto: otra vez en marcha, ya con el archivo nuevo.
+  ClearErrors
+  ReadRegDWORD $R0 HKLM "SOFTWARE\AdminOps" "EnlaceEquipo"
+  ${IfNot} ${Errors}
+  ${AndIf} $R0 = 1
+    nsExec::Exec '"$SYSDIR\schtasks.exe" /Run /TN "\AdminOps\Enlace"'
+    Pop $R5
+  ${EndIf}
   Pop $R0
 !macroend
 
@@ -117,6 +138,12 @@ VIAddVersionKey "InternalName" "AdminOps-instalador"
 !macro NSIS_HOOK_PREUNINSTALL
   nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM adminops-barra.exe'
   Pop $R5
+  ; El enlace del equipo no puede seguir abierto mientras se borran los archivos: aquí solo se para. Lo demás (su
+  ; tarea, la confianza, sus datos) se quita después, en POSTUNINSTALL, cuando la desinstalación ya no se puede
+  ; cancelar; en una actualización se queda y la relanza la instalación nueva.
+  nsExec::Exec '"$SYSDIR\schtasks.exe" /End /TN "\AdminOps\Enlace"'
+  Pop $R5
+  Sleep 800
   ${If} $UpdateMode = 1
     Delete "$INSTDIR\adminops-barra.exe"
   ${EndIf}
@@ -134,8 +161,29 @@ VIAddVersionKey "InternalName" "AdminOps-instalador"
     RMDir "$INSTDIR"
     !insertmacro AdminOpsBarraOff
     DeleteRegValue HKLM "SOFTWARE\AdminOps" "BarraParaTodos"
+    ; El enlace del equipo: su tarea y todo lo que dejaba entrar por el enlace (el interruptor, la confianza en la
+    ; llave del técnico y la regla del cortafuegos). Si se vuelve a instalar, se decide otra vez.
+    nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /TN "\AdminOps\Enlace" /F'
+    Pop $R5
+    DeleteRegValue HKLM "SOFTWARE\AdminOps" "EnlaceEquipo"
+    DeleteRegValue HKLM "SOFTWARE\AdminOps" "AceptaEnlace"
+    DeleteRegValue HKLM "SOFTWARE\AdminOps" "TecnicoEnlace"
+    DeleteRegValue HKLM "SOFTWARE\AdminOps" "TecnicoNombre"
+    nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="AdminOps (enlace entre equipos)"'
+    Pop $R5
     ReadEnvStr $R9 "ProgramData"
     ${If} $R9 != ""
+      ; Los enlaces del equipo: sus archivos, uno a uno, y la carpeta si queda vacía (misma regla: nunca /r). Si la
+      ; carpeta es un enlace a otro sitio (0x400, punto de reanálisis), no se borra nada de detrás: solo el enlace.
+      System::Call 'kernel32::GetFileAttributesW(w "$R9\AdminOps\enlace") i .R5'
+      IntOp $R5 $R5 & 0x400
+      ${If} $R5 = 0
+        Delete "$R9\AdminOps\enlace\enlaces.json"
+        Delete "$R9\AdminOps\enlace\enlace-hecho.json"
+        Delete "$R9\AdminOps\enlace\vista-*.json"
+        Delete "$R9\AdminOps\enlace\*.json.*.tmp"
+      ${EndIf}
+      RMDir "$R9\AdminOps\enlace"
       ; Solo lo nuestro, archivo a archivo y sin /r: si la carpeta la hubiera creado antes un usuario (instalación
       ; solo con el instalador clásico), /r podría entrar en un enlace que pusiera dentro.
       Delete "$R9\AdminOps\instalador\AdminOps-*-Setup.exe"

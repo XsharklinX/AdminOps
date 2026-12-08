@@ -26,18 +26,22 @@ describe("plantilla de informe propia", () => {
 });
 
 describe("barra lateral", () => {
-  it("las áreas de 1.2, en su orden; Teams, Correo, Herramientas y Ajustes van fuera", () => {
+  it("las áreas, en su orden; Teams, Correo, Herramientas y Ajustes van fuera", () => {
     const areas = getAreas();
     expect(areas.map((a) => [a.id, a.label])).toEqual([
       ["panel", "Inicio"],
       ["equipo", "Este equipo"],
+      ["arreglar", "Arreglar"],
       ["red", "Red"],
       ["programas", "Programas"],
-      ["admin", "Gestión"],
+      ["remoto", "Remoto"],
+      ["admin", "Oficina"],
       ["soporte", "Soporte"],
     ]);
     expect(areas.find((a) => a.id === "soporte")!.pages).toEqual(["agenda", "tickets", "inventory", "people", "contacts", "knowledge"]);
-    expect(areas.find((a) => a.id === "admin")!.pages).toEqual(["stations", "users", "printers", "remote", "recipes"]);
+    expect(areas.find((a) => a.id === "admin")!.pages).toEqual(["users", "printers", "recipes"]);
+    expect(areas.find((a) => a.id === "remoto")!.pages).toEqual(["stations", "remote"]);
+    expect(areas.find((a) => a.id === "arreglar")!.pages).toEqual(["troubleshoot", "tweaks", "space"]);
     const inAreas = new Set(areas.flatMap((a) => a.pages));
     for (const p of OUTSIDE_AREAS) expect(inAreas.has(p), p).toBe(false);
     // Ninguna pantalla se queda sin sitio: o en un área, o fuera a propósito.

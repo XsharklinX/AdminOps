@@ -22,8 +22,29 @@ pub struct TargetUser {
 
 static TARGET: OnceLock<Option<TargetUser>> = OnceLock::new();
 
+/// En el enlace del equipo (un proceso que dura días) quién tiene la sesión abierta cambia: se vuelve a mirar.
+static LIVE: std::sync::Mutex<Option<(std::time::Instant, Option<&'static TargetUser>)>> = std::sync::Mutex::new(None);
+
 pub fn get() -> Option<&'static TargetUser> {
-    TARGET.get_or_init(detect).as_ref()
+    if !crate::link::service::active() {
+        return TARGET.get_or_init(detect).as_ref();
+    }
+    let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, user)) = *live {
+        if at.elapsed() < std::time::Duration::from_secs(30) {
+            return user;
+        }
+    }
+    let now = detect();
+    let before = live.and_then(|(_, user)| user);
+    // Solo se guarda uno nuevo cuando de verdad cambió la persona (pasa pocas veces al día).
+    let user = match (now, before) {
+        (Some(n), Some(b)) if n.sid == b.sid => Some(b),
+        (Some(n), _) => Some(&*Box::leak(Box::new(n))),
+        (None, _) => None,
+    };
+    *live = Some((std::time::Instant::now(), user));
+    user
 }
 
 /// SID al que redirigir HKCU, o `None` si es el propio usuario del proceso.
@@ -38,14 +59,22 @@ fn detect() -> Option<TargetUser> {
         true,
         ProcessRefreshKind::nothing().with_user(UpdateKind::Always),
     );
+    let front: Option<Option<u32>> = crate::link::service::active().then(crate::link::service::front_session);
     let me = sysinfo::get_current_pid().ok().and_then(|pid| sys.process(pid)).and_then(|p| p.user_id()).cloned();
 
     let explorers: Vec<_> = sys
         .processes()
         .values()
         .filter(|p| p.name().eq_ignore_ascii_case("explorer.exe"))
+        // El enlace del equipo no tiene sesión propia: su usuario es el de la sesión que tiene a alguien delante,
+        // no «el primero que salga» (con dos personas con sesión, cambiaría de una a otra).
+        .filter(|p| front.is_none_or(|f| p.session_id().map(|s| s.as_u32()) == f))
         .filter_map(|p| p.user_id().cloned())
         .collect();
+    // Sin nadie delante no hay usuario: lo que es «del usuario» se rechaza, en vez de aplicarse a la cuenta del sistema.
+    if front.is_some() && explorers.is_empty() {
+        return None;
+    }
 
     // Si alguno de los explorer es nuestro, no hay nada que redirigir.
     let target = match &me {

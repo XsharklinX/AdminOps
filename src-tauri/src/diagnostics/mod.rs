@@ -554,7 +554,8 @@ fn evaluate(d: &Diagnostics) -> Vec<Finding> {
             );
         }
         // Los juegos no: muchos dejan un error al salir con Alt+F4 aunque no falle nada.
-        for c in s.crashes.iter().filter(|c| c.count >= 5 && !c.game) {
+        // Ni los ejecutables de pruebas que deja un compilador («nombre-1a2b3c4d5e6f7a8b.exe»): se cierran solos por diseño.
+        for c in s.crashes.iter().filter(|c| c.count >= 5 && !c.game && !is_test_binary(&c.app)) {
             f.push(
                 finding(Warn, "Estabilidad", format!("{} se ha cerrado inesperadamente {} veces", c.app, c.count), None)
                     .with(vec![stability_detail(), tool("Monitor de confiabilidad", Tool::Reliability)])
@@ -1485,9 +1486,22 @@ pub fn list_snapshots(app: tauri::AppHandle) -> Vec<SnapshotInfo> {
     v
 }
 
+/// «nombre-1a2b3c4d5e6f7a8b.exe»: un ejecutable de pruebas de un compilador (16 cifras hexadecimales tras el guion).
+fn is_test_binary(app: &str) -> bool {
+    let stem = app.strip_suffix(".exe").or_else(|| app.strip_suffix(".EXE")).unwrap_or(app);
+    stem.rsplit_once('-').is_some_and(|(name, hash)| !name.is_empty() && hash.len() == 16 && hash.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn los_ejecutables_de_pruebas_no_cuentan_como_programas_que_se_cierran() {
+        assert!(is_test_binary("adminops_lib-a56143b23e1bef0d.exe"));
+        assert!(!is_test_binary("excel.exe") && !is_test_binary("mi-programa.exe") && !is_test_binary("-a56143b23e1bef0d.exe"));
+        assert!(!is_test_binary("visor-2024.exe"));
+    }
 
     fn f(sev: Severity, area: &str, title: &str) -> Finding {
         Finding { severity: sev, area: area.into(), title: title.into(), detail: None, actions: vec![], key: String::new(), proof: vec![] }

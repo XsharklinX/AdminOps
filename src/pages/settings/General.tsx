@@ -18,6 +18,7 @@ import { AutoBackup } from "./AutoBackup";
 import { CompanyConfig } from "../../components/CompanyConfig";
 import { showFirstStepsAgain } from "../../components/FirstSteps";
 import { ModeCard } from "./About";
+import { UserPanelCard } from "./UserPanelCard";
 import { DataCare } from "./DataCare";
 import { Row, selectClass, type SettingsProps } from "./shared";
 import { setDemo } from "../../components/DemoMode";
@@ -30,6 +31,7 @@ export function StartWindow({ s, set }: SettingsProps) {
   return (
     <div className="space-y-4">
       <ModeCard />
+      <UserPanelCard />
       <Card title="Al abrir AdminOps">
         <Row title="Página al abrir AdminOps" sub="La que se muestra al arrancar. De fábrica, el Panel.">
           <select

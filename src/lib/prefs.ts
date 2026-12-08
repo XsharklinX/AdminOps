@@ -42,9 +42,14 @@ export interface SidebarPrefs {
   showBadges: boolean;
   /** Fijados arriba de la barra: pantallas («users») o secciones («users:domain»). */
   favorites: string[];
+  /** Pantallas fijadas en la columna de áreas, debajo de ellas (tres como mucho). */
+  railPins: string[];
   /** Cuántas páginas recientes mostrar (0: sección oculta). */
   recents: number;
 }
+
+/** Cuántas pantallas caben fijadas en la columna de áreas. */
+export const RAIL_PINS_MAX = 3;
 
 export const DEFAULT_SIDEBAR: SidebarPrefs = {
   mode: "full",
@@ -57,6 +62,7 @@ export const DEFAULT_SIDEBAR: SidebarPrefs = {
   showSession: true,
   showBadges: true,
   favorites: [],
+  railPins: [],
   recents: 0,
 };
 
@@ -78,6 +84,8 @@ export type CommMode = "ask" | "adminops" | "browser" | "app";
 
 export interface Prefs {
   mode: AppMode;
+  /** Instalar: tarjetas con icono grande y para qué sirve cada programa, en vez de la lista compacta. */
+  installCards?: boolean;
   accent: Accent;
   /** Tamaño de toda la interfaz (zoom de la ventana): el general, para los monitores sin uno propio. */
   zoom: number;
@@ -187,6 +195,7 @@ export function getPrefs(): Prefs {
   p.sidebar = { ...DEFAULT_SIDEBAR, ...(p.sidebar && typeof p.sidebar === "object" ? p.sidebar : {}) };
   if (!Array.isArray(p.sidebar.favorites)) p.sidebar.favorites = [];
   p.sidebar.favorites = p.sidebar.favorites.filter((f): f is string => typeof f === "string");
+  p.sidebar.railPins = (Array.isArray(p.sidebar.railPins) ? p.sidebar.railPins : []).filter((f): f is string => typeof f === "string").slice(0, RAIL_PINS_MAX);
   if (!p.pageLabels || typeof p.pageLabels !== "object") p.pageLabels = {};
   const modes = ["ask", "adminops", "browser", "app"];
   const panel = (p.panel && typeof p.panel === "object" ? p.panel : {}) as Partial<PanelPrefs>;
@@ -335,3 +344,15 @@ export function setSidebar(patch: Partial<SidebarPrefs>) {
 
 // Al cambiar de tema (a mano, con Windows o por horario), el acento se recalcula.
 onThemeApplied(() => applyAppearance());
+
+/** Fija una pantalla en la columna de áreas o la quita. `full`: ya hay tres y no cabe otra. */
+export function toggleRailPin(page: string): "added" | "removed" | "full" {
+  const pins = getPrefs().sidebar.railPins;
+  if (pins.includes(page)) {
+    setSidebar({ railPins: pins.filter((p) => p !== page) });
+    return "removed";
+  }
+  if (pins.length >= RAIL_PINS_MAX) return "full";
+  setSidebar({ railPins: [...pins, page] });
+  return "added";
+}

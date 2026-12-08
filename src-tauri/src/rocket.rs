@@ -178,7 +178,7 @@ struct Progress {
 
 /// Las cachés de los navegadores del usuario (Chrome, Edge, Brave, Opera y Firefox), en todos sus perfiles. Con el
 /// navegador abierto lo que esté en uso no se puede borrar y se salta; contraseñas, cookies e historial no están aquí.
-fn browser_caches() -> Vec<PathBuf> {
+pub(crate) fn browser_caches() -> Vec<PathBuf> {
     let Some(u) = crate::target_user::user_dirs() else { return vec![] };
     let mut out = Vec::new();
     for base in [r"Google\Chrome\User Data", r"Microsoft\Edge\User Data", r"BraveSoftware\Brave-Browser\User Data"] {

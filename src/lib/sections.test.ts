@@ -21,6 +21,7 @@ function tabsOf(text: string, constName: string): [string, string][] {
 const PAGE_OF_CONST: Record<string, string> = {
   APPS: "apps",
   NET: "router",
+  STATIONS: "stations",
   INVENTORY_ALL: "inventory",
   TWEAK_TABS: "tweaks",
   PREP: "recipes",

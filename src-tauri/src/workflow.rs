@@ -1402,6 +1402,8 @@ struct ConfigBackup {
     settings: Option<Settings>,
     portals: Vec<crate::portals::Portal>,
     prefs: serde_json::Value,
+    /// Lo que ve el usuario en su Panel (Ajustes → Modo usuario). `None` en los archivos de antes.
+    user_panel: Option<crate::userpanel::UserPanel>,
 }
 
 #[tauri::command(async)]
@@ -1413,6 +1415,7 @@ pub fn export_config(app: tauri::AppHandle, prefs: serde_json::Value) -> Result<
         settings: Some(settings(&app)),
         portals: crate::portals::export_portals(&app),
         prefs,
+        user_panel: Some(crate::userpanel::load()),
     };
     let Some(file) = app
         .dialog()
@@ -1450,6 +1453,10 @@ pub fn import_config(app: tauri::AppHandle) -> Result<Option<serde_json::Value>,
         save_settings(app.clone(), s)?;
     }
     crate::portals::import_portals(&app, backup.portals)?;
+    // El Panel de los usuarios es de todo el equipo: sin modo técnico se queda como estaba (y queda en el registro).
+    if let Some(note) = backup.user_panel.and_then(crate::userpanel::import) {
+        log::warn!("{note}");
+    }
     Ok(Some(backup.prefs))
 }
 

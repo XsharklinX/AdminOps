@@ -1,3 +1,4 @@
+import { AppIcon } from "../components/AppIcon";
 import {
   ArrowUpCircle,
   CheckCircle2,
@@ -253,7 +254,9 @@ export function Uninstall({ isAdmin }: { isAdmin: boolean }) {
       cell: (p) => {
         const u = updateOf(p);
         return (
-          <div className="min-w-0">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <AppIcon name={p.name} size={22} />
+            <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               <span className="truncate text-ink">{p.name}</span>
               {p.orphan && (
@@ -271,6 +274,7 @@ export function Uninstall({ isAdmin }: { isAdmin: boolean }) {
             </div>
             <div className="truncate text-[11px] text-mute">
               {[p.version && `v${p.version}`, p.silentKind ? `silencioso (${p.silentKind})` : !p.orphan && "con asistente"].filter(Boolean).join(" · ") || "—"}
+            </div>
             </div>
           </div>
         );

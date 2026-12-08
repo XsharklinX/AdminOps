@@ -307,7 +307,7 @@ fn office_xml(app: &tauri::AppHandle) -> Result<(String, usize), String> {
 }
 
 /// ¿Es un enlace (junction o enlace simbólico)? Se mira sin seguirlo.
-fn is_link(p: &std::path::Path) -> bool {
+pub(crate) fn is_link(p: &std::path::Path) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -318,7 +318,7 @@ fn is_link(p: &std::path::Path) -> bool {
 }
 
 /// ¿Hay algún enlace dentro (en cualquier nivel)? Se recorre sin seguirlos.
-fn has_links_inside(dir: &std::path::Path) -> bool {
+pub(crate) fn has_links_inside(dir: &std::path::Path) -> bool {
     let Ok(list) = std::fs::read_dir(dir) else { return false };
     list.flatten().any(|e| {
         let p = e.path();

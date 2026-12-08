@@ -252,6 +252,59 @@ fn read_program(root: &Root, name: &str) -> Option<Program> {
     })
 }
 
+/// De dónde sale el icono de cada programa instalado: (nombre, ruta de un .exe o .ico que existe). Para `progicons`.
+pub(crate) fn icon_sources() -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for root in roots() {
+        let Ok(list) = root.key.open_subkey_with_flags(&root.path, KEY_READ | root.flags) else { continue };
+        for key in list.enum_keys().filter_map(Result::ok) {
+            let Some(k) = open(&root, &key, false) else { continue };
+            let s = |v: &str| k.get_value::<String, _>(v).ok().map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
+            let Some(name) = s("DisplayName") else { continue };
+            if out.iter().any(|(n, _)| *n == name) {
+                continue;
+            }
+            let icon = s("DisplayIcon").and_then(|i| icon_file(&i)).or_else(|| s("InstallLocation").and_then(|l| main_exe(Path::new(&expand(l.trim_matches('"'))))));
+            if let Some(icon) = icon {
+                out.push((name, icon));
+            }
+        }
+    }
+    out
+}
+
+/// «"C:\Apppp.exe",0» → la ruta, si el archivo existe en este equipo.
+fn icon_file(display_icon: &str) -> Option<String> {
+    let mut p = display_icon.trim();
+    if let Some(i) = p.rfind(',') {
+        if p[i + 1..].trim().parse::<i32>().is_ok() {
+            p = &p[..i];
+        }
+    }
+    let p = expand(p.trim().trim_matches('"'));
+    let path = Path::new(&p);
+    (path.is_absolute() && !p.starts_with(r"\\") && path.is_file()).then_some(p)
+}
+
+/// Sin icono declarado: el .exe más grande de la carpeta del programa que no sea su instalador ni su ayudante.
+fn main_exe(dir: &Path) -> Option<String> {
+    if !dir.is_absolute() || dir.to_string_lossy().starts_with(r"\\") {
+        return None;
+    }
+    const NOT_THE_APP: [&str; 7] = ["unins", "setup", "install", "update", "crash", "helper", "report"];
+    std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")))
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().to_lowercase();
+            !NOT_THE_APP.iter().any(|w| n.contains(w))
+        })
+        .filter_map(|e| Some((e.metadata().ok()?.len(), e.path())))
+        .max_by_key(|(len, _)| *len)
+        .map(|(_, p)| p.to_string_lossy().into_owned())
+}
+
 pub fn list() -> Vec<Program> {
     let mut out: Vec<Program> = Vec::new();
     for root in roots() {

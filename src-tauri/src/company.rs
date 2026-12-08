@@ -48,6 +48,9 @@ pub struct CompanyFile {
     pub created: u64,
     pub settings: serde_json::Map<String, Value>,
     pub portals: Vec<serde_json::Map<String, Value>>,
+    /// El enlace de la empresa: el nombre y la llave pública del equipo del técnico que exportó. Quien lo importe
+    /// marcando su casilla (con administrador) deja que ese equipo lo enlace sin comparar código.
+    pub link_tech: Option<crate::link::TechCard>,
 }
 
 fn pick(v: &Value, keys: &[&str]) -> serde_json::Map<String, Value> {
@@ -62,6 +65,7 @@ pub fn build(settings: &Value, portals: &[Value]) -> CompanyFile {
         created: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
         settings: pick(settings, COMPANY_KEYS),
         portals: portals.iter().filter(|p| p["kind"].as_str() != Some("router")).map(|p| pick(p, PORTAL_KEYS)).collect(),
+        link_tech: None,
     }
 }
 
@@ -101,7 +105,8 @@ pub fn company_export(app: tauri::AppHandle) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let settings = serde_json::to_value(crate::workflow::settings(&app)).map_err(|e| e.to_string())?;
     let portals: Vec<Value> = crate::portals::list_portals(app.clone()).iter().filter_map(|p| serde_json::to_value(p).ok()).collect();
-    let file = build(&settings, &portals);
+    let mut file = build(&settings, &portals);
+    file.link_tech = crate::link::tech_card(&app);
     let name = format!("AdminOps-empresa-{}.json", chrono::Local::now().format("%Y-%m-%d"));
     let Some(path) = app.dialog().file().set_file_name(&name).add_filter("Configuración de AdminOps", &["json"]).blocking_save_file().and_then(|p| p.into_path().ok()) else {
         return Ok(None);
@@ -124,6 +129,11 @@ pub struct ImportPreview {
     portals_existing: usize,
     visit_types: usize,
     catalog: usize,
+    /// El enlace de la empresa que trae, si aquí aporta algo: de quién es y la huella de su llave.
+    link_name: String,
+    link_mark: String,
+    /// Se puede aplicar ahora (AdminOps abierto como administrador).
+    link_can: bool,
 }
 
 fn read_file(path: &PathBuf) -> Result<CompanyFile, String> {
@@ -147,7 +157,11 @@ pub fn company_import_preview(app: tauri::AppHandle) -> Result<Option<ImportPrev
     let fresh = new_portals(&f, &existing);
     let s = |k: &str| f.settings.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     let n = |k: &str| f.settings.get(k).and_then(Value::as_array).map_or(0, Vec::len);
+    let (link_name, link_mark) = f.link_tech.as_ref().and_then(|c| crate::link::card_view(&app, c)).filter(|(_, _, fresh)| *fresh).map(|(name, mark, _)| (name, mark)).unwrap_or_default();
     Ok(Some(ImportPreview {
+        link_name,
+        link_mark,
+        link_can: crate::elevation::is_elevated(),
         path: path.display().to_string(),
         company: s("company"),
         domain: s("defaultDomain"),
@@ -160,9 +174,15 @@ pub fn company_import_preview(app: tauri::AppHandle) -> Result<Option<ImportPrev
 
 /// Aplica lo elegido del archivo: datos de empresa y portales.
 #[tauri::command(async)]
-pub fn company_import_apply(app: tauri::AppHandle, path: String, settings: bool, portals: bool) -> Result<String, String> {
+pub fn company_import_apply(app: tauri::AppHandle, path: String, settings: bool, portals: bool, link: Option<bool>) -> Result<String, String> {
     let f = read_file(&PathBuf::from(&path))?;
     let mut done = Vec::new();
+    // Lo primero, y si falla no se importa nada más: es lo único que cambia quién puede entrar en el equipo.
+    if link == Some(true) {
+        let card = f.link_tech.as_ref().ok_or("Ese archivo no trae el enlace de la empresa.")?;
+        let name = crate::link::trust_import(&app, card)?;
+        done.push(format!("el enlace de la empresa (confía en «{name}»)"));
+    }
     if settings && !f.settings.is_empty() {
         let cur = serde_json::to_value(crate::workflow::settings(&app)).map_err(|e| e.to_string())?;
         let merged: crate::workflow::Settings = serde_json::from_value(merge_settings(&cur, &f)).map_err(|e| format!("Datos de empresa no válidos: {e}"))?;

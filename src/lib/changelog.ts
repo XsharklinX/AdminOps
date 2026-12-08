@@ -18,6 +18,26 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.6.2",
+    title: "Los equipos de la red desde el tuyo, un Panel útil para el usuario e iconos en los programas",
+    added: [
+      "Remoto › Equipos de la red: busca los equipos de la oficina y enseña cada uno con su nombre o apodo, quién tiene la sesión, el espacio libre y los días sin reiniciar. Desde su tarjeta te conectas por el mejor camino, lo limpias, le mandas un mensaje, lo reinicias con aviso o lo enciendes por la red.",
+      "Enlaza dos AdminOps de la misma red y administra el otro equipo sin entrar en su pantalla: limpieza a fondo, instalar programas del catálogo, ajustes con vuelta atrás, avisos, mandarle un archivo y la revisión completa con sus pruebas. Se enlaza una vez, comparando un código en los dos equipos, y solo funciona en la red local.",
+      "La pestaña «Enlazados» reúne los equipos que administras: cómo está cada uno, cuál pide atención y cuál no responde, con el motivo (apagado, cambió de dirección, cortafuegos, AdminOps cerrado) y qué hacer: encenderlo, buscarlo en la red o «Avisarme cuando vuelva».",
+      "Lo que tarda en otro equipo (limpiar, instalar, revisar) se ve avanzar en una franja abajo, aunque cierres la ventana. Cada cosa queda en el historial de ese equipo, listo para copiar al informe.",
+      "«Que lo atienda el equipo, siempre»: Windows atiende el enlace desde que arranca, aunque nadie haya iniciado sesión, y con permisos completos. Va con el enlace de la empresa: tu configuración de empresa lleva tu llave, y los equipos donde la importes con administrador se enlazan sin comparar código.",
+      "Panel del modo usuario rehecho: cómo está el equipo, las herramientas de la barra con su icono y su nombre (grabar, capturar, velocidad, nota, ayuda, Teams, correo), arreglos rápidos con palabras llanas, los problemas más comunes y los datos del equipo para dictarlos. Qué se ve lo decides en Ajustes.",
+      "Desde su Panel, la persona puede «Pedir ayuda a mi técnico» (te llega un aviso y su equipo sube arriba en «Enlazados») y ve «Lo que hizo tu técnico» en su equipo, con fecha y resultado.",
+      "«Programas de la oficina»: la persona instala ella misma los programas que tú elijas, sin pedir administrador.",
+      "Cada programa con su icono en Instalar, Desinstalar, Actualizar y Bloatware. Instalar tiene vista de tarjetas con para qué sirve cada uno y su tamaño, y las listas dicen cuántos faltan y los instalan de una vez.",
+      "Columna de áreas: «Remoto» junta Equipos de la red y Acceso remoto, y «Arreglar» junta Solucionar problemas, Optimizar Windows y Discos. Al pasar el ratón por un área sale su lista para ir directo, los iconos llevan el número de lo pendiente y se pueden fijar hasta tres pantallas con clic derecho. «Gestión» pasa a llamarse «Oficina».",
+      "«Dejar este equipo listo» (Acceso remoto) activa de una vez lo que hace falta para administrarlo desde otro equipo de la oficina, con «Volver a como estaba».",
+    ],
+    fixed: [
+      "El bloque «Estado del equipo» del Panel es más sobrio: cada aviso dice su área, la prueba y qué hacer.",
+    ],
+  },
+  {
     version: "1.6.1",
     title: "La barra de uso rápido arranca siempre, recibe archivos y se adapta",
     added: [

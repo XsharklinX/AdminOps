@@ -9,6 +9,8 @@ import { DataTable } from "../components/DataTable";
 import { Copyable } from "../components/Copyable";
 import { HoverCard } from "../components/HoverCard";
 import { usePageMemory } from "../lib/pageMemory";
+import { publishBadge } from "../lib/machineState";
+import { navKey } from "../lib/sections";
 
 const ACTION_LABEL: Record<StationAction, string> = {
   restart: "Reiniciar",
@@ -124,6 +126,13 @@ export function Stations() {
       setProgress(null);
     }
   };
+
+  // Los que no respondieron en la última comprobación se cuentan en la columna de áreas (el número de «Remoto»).
+  useEffect(() => {
+    if (!results || busy) return;
+    const n = results.filter((r) => !r.online).length;
+    publishBadge(navKey("stations"), n ? { tone: "warn", text: String(n), title: `${n} ${n === 1 ? "puesto no respondió" : "puestos no respondieron"} en la última comprobación` } : null);
+  }, [results, busy]);
 
   const sorted = useMemo(() => sortBySeverity(results ?? []), [results]);
   const toRecheck = useMemo(() => failed(results ?? []), [results]);
